@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import SettingsNavigation from '../components/SettingsNavigation';
 import loadStatsVideo from '../api/loader/loadStatsVideo';
 import loadStatsChannel from '../api/loader/loadStatsChannel';
@@ -23,6 +23,8 @@ import ActivityChart from '../components/ActivityChart';
 import { Ranking, Storage, QueueSnapshot } from '../components/LibraryMetrics';
 import { periods } from '../functions/activity';
 import humanFileSize from '../functions/humanFileSize';
+import useIsAdmin from '../functions/useIsAdmin';
+import DownloadHistory from './DownloadHistory';
 import './Dashboard.css';
 
 async function read<T>(request: Promise<ApiResponseType<T>>) {
@@ -51,6 +53,13 @@ async function loadDashboard() {
 }
 
 export default function SettingsDashboard() {
+  const [params] = useSearchParams();
+  const admin = useIsAdmin();
+  return admin && params.get('report') === 'history' ? <DownloadHistory /> : <Overview />;
+}
+
+function Overview() {
+  const admin = useIsAdmin();
   const { userConfig } = useUserConfigStore();
   const si = userConfig.file_size_unit === FileSizeUnits.Metric;
   const [period, setPeriod] = useState(30);
@@ -78,6 +87,12 @@ export default function SettingsDashboard() {
         <div className="dash-head dash-title">
           <h1>Library overview</h1>
           <div className="dash-controls">
+            {admin && (
+              <Link className="history-button" to={Routes.SettingsDashboard + '?report=history'}>
+                <VaultIcon name="history" />
+                Download history
+              </Link>
+            )}
             <select
               aria-label="Activity range"
               value={period}

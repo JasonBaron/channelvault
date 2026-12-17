@@ -144,9 +144,14 @@ export function QueueSnapshot({
             {window.start} to {window.end} · {activity?.zone}
           </small>
           <div className="dash-total">
-            <strong>{window.count.toLocaleString()}</strong> added to the library
+            <strong>{window.count.toLocaleString()}</strong> still in the library
           </div>
         </>
+      )}
+      {admin && (
+        <Link to={Routes.SettingsDashboard + '?report=history'}>
+          View recorded results <VaultIcon name="next" />
+        </Link>
       )}
       {downloads ? (
         <>

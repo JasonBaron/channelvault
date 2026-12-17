@@ -7,8 +7,12 @@ export default function ActivityChart({
   data,
   period,
   si,
+  history = false,
+  windowEnd,
 }: {
-  data: Activity;
+  data: Pick<Activity, 'zone' | 'hours' | 'days'>;
+  history?: boolean;
+  windowEnd?: string;
   period: number;
   si: boolean;
 }) {
@@ -44,7 +48,11 @@ export default function ActivityChart({
   const point = points[index];
   const unit = si ? 'GB' : 'GiB';
   const label = (i: number) =>
-    full.format(time(i)) + (hourly ? ' to ' + short.format(time(i) + 3600000) : '');
+    full.format(time(i)) +
+    (hourly
+      ? ' to ' +
+        short.format(Math.min(time(i) + 3600000, windowEnd ? Date.parse(windowEnd) : Infinity))
+      : '');
   const readout =
     point.count.toLocaleString() +
     ' ' +
@@ -54,7 +62,7 @@ export default function ActivityChart({
   return (
     <section className="dash-card dash-chart">
       <div className="dash-head">
-        <h2>Download activity</h2>
+        <h2>{history ? 'Saved downloads by start time' : 'Downloads still in your library'}</h2>
         <div className="dash-switch">
           {['Videos', unit].map((name, i) => (
             <button
@@ -70,8 +78,18 @@ export default function ActivityChart({
       </div>
       <div className="dash-total">
         <strong>{size ? humanFileSize(total, si) : total.toLocaleString()}</strong>{' '}
-        {size ? 'added' : total === 1 ? 'video added' : 'videos added'} ·{' '}
-        {hourly ? 'last 24 hours' : 'last ' + period + ' days'}
+        {history
+          ? size
+            ? 'saved'
+            : total === 1
+              ? 'download saved'
+              : 'downloads saved'
+          : size
+            ? 'added'
+            : total === 1
+              ? 'video added'
+              : 'videos added'}{' '}
+        · {windowEnd ? 'recorded window' : hourly ? 'last 24 hours' : 'last ' + period + ' days'}
       </div>
       <div className="dash-graph">
         {[4, 3, 2, 1, 0].map(n => (

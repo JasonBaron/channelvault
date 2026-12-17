@@ -1,7 +1,7 @@
 """all stats API views"""
 
 from common.serializers import ErrorResponseSerializer
-from common.views_base import ApiBaseView, check_admin
+from common.views_base import AdminOnly, ApiBaseView, check_admin
 from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework.response import Response
 from stats.serializers import (
@@ -11,6 +11,8 @@ from stats.serializers import (
     ChannelStatsSerializer,
     DownloadHistItemSerializer,
     DownloadStatsSerializer,
+    HistoryQuerySerializer,
+    HistorySerializer,
     PlaylistStatsSerializer,
     VideoStatsSerializer,
     WatchStatsSerializer,
@@ -25,6 +27,7 @@ from stats.src.aggs import (
     Video,
     WatchProgress,
 )
+from stats.src.history import history_report
 
 
 class StatVideoView(ApiBaseView):
@@ -153,3 +156,20 @@ class StatActivity(ApiBaseView):
         if data is None:
             return Response({"error": "Activity unavailable"}, status=503)
         return Response(ActivitySerializer(data).data)
+
+
+class StatHistory(ApiBaseView):
+    """Admin-only download history. Does not read current queue state."""
+
+    permission_classes = [AdminOnly]
+
+    @extend_schema(
+        parameters=[HistoryQuerySerializer()],
+        responses=HistorySerializer(),
+    )
+    def get(self, request):
+        """Return persisted results and available daily windows."""
+        query = HistoryQuerySerializer(data=request.query_params)
+        query.is_valid(raise_exception=True)
+        data = history_report(**query.validated_data)
+        return Response(HistorySerializer(data).data)

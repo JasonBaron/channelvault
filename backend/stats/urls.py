@@ -4,6 +4,7 @@ from django.urls import path
 from stats import views
 
 urlpatterns = [
+    path("history/", views.StatHistory.as_view(), name="api-stats-history"),
     path("activity/", views.StatActivity.as_view(), name="api-stats-activity"),
     path(
         "video/",

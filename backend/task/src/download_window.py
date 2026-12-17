@@ -1,6 +1,7 @@
 """Daily window for starting queue items, in the scheduler's time zone."""
 
 import re
+from datetime import datetime, time, timedelta
 
 from django.utils import timezone
 from task.models import CustomPeriodicTask
@@ -46,3 +47,18 @@ def download_window():
     zone = timezone.get_default_timezone()
     now = timezone.localtime(timezone=zone).strftime("%H:%M")
     return {**window, "zone": str(zone), "open": is_open(window, now)}
+
+
+def window_bounds(now, window):
+    """Most recent start through its scheduled end in local wall time."""
+    start = datetime.combine(
+        now.date(), time.fromisoformat(window["start"]), now.tzinfo
+    )
+    if start > now:
+        start -= timedelta(days=1)
+    end = datetime.combine(
+        start.date(), time.fromisoformat(window["end"]), now.tzinfo
+    )
+    if end <= start:
+        end += timedelta(days=1)
+    return int(start.timestamp()), int(end.timestamp())

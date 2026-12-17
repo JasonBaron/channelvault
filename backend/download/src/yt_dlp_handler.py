@@ -22,6 +22,7 @@ from common.src.helper import (
 )
 from common.src.ta_redis import RedisQueue
 from common.src.urlparser import ParsedURLType
+from download.src.history import Attempt, failure_reason, observe_window
 from download.src.queue import PendingList
 from download.src.yt_dlp_base import YtWrap
 from playlist.src.index import YoutubePlaylist
@@ -60,12 +61,14 @@ class VideoDownloader(DownloaderBase):
         """setup download queue in redis loop until no more items"""
         downloaded = 0
         failed = 0
+        observed = None
         while True:
             window = download_window()
             if window and not window["open"]:
                 if not downloaded and not failed:
                     return 0, 0
                 break
+            observed = observe_window(window, observed)
             video_data = self._get_next(auto_only)
             if self.task.is_stopped() or not video_data:
                 self._reset_auto()
@@ -76,25 +79,34 @@ class VideoDownloader(DownloaderBase):
                 window = download_window()
                 if self.task.is_stopped() or (window and not window["open"]):
                     break
+                observed = observe_window(window, observed)
 
             youtube_id = video_data["youtube_id"]
             channel_id = video_data["channel_id"]
             print(f"{youtube_id}: Downloading video")
             self._notify(video_data, "Validate download format")
 
-            success = self._dl_single_vid(youtube_id, channel_id)
-            if not success:
-                failed += 1
-                continue
+            with Attempt(video_data, observed) as attempt:
+                self.failure = "Download failed"
+                success = self._dl_single_vid(youtube_id, channel_id)
+                if not success:
+                    attempt.finish(reason=self.failure)
+                    failed += 1
+                    continue
 
-            self._notify(video_data, "Add video metadata to index", progress=1)
-            video_type = VideoTypeEnum(video_data["vid_type"])
-            vid_dict = index_new_video(youtube_id, video_type=video_type)
-            RedisQueue(self.CHANNEL_QUEUE).add(channel_id)
-            RedisQueue(self.VIDEO_QUEUE).add(youtube_id)
+                attempt.stage = "Indexing failed"
+                self._notify(
+                    video_data, "Add video metadata to index", progress=1
+                )
+                video_type = VideoTypeEnum(video_data["vid_type"])
+                vid_dict = index_new_video(youtube_id, video_type=video_type)
+                RedisQueue(self.CHANNEL_QUEUE).add(channel_id)
+                RedisQueue(self.VIDEO_QUEUE).add(youtube_id)
 
-            self._notify(video_data, "Move downloaded file to archive")
-            self.move_to_archive(vid_dict)
+                attempt.stage = "Archive move failed"
+                self._notify(video_data, "Move downloaded file to archive")
+                self.move_to_archive(vid_dict)
+                attempt.finish(size=vid_dict.get("media_size"))
             self._delete_from_pending(youtube_id)
             downloaded += 1
 
@@ -221,6 +233,7 @@ class VideoDownloader(DownloaderBase):
 
         success, message = YtWrap(obs, self.config).download(youtube_id)
         if not success:
+            self.failure = failure_reason(message)
             self._handle_error(youtube_id, message)
 
         if self.obs["writethumbnail"]:

@@ -7,7 +7,7 @@ from shutil import disk_usage
 from common.src.env_settings import EnvironmentSettings
 from common.src.es_connect import ElasticWrap
 from django.utils import timezone
-from task.src.download_window import download_window
+from task.src.download_window import download_window, window_bounds
 
 LOGGER = logging.getLogger(__name__)
 
@@ -33,21 +33,6 @@ def volume_usage():
         LOGGER.warning("Cannot read media volume capacity", exc_info=True)
         return None
     return {"total": usage.total, "used": usage.used, "free": usage.free}
-
-
-def window_bounds(now, window):
-    """Most recent start through its scheduled end in local wall time."""
-    start = datetime.combine(
-        now.date(), time.fromisoformat(window["start"]), now.tzinfo
-    )
-    if start > now:
-        start -= timedelta(days=1)
-    end = datetime.combine(
-        start.date(), time.fromisoformat(window["end"]), now.tzinfo
-    )
-    if end <= start:
-        end += timedelta(days=1)
-    return int(start.timestamp()), int(end.timestamp())
 
 
 def histogram(**interval):

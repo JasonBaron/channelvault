@@ -136,3 +136,54 @@ class ActivitySerializer(serializers.Serializer):
     hours = DownloadHistItemSerializer(many=True)
     window = WindowSerializer(allow_null=True)
     volume = VolumeSerializer(allow_null=True)
+
+
+class HistoryQuerySerializer(serializers.Serializer):
+    """Window -1 selects the latest window. Period 0 selects all time."""
+
+    period = serializers.ChoiceField(choices=[0, 1, 7, 30, 60, 90], default=7)
+    window = serializers.IntegerField(
+        default=0, min_value=-1, max_value=2**63 - 1
+    )
+    outcome = serializers.ChoiceField(
+        choices=["attempts", "saved", "failed", "unfinished", "retries"],
+        default="attempts",
+    )
+    page = serializers.IntegerField(default=1, min_value=1, max_value=1000000)
+
+
+class RecordedWindowSerializer(serializers.Serializer):
+    """Window bounds as observed at run time."""
+
+    id = serializers.IntegerField()
+    start = serializers.DateTimeField()
+    end = serializers.DateTimeField()
+    zone = serializers.CharField()
+
+
+class AttemptSerializer(serializers.Serializer):
+    """Safe history metadata, independent of queue error strings."""
+
+    id = serializers.IntegerField()
+    provider = serializers.CharField()
+    media_id = serializers.CharField()
+    title = serializers.CharField()
+    channel = serializers.CharField()
+    started = serializers.DateTimeField()
+    finished = serializers.DateTimeField(allow_null=True)
+    media_size = serializers.IntegerField()
+    outcome = serializers.CharField()
+    reason = serializers.CharField()
+    retry = serializers.BooleanField()
+
+
+class HistorySerializer(serializers.Serializer):
+    """Window totals and a filtered page of queue attempts."""
+
+    zone = serializers.CharField()
+    windows = RecordedWindowSerializer(many=True)
+    window = RecordedWindowSerializer(allow_null=True)
+    summary = serializers.DictField(child=serializers.IntegerField())
+    series = DownloadHistItemSerializer(many=True)
+    page_size = serializers.IntegerField()
+    items = AttemptSerializer(many=True)

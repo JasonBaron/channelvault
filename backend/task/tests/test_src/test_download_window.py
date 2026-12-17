@@ -88,6 +88,7 @@ def test_worker_rechecks_after_sleep():
             side_effect=[{"open": True}, {"open": True}, {"open": False}],
         ),
         patch.object(handler, "rand_sleep"),
+        patch.object(handler, "Attempt"),
         patch.object(handler, "index_new_video"),
         patch.object(handler, "RedisQueue"),
         patch.object(handler, "DownloadPostProcess") as post,
