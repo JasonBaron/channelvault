@@ -71,17 +71,17 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and publish
+      - name: Build the versioned image
         id: image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/amd64
+          no-cache-filters: tubearchivist
           push: true
           build-args: |
             CHANNELVAULT_BUILD=${{ steps.version.outputs.build }}
           tags: |
-            ${{ env.IMAGE }}:develop
             ${{ env.IMAGE }}:${{ steps.version.outputs.build }}
           labels: |
             org.opencontainers.image.title=ChannelVault
@@ -92,6 +92,47 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      - name: Scan the versioned image with Trivy
+        env:
+          DIGEST: ${{ steps.image.outputs.digest }}
+          # aquasec/trivy:0.76.2
+          TRIVY: aquasec/trivy@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker pull --platform linux/amd64 "$IMAGE@$DIGEST"
+          docker tag "$IMAGE@$DIGEST" channelvault-scan:local
+          docker save -o "$RUNNER_TEMP/image.tar" channelvault-scan:local
+          docker run --rm --platform linux/amd64 \
+            --mount "type=bind,src=$RUNNER_TEMP/image.tar,dst=/image.tar,readonly" \
+            "$TRIVY" image --input /image.tar --scanners vuln --no-progress \
+            --timeout 10m --format json > "$RUNNER_TEMP/report.json"
+          report="$RUNNER_TEMP/report.json"
+          jq -e 'any(.Results[]; .Class == "os-pkgs") and
+            any(.Results[]; .Type == "python-pkg")' "$report" >/dev/null
+          jq -r '.Results[].Vulnerabilities[]? |
+            select(.Severity == "CRITICAL" or .Severity == "HIGH") |
+            [.Severity, .VulnerabilityID, .PkgName, .InstalledVersion, (.FixedVersion // "no fix listed")] | @tsv' "$report"
+          critical=$(jq '[.Results[].Vulnerabilities[]? | select(.Severity=="CRITICAL")] | length' "$report")
+          high=$(jq '[.Results[].Vulnerabilities[]? | select(.Severity=="HIGH")] | length' "$report")
+          fixed=$(jq '[.Results[].Vulnerabilities[]? | select(.Severity=="HIGH" and (.FixedVersion // "") != "")] | length' "$report")
+          echo "Trivy package findings | Critical $critical | High $high | High with a listed fix $fixed" >> "$GITHUB_STEP_SUMMARY"
+          if (( high > 0 )); then
+            echo "::warning::Review $high high package findings, including $fixed with a listed fix."
+          fi
+          if (( critical > 0 )); then
+            echo "::error::Critical findings blocked promotion to develop."
+            exit 1
+          fi
+
+      - name: Promote the scanned digest to develop
+        env:
+          DIGEST: ${{ steps.image.outputs.digest }}
+        run: |
+          docker buildx imagetools create --prefer-index=false --tag "$IMAGE:develop" "$IMAGE@$DIGEST"
+          published=$(docker buildx imagetools inspect "$IMAGE:develop" --format '{{.Manifest.Digest}}')
+          test "$published" = "$DIGEST"
+
       - name: Record the published image
         env:
           BUILD_ID: ${{ steps.version.outputs.build }}
@@ -99,6 +140,8 @@ jobs:
         run: |
           {
             echo "### ChannelVault $BUILD_ID"
+            echo
+            echo "Commit $GITHUB_SHA on linux/amd64"
             echo
             echo "    $IMAGE:$BUILD_ID"
             echo "    $IMAGE@$DIGEST"

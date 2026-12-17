@@ -21,7 +21,7 @@ RUN VITE_CHANNELVAULT_BUILD="$CHANNELVAULT_BUILD" npm run build
 WORKDIR /
 
 # Update pip's bundled trust store for all Python stages
-FROM python:3.14.8-slim-trixie AS python-base
+FROM python:3.14.11-slim-trixie AS python-base
 
 RUN pip install --no-cache-dir --upgrade 'pip>=26.2.2'
 
@@ -74,8 +74,9 @@ COPY --from=ffmpeg-builder \
     ./ffprobe/ffprobe \
     /usr/bin/
 
-# install distro packages needed
+# Apply runtime security updates before installing the remaining tools.
 RUN apt-get update \
+    && apt-get install -y --only-upgrade login.defs passwd \
     && apt-get install -y --no-install-recommends \
         atomicparsley \
         tini \
