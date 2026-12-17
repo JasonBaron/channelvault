@@ -26,3 +26,9 @@ assets/*
 
 # for local testing only
 testing.sh
+
+# Exclude local configuration and generated frontend output
+**/.env
+**/.env.*
+frontend/dist
+**/__pycache__

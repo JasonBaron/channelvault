@@ -2,18 +2,21 @@
 # build python wheel, download and extract ffmpeg, copy into final image
 
 FROM node:24.22.1-alpine AS npm-builder
-COPY frontend/package.json frontend/package-lock.json /
-RUN npm i
+WORKDIR /frontend
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci --include=optional
 
 FROM node:24.22.1-alpine AS node-builder
 
 # RUN npm config set registry https://registry.npmjs.org/
 
-COPY --from=npm-builder ./node_modules /frontend/node_modules
+COPY --from=npm-builder /frontend/node_modules /frontend/node_modules
 COPY ./frontend /frontend
 WORKDIR /frontend
 
-RUN npm run build:deploy
+RUN node --test tests/downloadOptions.test.mjs && npm run lint
+ARG CHANNELVAULT_BUILD=local
+RUN VITE_CHANNELVAULT_BUILD="$CHANNELVAULT_BUILD" npm run build
 
 WORKDIR /
 

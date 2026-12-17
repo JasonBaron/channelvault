@@ -1,4 +1,4 @@
-name: Lint, Test, Build, and Push Docker Image
+name: Lint and formatting
 
 on:
   push:
@@ -19,20 +19,22 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v3
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@v3
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: frontend/.nvmrc
 
       - name: Install frontend dependencies
         run: |
           cd frontend
-          npm install
+          npm ci --include=optional
 
       - name: Cache pre-commit environment
-        uses: actions/cache@v3
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cache/pre-commit
