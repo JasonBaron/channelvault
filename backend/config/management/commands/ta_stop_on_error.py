@@ -25,7 +25,9 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         """require removal of obsolete environment variables"""
-        self.stdout.write("[MIGRATION] Confirming v0.6.0 environment")
+        self.stdout.write(
+            "[MIGRATION] Checking for variables removed in v0.6.0"
+        )
         variables = [var for var in REMOVED_ENV_VARS if var in os.environ]
         if variables:
             message = ERROR_MESSAGE.format(variables=", ".join(variables))

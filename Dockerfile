@@ -83,6 +83,10 @@ RUN apt-get update \
     && mkdir -p /cache /youtube \
     && rm -rf /var/lib/apt/lists/*
 
+# Allow Celery to resolve the default Compose group without changing
+# the runtime user, mounted file ownership or container privileges.
+RUN getent group 999 >/dev/null || groupadd --system --gid 999 channelvault
+
 # copy application into container
 COPY ./backend /app
 COPY --chmod=755 \

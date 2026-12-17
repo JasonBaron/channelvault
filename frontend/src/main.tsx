@@ -36,7 +36,7 @@ const router = createBrowserRouter(
       loader: async () => {
         console.log('------------ after reload');
 
-        let authData = null;
+        let authData;
 
         try {
           const auth = await loadAuth();

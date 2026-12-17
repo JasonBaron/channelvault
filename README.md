@@ -36,4 +36,6 @@ Existing API routes, configuration keys, `TA_*` environment variables, media pat
 
 The inherited Compose file still references the upstream application image. To run ChannelVault changes, build this checkout using the existing Dockerfile instead of pulling the upstream image. Follow the upstream Docker development instructions, and use separate test data before upgrading an existing installation.
 
+Set `TA_AUTO_UPDATE_YTDLP=release` to update yt-dlp to a stable release at startup or `nightly` to include prereleases. Leave it unset to use the bundled version. The value `true` does not enable updates.
+
 Existing version values describe the inherited upstream baseline. Upstream release notices are labeled separately and are not ChannelVault update instructions. A ChannelVault release process and support for additional sources have not yet been established.
