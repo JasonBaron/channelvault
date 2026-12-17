@@ -1,3 +1,5 @@
+import { channelVaultBuild } from '../configuration/build';
+
 const About = () => {
   return (
     <>
@@ -8,10 +10,10 @@ const About = () => {
         </div>
         <div className="about-section">
           <h2>A self-hosted media harvester and library</h2>
+          <p className="cv-build">Build {channelVaultBuild}</p>
           <p>
-            An independent fork maintained by Jason Baron, focused on usability, clearer
-            configuration, and Plex workflows. YouTube is currently the supported source. Additional
-            media sources are a future direction.
+            ChannelVault focuses on usability, clearer configuration, and Plex workflows. YouTube is
+            currently the supported source. Additional media sources are a future direction.
           </p>
         </div>
         <div className="about-section">
@@ -28,8 +30,8 @@ const About = () => {
             . Original copyright notices and the GPLv3 license are retained.
           </p>
           <p>
-            This fork is independently maintained and is not affiliated with or supported by the
-            upstream project. Please do not report ChannelVault issues to Tube Archivist.
+            For feedback on this fork, visit the{' '}
+            <a href="https://github.com/JasonBaron/channelvault">ChannelVault repository</a>.
           </p>
           <p>
             The{' '}

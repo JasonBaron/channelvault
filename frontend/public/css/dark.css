@@ -1,14 +1,15 @@
 :root {
-  --main-bg: #00202f;
-  --highlight-bg: #00293b;
-  --highlight-error: #990202;
-  --highlight-error-light: #c44343;
-  --highlight-bg-transparent: #00293baf;
-  --main-font: #eeeeee;
-  --accent-font-dark: #259485;
-  --accent-font-light: #97d4c8;
-  --img-filter: invert(50%) sepia(9%) saturate(2940%) hue-rotate(122deg) brightness(94%)
-    contrast(90%);
+  --main-bg: #14151a;
+  --highlight-bg: #20222b;
+  --highlight-error: #a23342;
+  --highlight-error-light: #f57986;
+  --highlight-bg-transparent: #20222bcc;
+  --main-font: #f1f3fa;
+  --button-bg: #425bc7;
+  --accent-font-dark: #849fff;
+  --accent-font-light: #c2d1ff;
+  --img-filter: brightness(0) saturate(100%) invert(71%) sepia(15%) saturate(2293%)
+    hue-rotate(192deg) brightness(102%) contrast(101%);
   --img-filter-error: invert(16%) sepia(60%) saturate(3717%) hue-rotate(349deg) brightness(86%)
     contrast(120%);
   --banner: url('/img/channelvault.svg');

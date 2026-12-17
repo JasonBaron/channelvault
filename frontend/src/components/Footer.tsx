@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { channelVaultBuild } from '../configuration/build';
 import Routes from '../configuration/routes/RouteList';
 import { useAuthStore } from '../stores/AuthDataStore';
 
@@ -12,8 +13,8 @@ const Footer = () => {
     <div className="footer">
       <div className="boxed-content">
         <span>© 2021 - {currentYear} </span>
-        <span>ChannelVault · Based on Tube Archivist </span>
-        <span>{version} </span>
+        <span className="cv-build">ChannelVault {channelVaultBuild}</span>{' '}
+        <span>· Based on Tube Archivist {version} </span>
         {taUpdate?.version && (
           <>
             <span className="danger-zone">

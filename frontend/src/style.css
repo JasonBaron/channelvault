@@ -123,7 +123,7 @@ button {
   padding: 5px 13px;
   border: none;
   cursor: pointer;
-  background-color: var(--accent-font-dark);
+  background-color: var(--button-bg, var(--accent-font-dark));
   color: #ffffff;
 }
 
@@ -139,7 +139,7 @@ button:disabled {
 }
 
 button:disabled:hover {
-  background-color: var(--accent-font-dark);
+  background-color: var(--button-bg, var(--accent-font-dark));
   transform: none;
   color: #ffffff;
 }
@@ -847,11 +847,19 @@ video:-webkit-full-screen {
   width: 100%;
 }
 
+.cv-build {
+  color: var(--accent-font-light);
+  font:
+    0.875rem/1.5 ui-monospace,
+    monospace;
+  overflow-wrap: anywhere;
+}
+
 .login-page img {
   width: 100%;
-  max-width: 200px;
-  max-height: 200px;
-  margin-bottom: 40px;
+  max-width: 104px;
+  max-height: 104px;
+  margin-bottom: 16px;
   content: var(--logo);
 }
 

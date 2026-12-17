@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import Routes from '../configuration/routes/RouteList';
 import { useNavigate } from 'react-router-dom';
 import Colours from '../configuration/colours/Colours';
+import { channelVaultBuild } from '../configuration/build';
 import Button from '../components/Button';
 import signIn from '../api/actions/signIn';
 import loadAuth from '../api/loader/loadAuth';
@@ -80,6 +81,7 @@ const Login = () => {
         <img alt="ChannelVault logo" />
         <h1>ChannelVault</h1>
         <h2>Your self-hosted media library</h2>
+        <p className="cv-build">Build {channelVaultBuild}</p>
 
         {errorMessage !== null && (
           <p className="danger-zone">
@@ -173,13 +175,13 @@ const Login = () => {
 
         <p className="login-links">
           <span>
-            <a href="https://github.com/tubearchivist/tubearchivist" target="_blank">
-              Github
+            <a href="https://github.com/JasonBaron/channelvault" target="_blank">
+              ChannelVault on GitHub
             </a>
           </span>{' '}
           <span>
             <a href="https://github.com/tubearchivist/tubearchivist#donate" target="_blank">
-              Donate
+              Support Tube Archivist
             </a>
           </span>
         </p>
