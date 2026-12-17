@@ -14,9 +14,13 @@ After confirmation, files are deleted one at a time. The first unconfirmed reque
 
 In Application settings, turn on automatic deletion only if you want to remove watched videos permanently. The day count starts from when the video was watched. Older videos may already qualify. Turning the global setting off leaves individual channel rules in effect.
 
+## Download history
+
+On the sidebar preview, administrators can use Settings → Dashboard → Download history to review the latest overnight window or a time range. History records queue attempts separately from the current queue. A retry can produce another entry for the same video.
+
 ## Ideas for later
 
-- Keep a history of overnight downloads alongside existing task notifications. Include completed, failed, skipped and waiting items. Try the [metrics exporter](https://github.com/tubearchivist/tubearchivist-metrics) with Prometheus before building new metrics. Use existing Apprise destinations for alerts.
+- Include overnight results in existing Apprise notifications.
 - Generate timed transcripts when captions are missing. Keep the source, language and timestamps, and distinguish generated tags from creator tags. Keep transcoding optional.
 - Offer audio-only channel subscriptions, audio extraction and podcast feeds.
 - Use provider and source ID together when adding other services. Keep artwork roles separate for avatars, banners and TV art.

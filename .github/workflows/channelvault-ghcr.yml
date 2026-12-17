@@ -47,6 +47,7 @@ jobs:
     permissions:
       contents: read
       packages: write
+      actions: read
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -113,6 +114,21 @@ jobs:
           cache-from: type=gha,scope=${{ steps.version.outputs.scope }}
           cache-to: type=gha,mode=max,scope=${{ steps.version.outputs.scope }}
 
+      - name: Find the previous successful scan on this branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          previous=$(gh run list --workflow channelvault-ghcr.yml --branch "$GITHUB_REF_NAME" \
+            --event push --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty') || previous=''
+          if [[ "$previous" =~ ^[0-9]+$ ]] && gh run download "$previous" \
+            --name "trivy-$previous" --dir "$RUNNER_TEMP/previous"; then
+            echo "Previous successful run: $previous" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No baseline available. Scanning the current image."
+          fi
+
       - name: Scan the versioned image with Trivy
         env:
           DIGEST: ${{ steps.image.outputs.digest }}
@@ -134,50 +150,22 @@ jobs:
           jq -r '.Results[].Vulnerabilities[]? |
             select(.Severity == "CRITICAL" or .Severity == "HIGH") |
             [.Severity, .VulnerabilityID, .PkgName, .InstalledVersion, (.FixedVersion // "no fix listed")] | @tsv' "$report"
-          critical=$(jq '[.Results[].Vulnerabilities[]? | select(.Severity=="CRITICAL")] | length' "$report")
-          high=$(jq '[.Results[].Vulnerabilities[]? | select(.Severity=="HIGH")] | length' "$report")
-          fixed=$(jq '[.Results[].Vulnerabilities[]? | select(.Severity=="HIGH" and (.FixedVersion // "") != "")] | length' "$report")
-          echo "Trivy package findings | Critical $critical | High $high | High with a listed fix $fixed" >> "$GITHUB_STEP_SUMMARY"
-          if (( high > 0 )); then
-            echo "::warning::Review $high high package findings, including $fixed with a listed fix."
+          args=()
+          if [[ -s "$RUNNER_TEMP/previous/report.json" ]]; then
+            args+=(--previous "$RUNNER_TEMP/previous/report.json")
           fi
-          if (( critical > 0 )); then
-            echo "::error::Critical findings blocked image promotion."
-            exit 1
-          fi
+          python3 .github/scan_summary.py "$report" --image channelvault-scan:local \
+            --summary "$GITHUB_STEP_SUMMARY" "${args[@]}"
 
-          # pip's SBOM lists setuptools for its vendored pkg_resources subset.
-          # Keep the raw findings and require fresh evidence for each matching image.
-          if jq -e 'any(.Results[] | select(.Type=="python-pkg") | .Vulnerabilities[]?;
-              .VulnerabilityID=="CVE-2025-47273" and .PkgName=="setuptools" and
-              .InstalledVersion=="70.3.0")' "$report" >/dev/null; then
-            for py in /usr/local/bin/python /opt/venv/bin/python; do
-              docker run --rm -i --platform linux/amd64 --network none --read-only \
-                --cap-drop ALL --security-opt no-new-privileges \
-                --entrypoint "$py" channelvault-scan:local -IB - <<'PY'
-          import importlib.util
-          import json
-          import pathlib
-          import pip
-          import sys
-
-          vendor = pathlib.Path(pip.__file__).parent / "_vendor"
-          bom = json.loads((vendor / "bom.cdx.json").read_text())
-          if not any(c.get("purl") == "pkg:pypi/setuptools@70.3.0" for c in bom["components"]):
-              sys.exit("Setuptools inventory changed. Review CVE-2025-47273.")
-          if not (vendor / "pkg_resources" / "__init__.py").is_file():
-              sys.exit("Unexpected pip layout. Review CVE-2025-47273.")
-          for module in ("setuptools", "pip._vendor.setuptools"):
-              if importlib.util.find_spec(module) is not None:
-                  sys.exit(f"Found {module} in {sys.executable}. Review CVE-2025-47273.")
-          for root in ("/usr/local/lib", "/opt/venv", "/app", "/usr/lib"):
-              if any(pathlib.Path(root).rglob("package_index.*")):
-                  sys.exit(f"Found package_index under {root}. Review CVE-2025-47273.")
-          print(sys.executable, pip.__version__, "vendored pkg_resources only")
-          PY
-            done
-            echo "CVE-2025-47273 | pip includes pkg_resources. Affected setuptools.package_index absent in both Python environments. Raw scan retained." | tee -a "$GITHUB_STEP_SUMMARY"
-          fi
+      - name: Preserve the original Trivy report
+        if: ${{ !cancelled() && steps.image.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: trivy-${{ github.run_id }}
+          path: ${{ runner.temp }}/report.json
+          if-no-files-found: warn
+          overwrite: true
+          retention-days: 30
 
       - name: Promote the scanned digest to the selected channel
         env:
