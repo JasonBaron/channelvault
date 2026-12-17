@@ -169,6 +169,8 @@ const ChannelVideo = ({ videoType }: ChannelVideoProps) => {
 
         <div className={`boxed-content ${gridView}`}>
           <Filterbar
+            videos={videoList ?? []}
+            onDeleted={() => setRefresh(true)}
             viewStyle={ViewStyleNames.Home as ViewStyleNamesType}
             hideWatched={HideWatchedName.Channel as HideWatchedType}
           />

@@ -1,7 +1,9 @@
+import { useAuthStore } from '../stores/AuthDataStore';
+import './LibraryTools.css';
+import useLocalPreference from '../functions/useLocalPreference';
 import { useOutletContext } from 'react-router-dom';
 import loadChannelList, { ChannelsListResponse } from '../api/loader/loadChannelList';
-import iconGridView from '/img/icon-gridview.svg';
-import iconListView from '/img/icon-listview.svg';
+
 import iconAdd from '/img/icon-add.svg';
 import iconFilter from '/img/icon-filter.svg';
 import { useEffect, useState } from 'react';
@@ -44,6 +46,10 @@ export type ChannelType = {
 };
 
 const Channels = () => {
+  const id = useAuthStore(state => state.auth?.user);
+  return id == null ? null : <ChannelBrowser key={id} userId={id} />;
+};
+const ChannelBrowser = ({ userId }: { userId: number }) => {
   const { userConfig, setUserConfig } = useUserConfigStore();
   const { currentPage, setCurrentPage } = useOutletContext() as OutletContextType;
   const isAdmin = useIsAdmin();
@@ -51,6 +57,8 @@ const Channels = () => {
   const [channelListResponse, setChannelListResponse] =
     useState<ApiResponseType<ChannelsListResponse>>();
   const [showAddForm, setShowAddForm] = useState(false);
+  const [compact, setCompact] = useLocalPreference(userId, 'compact-channels', false);
+  const density = compact ? 'compact' : 'comfortable';
   const [refresh, setRefresh] = useState(true);
   const [showFilterItems, setShowFilterItems] = useState(false);
   const [showNotification, setShowNotification] = useState(false);
@@ -173,31 +181,34 @@ const Channels = () => {
               onClick={() => setShowFilterItems(!showFilterItems)}
             />
 
-            <img
-              src={iconGridView}
-              onClick={() => {
-                handleUserConfigUpdate({
-                  view_style_channel: ViewStylesEnum.Grid as ViewStylesType,
-                });
-              }}
-              data-origin="channel"
-              alt="grid view"
-            />
-            <img
-              src={iconListView}
-              onClick={() => {
-                handleUserConfigUpdate({
-                  view_style_channel: ViewStylesEnum.List as ViewStylesType,
-                });
-              }}
-              data-origin="channel"
-              data-value="list"
-              alt="list view"
-            />
+            <div className="cv-actions">
+              {(['compact', 'comfortable', 'cards'] as const).map(size => (
+                <button
+                  key={size}
+                  type="button"
+                  aria-pressed={
+                    size ===
+                    (userConfig.view_style_channel === ViewStylesEnum.Grid ? 'cards' : density)
+                  }
+                  onClick={() => {
+                    const view = size === 'cards' ? ViewStylesEnum.Grid : ViewStylesEnum.List;
+                    if (size !== 'cards') {
+                      setCompact(size === 'compact');
+                    }
+                    if (view !== userConfig.view_style_channel)
+                      void handleUserConfigUpdate({ view_style_channel: view as ViewStylesType });
+                  }}
+                >
+                  {size === 'cards' ? 'Cards' : size === 'comfortable' ? 'Large list' : 'Compact'}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 
-        <div className={`channel-list ${userConfig.view_style_channel}`}>
+        <div
+          className={`channel-list cv-channel-list cv-${density} ${userConfig.view_style_channel}`}
+        >
           <ChannelList channelList={channels} refreshChannelList={setRefresh} />
         </div>
 

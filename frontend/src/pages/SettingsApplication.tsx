@@ -1,3 +1,4 @@
+import WatchedCleanup from '../components/WatchedCleanup';
 import DownloadControls from '../components/DownloadControls';
 import { useEffect, useState } from 'react';
 import loadSnapshots, { SnapshotListType } from '../api/loader/loadSnapshots';
@@ -19,7 +20,6 @@ import loadCookie, { CookieStateType } from '../api/loader/loadCookie';
 import deleteCookie from '../api/actions/deleteCookie';
 import validateCookie from '../api/actions/validateCookie';
 import { useUserConfigStore } from '../stores/UserConfigStore';
-import MembershipAppsettings from '../components/MembershipAppsettings';
 
 type SettingsApplicationReponses = {
   snapshots?: SnapshotListType;
@@ -48,7 +48,6 @@ const SettingsApplication = () => {
 
   // Downloads
   const [currentScrapingSleep, setCurrentScrapingSleep] = useState<number | null>(null);
-  const [currentAutodelete, setCurrentAutodelete] = useState<number | null>(null);
 
   // Download Format
   const [downloadsExtractorLang, setDownloadsExtractorLang] = useState<string | null>(null);
@@ -100,7 +99,6 @@ const SettingsApplication = () => {
 
     // Downloads
     setCurrentScrapingSleep(appSettingsConfigData?.downloads.sleep_interval || null);
-    setCurrentAutodelete(appSettingsConfigData?.downloads.autodelete_days || null);
 
     // Download Format
     setDownloadsExtractorLang(appSettingsConfigData?.downloads.extractor_lang || null);
@@ -299,10 +297,7 @@ const SettingsApplication = () => {
               />
               {userConfig.show_help_text && (
                 <div className="help-text">
-                  <p>
-                    The wait varies by roughly 50% around your interval. Leave automatic deletion
-                    unset to keep watched videos. Channels can override deletion.
-                  </p>
+                  <p>The wait varies by roughly 50% around your interval.</p>
                 </div>
               )}
               <div className="settings-box-wrapper">
@@ -318,22 +313,22 @@ const SettingsApplication = () => {
                   updateCallback={handleUpdateConfig}
                 />
               </div>
-              <div className="settings-box-wrapper">
-                <div>
-                  <p>
-                    <span className="danger-zone">Danger Zone</span> · Delete watched videos after
-                    (days)
-                  </p>
-                </div>
-                <InputConfig
-                  type="number"
-                  name="downloads.autodelete_days"
-                  value={currentAutodelete}
-                  setValue={setCurrentAutodelete}
-                  oldValue={appSettingsConfig?.downloads.autodelete_days}
-                  updateCallback={handleUpdateConfig}
-                />
-              </div>
+              <WatchedCleanup
+                saved={appSettingsConfig.downloads.autodelete_days}
+                onSaved={autodelete_days =>
+                  setResponse(prev =>
+                    prev?.appSettingsConfig
+                      ? {
+                          ...prev,
+                          appSettingsConfig: {
+                            ...prev.appSettingsConfig,
+                            downloads: { ...prev.appSettingsConfig.downloads, autodelete_days },
+                          },
+                        }
+                      : prev,
+                  )
+                }
+              />
             </div>
             <div className="info-box-item">
               <h2>Metadata</h2>
@@ -716,9 +711,6 @@ const SettingsApplication = () => {
                   updateCallback={handleUpdateConfig}
                 />
               </div>
-            </div>
-            <div className="info-box-item">
-              <MembershipAppsettings show_help_text={userConfig.show_help_text} />
             </div>
             <div className="info-box-item">
               <h2>Snapshots</h2>

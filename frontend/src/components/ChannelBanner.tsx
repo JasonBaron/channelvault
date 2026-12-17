@@ -9,12 +9,13 @@ type ChannelIconProps = {
 const ChannelBanner = ({ channelId, channelBannerUrl }: ChannelIconProps) => {
   let src = `${getApiUrl()}${channelBannerUrl}`;
 
-  if (channelBannerUrl === undefined) {
+  if (!channelBannerUrl) {
     src = defaultChannelImage;
   }
 
   return (
     <img
+      loading="lazy"
       src={src}
       alt={`${channelId}-banner`}
       onError={({ currentTarget }) => {

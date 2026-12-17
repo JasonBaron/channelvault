@@ -14,7 +14,7 @@ from common.serializers import (
     RefreshResponseSerializer,
     WatchedDataSerializer,
 )
-from common.src.searching import SearchForm
+from common.src.searching import SearchForm, SearchUnavailable
 from common.src.ta_redis import RedisArchivist
 from common.src.watched import WatchState
 from common.views_base import AdminOnly, ApiBaseView
@@ -160,12 +160,17 @@ class SearchView(ApiBaseView):
         """handle get request
         search through all indexes"""
         search_query = request.GET.get("query", None)
-        if search_query is None:
+        if not search_query or not search_query.strip():
             return Response(
                 {"message": "no search query specified"}, status=400
             )
 
-        search_results = SearchForm().multi_search(search_query)
+        try:
+            search_results = SearchForm().multi_search(
+                search_query, request.GET
+            )
+        except SearchUnavailable:
+            return Response({"error": "Search unavailable"}, status=503)
         return Response(search_results)
 
 

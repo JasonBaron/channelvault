@@ -7,20 +7,60 @@ Functionality:
 """
 
 from common.src.es_connect import ElasticWrap
+from common.src.helper import date_parser, get_duration_str
+from common.src.search_options import apply_options
 from common.src.search_processor import SearchProcess
+from requests import RequestException
+
+
+class SearchUnavailable(Exception):
+    """The search service did not return results."""
 
 
 class SearchForm:
     """build query from search form data"""
 
-    def multi_search(self, search_query):
+    def multi_search(self, search_query, options=None):
         """searching through index"""
         path, query, query_type = SearchParser(search_query).run()
-        response, _ = ElasticWrap(path).get(data=query)
+        options = options or {}
+        apply_options(query, query_type, options)
+        try:
+            response, status = ElasticWrap(path).get(data=query)
+        except RequestException as exc:
+            raise SearchUnavailable from exc
+        if status != 200 or response.get("timed_out"):
+            raise SearchUnavailable
+
         search_results = SearchProcess(response).process()
         all_results = self.build_results(search_results)
 
+        if options.get("context") == "1" and all_results["fulltext_results"]:
+            self.add_context(all_results["fulltext_results"])
+
         return {"results": all_results, "queryType": query_type}
+
+    @staticmethod
+    def add_context(moments):
+        """Fetch only date and duration once per unique video."""
+        ids = list({row["youtube_id"] for row in moments})
+        try:
+            data, status = ElasticWrap(
+                "ta_video/_mget?_source=published,player.duration"
+            ).get(data={"ids": ids}, timeout=3)
+        except RequestException:
+            return
+        if status != 200:
+            return
+        videos = {
+            d["_id"]: d["_source"] for d in data["docs"] if d.get("found")
+        }
+        for moment in moments:
+            video = videos.get(moment["youtube_id"], {})
+            if duration := video.get("player", {}).get("duration"):
+                moment["duration_str"] = get_duration_str(duration)
+            if published := video.get("published"):
+                moment["published"] = date_parser(published)
 
     @staticmethod
     def build_results(search_results):
@@ -60,7 +100,6 @@ class SearchParser:
 
     def run(self):
         """collection, return path and query dict for es"""
-        print(f"query words: {self.query_words}")
         query_type = self._find_map()
         self._run_words()
         self._delete_unset()
@@ -76,14 +115,13 @@ class SearchParser:
         key_word_map = self._get_map()
 
         if ":" in first_word:
-            index_match, query_string = first_word.split(":")
+            index_match, query_string = first_word.split(":", 1)
             if index_match in key_word_map:
                 self.query_map.update(key_word_map.get(index_match))
                 self.query_words[0] = query_string
                 return index_match
 
         self.query_map.update(key_word_map.get("simple"))
-        print(f"query_map: {self.query_map}")
 
         return "simple"
 
@@ -121,8 +159,8 @@ class SearchParser:
         """append word by word"""
         for word in self.query_words:
             if ":" in word:
-                keyword, search_string = word.split(":")
-                if keyword in self.query_map:
+                keyword, search_string = word.split(":", 1)
+                if keyword != "index" and keyword in self.query_map:
                     self.append_to = keyword
                     word = search_string
 
@@ -157,8 +195,6 @@ class QueryBuilder:
         """build query"""
         path = self._build_path()
         query = self.build_query()
-        print(f"es path: {path}")
-        print(f"query: {query}")
 
         return path, query
 

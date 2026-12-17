@@ -7,8 +7,6 @@ interface SelectionState {
   clearSelected: () => void;
   showSelection: boolean;
   setShowSelection: (showSelection: boolean) => void;
-  selectedAction: ((ids: string[]) => void) | null;
-  setSelectedAction: (fn: ((ids: string[]) => void) | null) => void;
 }
 
 export const useVideoSelectionStore = create<SelectionState>(set => ({
@@ -31,7 +29,4 @@ export const useVideoSelectionStore = create<SelectionState>(set => ({
 
   showSelection: false,
   setShowSelection: (showSelection: boolean) => set({ showSelection }),
-
-  selectedAction: null,
-  setSelectedAction: fn => set({ selectedAction: fn }),
 }));

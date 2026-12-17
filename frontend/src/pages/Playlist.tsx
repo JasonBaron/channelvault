@@ -350,6 +350,8 @@ const Playlist = () => {
 
       <div className={`boxed-content ${gridView}`}>
         <Filterbar
+          videos={videos ?? []}
+          onDeleted={() => setRefresh(true)}
           viewStyle={ViewStyleNames.Home as ViewStyleNamesType} // its a list of videos, so ViewStyleNames.Home
           hideWatched={HideWatchedName.Playlist as HideWatchedType}
           showSort={false}

@@ -39,7 +39,7 @@ class UserConfig:
     """
 
     _DEFAULT_USER_SETTINGS = UserConfigType(
-        stylesheet="dark.css",
+        stylesheet="midnight.css",
         page_size=25,
         sort_by="published",
         sort_order="desc",

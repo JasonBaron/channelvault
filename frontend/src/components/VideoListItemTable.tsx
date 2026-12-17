@@ -6,8 +6,6 @@ import humanFileSize from '../functions/humanFileSize';
 import { FileSizeUnits } from '../api/actions/updateUserConfig';
 import { useUserConfigStore } from '../stores/UserConfigStore';
 import { useVideoSelectionStore } from '../stores/VideoSelectionStore';
-import iconChecked from '/img/icon-seen.svg';
-import iconUnchecked from '/img/icon-unseen.svg';
 import bitsToBytes from '../functions/bitsToBytes';
 
 const StreamsTypeEmun = {
@@ -49,10 +47,13 @@ const VideoListItemTable = ({ videoList, viewStyle }: VideoListItemProps) => {
           <tr>
             {showSelection && (
               <th>
-                <img
-                  src={anySelected ? iconChecked : iconUnchecked}
-                  className="video-item-select"
-                  onClick={handleToggleAllCheck}
+                <input
+                  type="checkbox"
+                  aria-label={
+                    anySelected ? 'Clear selections on this page' : 'Select all videos on this page'
+                  }
+                  checked={anySelected}
+                  onChange={handleToggleAllCheck}
                 />
               </th>
             )}
@@ -77,13 +78,12 @@ const VideoListItemTable = ({ videoList, viewStyle }: VideoListItemProps) => {
               <tr key={youtube_id}>
                 {showSelection && (
                   <td>
-                    <img
-                      src={selectedVideoIds.includes(youtube_id) ? iconChecked : iconUnchecked}
-                      className="video-item-select"
-                      onClick={() =>
-                        selectedVideoIds.includes(youtube_id)
-                          ? removeVideoId(youtube_id)
-                          : appendVideoId(youtube_id)
+                    <input
+                      type="checkbox"
+                      aria-label={`Select ${title}`}
+                      checked={selectedVideoIds.includes(youtube_id)}
+                      onChange={e =>
+                        e.target.checked ? appendVideoId(youtube_id) : removeVideoId(youtube_id)
                       }
                     />
                   </td>

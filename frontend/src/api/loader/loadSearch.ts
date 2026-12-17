@@ -7,7 +7,7 @@ type SearchResultType = {
   video_results: VideoType[];
   channel_results: ChannelType[];
   playlist_results: PlaylistType[];
-  fulltext_results: [];
+  fulltext_results: import('../../components/SubtitleList').SubtitleListType[];
 };
 
 export type SearchResultsType = {
@@ -15,8 +15,13 @@ export type SearchResultsType = {
   queryType: string;
 };
 
-const loadSearch = async (query: string) => {
-  return APIClient<SearchResultsType>(`/api/search/?query=${query}`);
+const loadSearch = async (
+  query: string,
+  options: Record<string, string> = {},
+  signal?: AbortSignal,
+) => {
+  const params = new URLSearchParams({ ...options, query });
+  return APIClient<SearchResultsType>(`/api/search/?${params}`, { signal });
 };
 
 export default loadSearch;

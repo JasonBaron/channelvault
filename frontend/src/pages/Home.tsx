@@ -217,6 +217,8 @@ const Home = () => {
           </details>
         )}
         <Filterbar
+          videos={[...(videoList ?? []), ...(!isTableView ? (continueVideos ?? []) : [])]}
+          onDeleted={() => setRefreshVideoList(true)}
           viewStyle={ViewStyleNames.Home as ViewStyleNamesType}
           hideWatched={HideWatchedName.Home as HideWatchedType}
           showTypeFilter={true}

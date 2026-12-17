@@ -154,14 +154,6 @@ const SettingsScheduling = () => {
           <h2>Rescan Subscriptions</h2>
           <div className="settings-item">
             <p>
-              Become a sponsor and join{' '}
-              <a href="https://members.tubearchivist.com/" target="_blank">
-                members.tubearchivist.com
-              </a>{' '}
-              to get access to <span className="settings-current">real time</span> notifications for
-              new videos uploaded by your favorite channels.
-            </p>
-            <p>
               Current rescan schedule:{' '}
               <span className="settings-current">
                 {!updateSubscribedSchedule && 'False'}

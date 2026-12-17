@@ -48,7 +48,7 @@ class AppConfigDownloadsSerializer(
         min_value=0.001, max_value=1_000_000, allow_null=True, required=False
     )
     sleep_interval = serializers.IntegerField(allow_null=True)
-    autodelete_days = serializers.IntegerField(allow_null=True)
+    autodelete_days = serializers.IntegerField(allow_null=True, min_value=0)
     format = serializers.CharField(allow_null=True)
     format_sort = serializers.CharField(allow_null=True)
     add_metadata = serializers.BooleanField()

@@ -4,7 +4,9 @@ import iconPlay from '/img/icon-play.svg';
 import Linkify from './Linkify';
 import VideoThumbnail from './VideoThumbail';
 
-type SubtitleListType = {
+export type SubtitleListType = {
+  published?: string;
+  duration_str?: string;
   subtitle_index: number;
   subtitle_line: string;
   subtitle_start: string;
@@ -41,8 +43,16 @@ const SubtitleList = ({ subtitleList }: SubtitleListProps) => {
     <>
       {subtitleList.map(subtitle => {
         return (
-          <div className="video-item list">
-            <a
+          <div
+            key={
+              subtitle.subtitle_fragment_id ||
+              subtitle.youtube_id + subtitle.subtitle_start + subtitle.subtitle_lang
+            }
+            className="video-item list cv-moment"
+          >
+            <button
+              type="button"
+              aria-label={`Play ${subtitle.title} at ${stripNanoSecs(subtitle.subtitle_start)}`}
               onClick={() => {
                 setSearchParams(params => {
                   params.set('videoId', subtitle.youtube_id);
@@ -60,7 +70,7 @@ const SubtitleList = ({ subtitleList }: SubtitleListProps) => {
                   <img src={iconPlay} alt="play-icon" />
                 </div>
               </div>
-            </a>
+            </button>
             <div className="video-desc list">
               <div>
                 <Link to={Routes.Channel(subtitle.subtitle_channel_id)}>
@@ -82,7 +92,19 @@ const SubtitleList = ({ subtitleList }: SubtitleListProps) => {
               <p>
                 <Linkify ignoreLineBreak>{subtitle.subtitle_line}</Linkify>
               </p>
-              <span className="settings-current">Score: {subtitle._score}</span>
+              <small>
+                {[
+                  subtitle.published?.slice(0, 10),
+                  subtitle.duration_str,
+                  subtitle.subtitle_lang,
+                  subtitle.subtitle_source,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </small>
+              <details>
+                <summary>Match details</summary>Score {subtitle._score}
+              </details>
             </div>
           </div>
         );

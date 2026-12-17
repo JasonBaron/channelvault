@@ -72,14 +72,14 @@ const SettingsUser = () => {
         <Notifications pageName={'all'} />
 
         <div className="title-bar">
-          <h1>User Configurations</h1>
+          <h1>User settings</h1>
         </div>
         <div className="info-box">
           <div className="info-box-item">
-            <h2>Customize user Interface</h2>
+            <h2>Appearance</h2>
             <div className="settings-box-wrapper">
               <div>
-                <p>Switch your color scheme</p>
+                <label htmlFor="id_stylesheet">Theme</label>
               </div>
               <div>
                 <select
@@ -90,13 +90,17 @@ const SettingsUser = () => {
                     handleStyleSheetChange(event.target.value as ColourVariants);
                   }}
                 >
-                  {Object.entries(ColourConstant).map(([key, value]) => {
-                    return (
-                      <option key={key} value={value}>
-                        {key}
-                      </option>
-                    );
-                  })}
+                  <option value={ColourConstant.Midnight}>Midnight</option>
+                  <option value={ColourConstant.Dark}>Dark</option>
+                  <optgroup label="More themes">
+                    {Object.entries(ColourConstant)
+                      .filter(([k]) => !['Midnight', 'Dark'].includes(k))
+                      .map(([name, value]) => (
+                        <option key={value} value={value}>
+                          {name}
+                        </option>
+                      ))}
+                  </optgroup>
                 </select>
               </div>
             </div>

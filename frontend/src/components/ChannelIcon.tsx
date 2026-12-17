@@ -9,12 +9,13 @@ type ChannelIconProps = {
 const ChannelIcon = ({ channelId, channelThumbUrl }: ChannelIconProps) => {
   let src = `${getApiUrl()}${channelThumbUrl}`;
 
-  if (channelThumbUrl === undefined) {
+  if (!channelThumbUrl) {
     src = defaultChannelIcon;
   }
 
   return (
     <img
+      loading="lazy"
       src={src}
       alt={`${channelId}-thumb`}
       onError={({ currentTarget }) => {

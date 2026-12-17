@@ -4,8 +4,6 @@ import { VideoType } from '../pages/Home';
 import iconPlay from '/img/icon-play.svg';
 import iconDotMenu from '/img/icon-dot-menu.svg';
 import iconClose from '/img/icon-close.svg';
-import iconChecked from '/img/icon-seen.svg';
-import iconUnchecked from '/img/icon-unseen.svg';
 import updateWatchedState from '../api/actions/updateWatchedState';
 import formatDate from '../functions/formatDates';
 import WatchedCheckBox from './WatchedCheckBox';
@@ -48,13 +46,13 @@ const VideoListItem = ({
     <div className={`video-item ${viewStyle}`}>
       {showSelection && (
         <div className="video-item-select-wrapper">
-          <img
-            src={selectedVideoIds.includes(video.youtube_id) ? iconChecked : iconUnchecked}
-            className="video-item-select"
-            onClick={() =>
-              selectedVideoIds.includes(video.youtube_id)
-                ? removeVideoId(video.youtube_id)
-                : appendVideoId(video.youtube_id)
+          <input
+            type="checkbox"
+            className="cv-pick"
+            aria-label={`Select ${video.title}`}
+            checked={selectedVideoIds.includes(video.youtube_id)}
+            onChange={e =>
+              e.target.checked ? appendVideoId(video.youtube_id) : removeVideoId(video.youtube_id)
             }
           />
         </div>
