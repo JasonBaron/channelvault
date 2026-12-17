@@ -291,36 +291,24 @@ const SettingsApplication = () => {
               {userConfig.show_help_text && (
                 <div className="help-text">
                   <ul>
+                    <li>Both speed settings use KiB/s. A limit of 25000 is about 205 Mbps.</li>
                     <li>
-                      Limit download speed, in KB/s. Can be helpful to avoid getting blocked by YT.
+                      If a transfer stays below the throttling threshold, yt-dlp rechecks the source
+                      and retries the download.
                     </li>
                     <li>
-                      Throttle rate limit restarts a download if the speed falls below the defined
-                      limit.
+                      The wait between downloads varies by roughly 50% around the interval you set.
                     </li>
                     <li>
-                      The sleep interval slows down requests to YT.
-                      <ul>
-                        <li>That reduces the likelihood of getting blocked by YT.</li>
-                        <li>
-                          The number in seconds is randomized +/- 50% from the value you enter.
-                        </li>
-                        <li>Minimal recommended is 10.</li>
-                      </ul>
-                    </li>
-                    <li>
-                      Auto delete deletes videos marked as watched after x days.
-                      <ul>
-                        <li>The cleanup task triggers after the download finishes.</li>
-                        <li>Can also be configured on a per channel basis.</li>
-                      </ul>
+                      Leave automatic deletion unset to keep watched videos. Individual channels can
+                      override this setting.
                     </li>
                   </ul>
                 </div>
               )}
               <div className="settings-box-wrapper">
                 <div>
-                  <p>Download Speed limit (B/s)</p>
+                  <p>Maximum download speed (KiB/s)</p>
                 </div>
                 <InputConfig
                   type="number"
@@ -333,7 +321,7 @@ const SettingsApplication = () => {
               </div>
               <div className="settings-box-wrapper">
                 <div>
-                  <p>Throttled rate limit (B/s)</p>
+                  <p>Throttling threshold (KiB/s)</p>
                 </div>
                 <InputConfig
                   type="number"
@@ -346,7 +334,7 @@ const SettingsApplication = () => {
               </div>
               <div className="settings-box-wrapper">
                 <div>
-                  <p>Sleep interval (s)</p>
+                  <p>Wait between downloads (seconds)</p>
                 </div>
                 <InputConfig
                   type="number"
@@ -360,7 +348,8 @@ const SettingsApplication = () => {
               <div className="settings-box-wrapper">
                 <div>
                   <p>
-                    <span className="danger-zone">Danger Zone</span>: Auto delete watched
+                    <span className="danger-zone">Danger Zone</span> · Delete watched videos after
+                    (days)
                   </p>
                 </div>
                 <InputConfig
@@ -379,99 +368,47 @@ const SettingsApplication = () => {
                 <div className="help-text">
                   <ul>
                     <li>
-                      The download format is equivalent to <i>-f</i> yt-dlp argument. Examples:
-                      <ul>
-                        <li>
-                          <span className="settings-current">
-                            {'bestvideo[height<=720]+bestaudio/best[height<=720]'}
-                          </span>
-                          : <q>best</q> video and <q>best</q> audio (yt-dlp's choice), max video
-                          height of 720p.
-                        </li>
-                        <li>
-                          <span className="settings-current">
-                            {'bestvideo[height<=1080]+bestaudio/best[height<=1080]'}
-                          </span>
-                          : <q>best</q> video and <q>best</q> audio (yt-dlp's choice), max video
-                          height of 1080p.
-                        </li>
-                        <li>
-                          <span className="settings-current">
-                            {'bestvideo[height<=1080][vcodec*=avc1]+bestaudio[acodec*=mp4a]/mp4'}
-                          </span>
-                          : <q>best</q> universally iOS-compatible video (forced avc1) and{' '}
-                          <q>best</q> audio (forced mp4a), mp4 container, max video height of 1080p.
-                        </li>
-                        <li>
-                          <span className="settings-current">
-                            'bv*[vcodec~=av01]+ba[acodec~=mp4a]/bv*[vcodec~=av01]+ba/
-                            bv*[vcodec~=avc1]+ba[acodec~=mp4a]/bv*[vcodec~=avc1]+ba/bv*+ba/b'
-                          </span>
-                          : <q>best</q> iOS-compatible video (av01, compatible with iPhone 15 Pro
-                          and newer) and <q>best</q> audio (mp4a), no max video height, with
-                          fallback to avc1 and other formats if necessary.
-                        </li>
-                        <li>This can also be configured on a per channel basis.</li>
-                        <li>
-                          More details{' '}
-                          <a
-                            target="_blank"
-                            href="https://github.com/yt-dlp/yt-dlp?tab=readme-ov-file#format-selection"
-                          >
-                            here
-                          </a>
-                          .
-                        </li>
-                      </ul>
+                      <code>bv*+ba/b</code> uses yt-dlp's best available selection. Leave format
+                      sort blank to use the default ranking.
                     </li>
                     <li>
-                      Change the criteria what is considered <i>best</i> by yt-dlp. That is
-                      equivalent to <i>--format-sort</i> argument. Examples:
-                      <ul>
-                        <li>
-                          <span className="settings-current">res,codec:av1</span>: prefer AV1 over
-                          all other video codecs.
-                        </li>
-                        <li>Not all codecs are supported by all browsers.</li>
-                        <li>
-                          More details{' '}
-                          <a
-                            target="_blank"
-                            href="https://github.com/yt-dlp/yt-dlp?tab=readme-ov-file#sorting-formats"
-                          >
-                            here
-                          </a>
-                          .
-                        </li>
-                      </ul>
+                      <code>{'bv[height<=1080]+ba/b[height<=1080]'}</code> caps both the preferred
+                      selection and its fallback at 1080p.
                     </li>
                     <li>
-                      Extractor language will change how a video gets indexed. Index language
-                      configuration
-                      <ul>
-                        <li>
-                          That will only have an effect if the uploader provides translations.
-                        </li>
-                        <li>Add as two letter ISO language code.</li>
-                        <li>
-                          More details{' '}
-                          <a target="_blank" href="https://github.com/yt-dlp/yt-dlp#youtube">
-                            here
-                          </a>
-                          .
-                        </li>
-                      </ul>
+                      <code>res,codec:h264</code> sorts by resolution before codec preference. An
+                      MP4 file can contain codecs that your browser cannot play.
                     </li>
                     <li>
-                      Embedding metadata adds additional metadata and thumbnails directly to the mp4
-                      file.
+                      Metadata language affects translated titles and descriptions where available.
+                      It does not select an audio track.
                     </li>
+                    <li>
+                      You can override the format for each channel. See{' '}
+                      <a
+                        href="https://github.com/yt-dlp/yt-dlp#format-selection"
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        format selection
+                      </a>{' '}
+                      and{' '}
+                      <a
+                        href="https://github.com/yt-dlp/yt-dlp#sorting-formats"
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        sort order
+                      </a>{' '}
+                      for more examples.
+                    </li>
+                    <li>Embedding writes metadata and artwork into the media file.</li>
                   </ul>
                 </div>
               )}
               <div className="settings-box-wrapper">
                 <div>
-                  <p>Select download format for yt-dlp.</p>
+                  <p>Download format (yt-dlp -f)</p>
                 </div>
                 <InputConfig
                   type="text"
@@ -484,7 +421,7 @@ const SettingsApplication = () => {
               </div>
               <div className="settings-box-wrapper">
                 <div>
-                  <p>Sort download formats</p>
+                  <p>Format sort order (yt-dlp -S)</p>
                 </div>
                 <InputConfig
                   type="text"
@@ -497,7 +434,7 @@ const SettingsApplication = () => {
               </div>
               <div className="settings-box-wrapper">
                 <div>
-                  <p>Extractor Language</p>
+                  <p>Metadata language</p>
                 </div>
                 <InputConfig
                   type="text"
