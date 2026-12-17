@@ -65,3 +65,17 @@ test('applying a percentage only changes the cap and preserves maximum quality',
   assert.equal(error, '');
   assert.deepEqual(values, { ...max, limit_speed: target });
 });
+
+test('queue issues distinguish access restrictions from temporary failures', async () => {
+  const { queueIssue } = await import('../src/functions/queueIssue.ts');
+  for (const [message, label] of [
+    ['Private video. If the owner has granted you access, please sign in', 'Private'],
+    ['Join this channel to get access to members-only content', 'Members only'],
+    ['This requires YouTube Premium', 'Premium required'],
+    ['Sign in to confirm your age', 'Sign-in required'],
+    ['Video unavailable', 'Unavailable'],
+    ['HTTP Error 429: Too many requests', 'Temporary error'],
+    ['Unexpected extractor response', 'Download failed'],
+  ])
+    assert.equal(queueIssue(message)[0], label);
+});

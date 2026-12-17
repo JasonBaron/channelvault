@@ -1,0 +1,52 @@
+.cv-queue-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0;
+}
+.cv-queue-tabs button {
+  border: 1px solid color-mix(in srgb, var(--main-font) 28%, transparent);
+  background: var(--highlight-bg);
+  color: var(--main-font);
+  padding: 8px 12px;
+  border-radius: 6px;
+  font: inherit;
+}
+.cv-queue-tabs button:is([aria-pressed='true'], :hover) {
+  border-color: var(--accent-font-light);
+  background: var(--accent-font-light);
+  color: var(--main-bg);
+  transform: none;
+}
+.cv-queue-issue {
+  border-left: 3px solid var(--highlight-error-light);
+  padding: 4px 10px;
+  margin-bottom: 10px;
+  font:
+    0.95rem/1.45 Sen-Regular,
+    sans-serif;
+  color: var(--main-font);
+  overflow-wrap: anywhere;
+}
+.cv-queue-issue summary {
+  cursor: pointer;
+  text-decoration: underline;
+}
+.cv-queue-issue p {
+  margin: 0;
+}
+.cv-queue-issue code {
+  white-space: pre-wrap;
+}
+.cv-queue-tools {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 1px solid var(--accent-font-dark);
+  margin-bottom: 12px;
+  font:
+    1rem Sen-Regular,
+    sans-serif;
+}

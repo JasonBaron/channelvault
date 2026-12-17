@@ -1,3 +1,4 @@
+import '../components/Queue.css';
 import iconRescan from '/img/icon-rescan.svg';
 import iconDownload from '/img/icon-download.svg';
 import iconAdd from '/img/icon-add.svg';
@@ -100,6 +101,27 @@ const Download = () => {
 
   const showIgnoredFilter = showIgnored ? 'ignore' : 'pending';
 
+  const queueFilter = showIgnored
+    ? 'Ignored'
+    : errorFilterFromUrl === 'true'
+      ? 'Needs attention'
+      : errorFilterFromUrl === 'false'
+        ? 'Ready'
+        : 'All pending';
+
+  function filterQueue(filter: string) {
+    const params = new URLSearchParams(searchParams);
+    params.delete('page');
+    params.set('ignored', String(filter === 'Ignored'));
+    if (filter === 'Ready' || filter === 'Needs attention')
+      params.set('error', String(filter === 'Needs attention'));
+    else params.delete('error');
+    setShowDeleteConfirm(false);
+    setSearchParams(params);
+    if (showIgnored !== (filter === 'Ignored'))
+      void handleUserConfigUpdate({ show_ignored_only: filter === 'Ignored' });
+  }
+
   const isGridView = viewStyle === ViewStylesEnum.Grid;
   const gridView = isGridView ? `boxed-${gridItems}` : '';
   const gridViewGrid = isGridView ? `grid-${gridItems}` : '';
@@ -118,6 +140,7 @@ const Download = () => {
   };
 
   useEffect(() => {
+    let stale = false;
     (async () => {
       const videosResponse = await loadDownloadQueue(
         currentPage,
@@ -127,6 +150,7 @@ const Download = () => {
         showIgnored,
         searchInput,
       );
+      if (stale) return;
       const { data: channelResponseData } = videosResponse ?? {};
       const videoCount = channelResponseData?.paginate?.total_hits;
 
@@ -136,6 +160,9 @@ const Download = () => {
 
       setDownloadResponse(videosResponse);
     })();
+    return () => {
+      stale = true;
+    };
 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
@@ -316,33 +343,18 @@ const Download = () => {
             )}
           </div>
         </div>
-        <div className="view-controls three">
-          <div className="toggle">
-            <span>Show only ignored videos:</span>
-            <div className="toggleBox">
-              <input
-                id="showIgnored"
-                onChange={() => {
-                  handleUserConfigUpdate({ show_ignored_only: !showIgnored });
-                  const newParams = new URLSearchParams();
-                  newParams.set('ignored', String(!showIgnored));
-                  setSearchParams(newParams);
-                  refreshDownloadQueue();
-                }}
-                type="checkbox"
-                checked={showIgnored}
-              />
-              {!showIgnored && (
-                <label htmlFor="" className="ofbtn">
-                  Off
-                </label>
-              )}
-              {showIgnored && (
-                <label htmlFor="" className="onbtn">
-                  On
-                </label>
-              )}
-            </div>
+        <div className="cv-queue-tools">
+          <div className="cv-queue-tabs" role="group" aria-label="Queue status">
+            {['All pending', 'Ready', 'Needs attention', 'Ignored'].map(filter => (
+              <button
+                type="button"
+                key={filter}
+                aria-pressed={queueFilter === filter}
+                onClick={() => filterQueue(filter)}
+              >
+                {filter}
+              </button>
+            ))}
           </div>
           <div className="view-icons">
             <Button onClick={() => setShowQueueActions(!showQueueActions)}>
@@ -393,7 +405,7 @@ const Download = () => {
           </div>
         </div>
         <h3>
-          Total videos in queue: {downloadCount}
+          {queueFilter} · {downloadCount ?? '…'}
           {downloadCount == 10000 && '+'}{' '}
           {channelFilterFromUrl && (
             <>
@@ -408,6 +420,9 @@ const Download = () => {
             </>
           )}
         </h3>
+        {queueFilter === 'Needs attention' && (
+          <p>Downloads with an error are skipped until you retry them or clear the error.</p>
+        )}
         {showQueueActions && (
           <div className="settings-group">
             <h3>Search & Filter</h3>
@@ -417,7 +432,9 @@ const Download = () => {
               value={vidTypeFilterFromUrl || 'all'}
               onChange={async event => {
                 const value = event.currentTarget.value;
-                const params = searchParams;
+                const params = new URLSearchParams(searchParams);
+                params.delete('page');
+                setShowDeleteConfirm(false);
                 if (value !== 'all') {
                   params.set('vid-type', value);
                 } else {
@@ -439,7 +456,9 @@ const Download = () => {
                 onChange={async event => {
                   const value = event.currentTarget.value;
 
-                  const params = searchParams;
+                  const params = new URLSearchParams(searchParams);
+                  params.delete('page');
+                  setShowDeleteConfirm(false);
                   if (value !== 'all') {
                     params.set('channel', value);
                   } else {
@@ -462,99 +481,99 @@ const Download = () => {
                 })}
               </select>
             )}
-            <select
-              name="error_filter"
-              id="error_filter"
-              value={errorFilterFromUrl || 'all'}
-              onChange={async event => {
-                const value = event.currentTarget.value;
-                const params = searchParams;
-                if (value !== 'all') {
-                  params.set('error', value);
-                } else {
-                  params.delete('error');
-                }
-                setSearchParams(params);
-              }}
-            >
-              <option value="all">all error state</option>
-              <option value="true">has error</option>
-              <option value="false">has no error</option>
-            </select>
             <input
               type="text"
               placeholder="Search..."
               value={searchInput}
-              onChange={e => setSearchInput(e.target.value)}
+              onChange={e => {
+                setSearchInput(e.target.value);
+                setCurrentPage(0);
+                setShowDeleteConfirm(false);
+              }}
             />
             {searchInput && <Button onClick={() => setSearchInput('')}>Clear</Button>}
 
             <h3>Bulk actions</h3>
-            <p>
-              Applied filtered by status <i>'{showIgnoredFilter}'</i>
-              {vidTypeFilterFromUrl && (
-                <span>
-                  {' '}
-                  and by type: <i>'{vidTypeFilterFromUrl}'</i>
-                </span>
-              )}
-              {channelFilterFromUrl && (
-                <span>
-                  {' '}
-                  and by channel: <i>'{channel_filter_name}'</i>
-                </span>
-              )}
-              {errorFilterFromUrl && (
-                <span>
-                  {' '}
-                  and by error state: <i>'{errorFilterFromUrl}'</i>
-                </span>
-              )}
-            </p>
-            <div>
-              {showIgnored ? (
-                <div className="button-box">
-                  <Button onClick={() => handleBulkStatusUpdate('pending')}>Add to Queue</Button>
+            {searchInput ? (
+              <p>
+                Clear the text search to enable bulk actions. Individual actions remain available.
+              </p>
+            ) : (
+              <>
+                <p>
+                  Applies to all pages in <i>{queueFilter}</i>
+                  {vidTypeFilterFromUrl && (
+                    <span>
+                      {' '}
+                      and by type: <i>'{vidTypeFilterFromUrl}'</i>
+                    </span>
+                  )}
+                  {channelFilterFromUrl && (
+                    <span>
+                      {' '}
+                      and by channel: <i>'{channel_filter_name}'</i>
+                    </span>
+                  )}
+                </p>
+                <div>
+                  {showIgnored ? (
+                    <div className="button-box">
+                      <Button onClick={() => handleBulkStatusUpdate('pending')}>
+                        Add to Queue
+                      </Button>
+                    </div>
+                  ) : (
+                    <div className="button-box">
+                      <Button onClick={() => handleBulkStatusUpdate('ignore')}>Ignore</Button>
+                      <Button onClick={() => handleBulkStatusUpdate('priority')}>
+                        Download Now
+                      </Button>
+                      <Button onClick={() => handleBulkStatusUpdate('clear_error')}>
+                        Clear Errors
+                      </Button>
+                    </div>
+                  )}
                 </div>
-              ) : (
-                <div className="button-box">
-                  <Button onClick={() => handleBulkStatusUpdate('ignore')}>Ignore</Button>
-                  <Button onClick={() => handleBulkStatusUpdate('priority')}>Download Now</Button>
-                  <Button onClick={() => handleBulkStatusUpdate('clear_error')}>
-                    Clear Errors
-                  </Button>
-                </div>
-              )}
-            </div>
-            <div className="button-box">
-              {showDeleteConfirm ? (
-                <>
-                  <Button
-                    className="danger-button"
-                    onClick={async () => {
-                      await deleteDownloadQueueByFilter(
-                        showIgnoredFilter,
-                        channelFilterFromUrl,
-                        vidTypeFilterFromUrl,
-                      );
-                      refreshDownloadQueue();
-                      setShowDeleteConfirm(false);
-                    }}
-                  >
-                    Confirm
-                  </Button>
-                  <Button onClick={() => setShowDeleteConfirm(false)}>Cancel</Button>
-                </>
-              ) : (
-                <Button onClick={() => setShowDeleteConfirm(!showDeleteConfirm)}>Forget</Button>
-              )}
-            </div>
+                {errorFilterFromUrl ? (
+                  <p>
+                    Bulk removal is unavailable with an error filter. Remove items individually.
+                  </p>
+                ) : (
+                  <div className="button-box">
+                    {showDeleteConfirm ? (
+                      <>
+                        <Button
+                          className="danger-button"
+                          onClick={async () => {
+                            await deleteDownloadQueueByFilter(
+                              showIgnoredFilter,
+                              channelFilterFromUrl,
+                              vidTypeFilterFromUrl,
+                            );
+                            refreshDownloadQueue();
+                            setShowDeleteConfirm(false);
+                          }}
+                        >
+                          Forget all matching items
+                        </Button>
+                        <Button onClick={() => setShowDeleteConfirm(false)}>Cancel</Button>
+                      </>
+                    ) : (
+                      <Button onClick={() => setShowDeleteConfirm(!showDeleteConfirm)}>
+                        Forget
+                      </Button>
+                    )}
+                  </div>
+                )}
+              </>
+            )}
           </div>
         )}
       </div>
 
       <div className={`boxed-content ${gridView}`}>
         <div className={`video-list ${viewStyle} ${gridViewGrid}`}>
+          {downloadList?.length === 0 && <p>No items match this view.</p>}
           {downloadList &&
             downloadList?.map(download => {
               return (

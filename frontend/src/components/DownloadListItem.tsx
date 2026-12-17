@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import Download from '../pages/Download';
+import { queueIssue } from '../functions/queueIssue';
 import Routes from '../configuration/routes/RouteList';
 import formatDate from '../functions/formatDates';
 import Button from './Button';
@@ -19,7 +20,23 @@ const DownloadListItem = ({ download, setRefresh }: DownloadListItemProps) => {
   const viewStyle = userConfig.view_style_downloads;
   const showIgnored = download.status === 'ignore';
 
-  const [hideDownload, setHideDownload] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState(false);
+  const issue = download.message ? queueIssue(download.message) : undefined;
+
+  async function prioritize() {
+    setBusy(true);
+    setActionError(false);
+    try {
+      const response = await updateDownloadQueueStatusById(download.youtube_id, 'priority');
+      if (response.status !== 200 || response.error) throw new Error();
+      setRefresh();
+    } catch {
+      setActionError(true);
+    } finally {
+      setBusy(false);
+    }
+  }
 
   return (
     <div className={`video-item ${viewStyle}`} id={`dl-${download.youtube_id}`}>
@@ -30,11 +47,11 @@ const DownloadListItem = ({ download, setRefresh }: DownloadListItemProps) => {
           <div className="video-tags">
             {showIgnored && <span>ignored</span>}
 
-            {!showIgnored && <span>queued</span>}
+            {!showIgnored && <span>{issue ? 'needs attention' : 'ready'}</span>}
 
             <span>{download.vid_type}</span>
 
-            {download.auto_start && <span>auto</span>}
+            {!issue && !showIgnored && download.auto_start && <span>auto</span>}
           </div>
         </div>
       </div>
@@ -62,11 +79,18 @@ const DownloadListItem = ({ download, setRefresh }: DownloadListItemProps) => {
           <span>{download.youtube_id}</span>
         </p>
 
-        {download.message && (
-          <div>
-            <p className="danger-zone">{download.message}</p>
+        {issue && (
+          <div className="cv-queue-issue">
+            <p>
+              <strong>{issue[0]}</strong> · {issue[1]}
+            </p>
+            <details>
+              <summary>Technical details</summary>
+              <code>{download.message}</code>
+            </details>
           </div>
         )}
+        {actionError && <p role="alert">Couldn’t prioritize this item. Try again.</p>}
 
         <div>
           {showIgnored && (
@@ -105,20 +129,13 @@ const DownloadListItem = ({ download, setRefresh }: DownloadListItemProps) => {
                 />
               </div>
 
-              {!hideDownload && (
-                <div className="button-box">
-                  <Button
-                    label="Download now"
-                    onClick={async () => {
-                      setHideDownload(true);
-
-                      await updateDownloadQueueStatusById(download.youtube_id, 'priority');
-
-                      setRefresh();
-                    }}
-                  />
-                </div>
-              )}
+              <div className="button-box">
+                <Button
+                  disabled={busy}
+                  label={busy ? 'Requesting…' : issue ? 'Retry' : 'Download now'}
+                  onClick={prioritize}
+                />
+              </div>
             </>
           )}
 
