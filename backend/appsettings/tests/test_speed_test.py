@@ -20,14 +20,19 @@ from rest_framework.test import APIRequestFactory, force_authenticate
 @pytest.fixture
 def sample(monkeypatch):
     """Run without an external connection."""
-    get = MagicMock()
-    monkeypatch.setattr(speed_test.requests, "get", get)
+    session = MagicMock()
+    monkeypatch.setattr(speed_test.requests, "Session", session)
+    get = session.return_value.__enter__.return_value.get
     response = get.return_value.__enter__.return_value
     response.status_code = 200
     response.headers = {}
-    response.iter_content.return_value = iter([b"1234", b"x" * 1000000])
+    response.iter_content.side_effect = lambda **_: iter(
+        [b"1234", b"x" * 1000000]
+    )
     monkeypatch.setattr(speed_test, "SAMPLE_BYTES", 1000004)
-    monkeypatch.setattr(speed_test, "monotonic", iter([2, 2.5]).__next__)
+    monkeypatch.setattr(
+        speed_test, "monotonic", iter([2, 2.5, 3, 3.1, 4, 5]).__next__
+    )
     return get, response
 
 
@@ -36,9 +41,11 @@ def test_sample(sample):
     get, _ = sample
     assert speed_test.measure_download() == {
         "mbps": 16.0,
-        "seconds": 0.5,
-        "bytes_measured": 1000000,
+        "samples_mbps": [16.0, 80.0, 8.0],
+        "seconds": 1.6,
+        "bytes_measured": 3000000,
     }
+    assert get.call_count == 3
     assert get.call_args.args == ("https://speed.cloudflare.com/__down",)
     assert get.call_args.kwargs["allow_redirects"] is False
     assert get.call_args.kwargs["timeout"] == (3, 3)
@@ -54,7 +61,7 @@ def test_invalid_response(sample, problem):
     elif problem == "compressed":
         response.headers = {"Content-Encoding": "gzip"}
     else:
-        response.iter_content.return_value = iter([b"x", b"y"])
+        response.iter_content.side_effect = lambda **_: iter([b"x", b"y"])
     with pytest.raises(requests.RequestException):
         speed_test.measure_download()
 
@@ -62,8 +69,12 @@ def test_invalid_response(sample, problem):
 def test_time_budget(sample, monkeypatch):
     """Return a partial sample on slower connections."""
     _, response = sample
-    monkeypatch.setattr(speed_test, "monotonic", iter([1, 9]).__next__)
-    response.iter_content.return_value = iter([b"a", b"x" * 100000, b"y"])
+    monkeypatch.setattr(
+        speed_test, "monotonic", iter([1, 9, 10, 18, 19, 27]).__next__
+    )
+    response.iter_content.side_effect = lambda **_: iter(
+        [b"a", b"x" * 100000, b"y"]
+    )
     assert speed_test.measure_download()["mbps"] == 0.1
 
 
@@ -91,6 +102,7 @@ def test_speed_view(admin, allowed, fail, expected):
         lock.return_value = allowed
         measure.return_value = {
             "mbps": 16,
+            "samples_mbps": [16, 20, 12],
             "seconds": 1,
             "bytes_measured": 2000000,
         }
@@ -108,3 +120,12 @@ def test_speed_view(admin, allowed, fail, expected):
             measure.assert_called_once_with()
         else:
             measure.assert_not_called()
+
+
+def test_incomplete_run(sample):
+    """A failed second request must never produce a suggested limit."""
+    get, _ = sample
+    get.side_effect = [get.return_value, requests.Timeout()]
+    with pytest.raises(requests.Timeout):
+        speed_test.measure_download()
+    assert get.call_count == 2

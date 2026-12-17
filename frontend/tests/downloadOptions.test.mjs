@@ -1,6 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { initialOptions, parseOptions, presets } from '../src/functions/downloadOptions.ts';
+import {
+  initialOptions,
+  parseOptions,
+  percentageLimit,
+  limitText,
+  presets,
+} from '../src/functions/downloadOptions.ts';
 
 const saved = {
   format: 'bv*+ba/b',
@@ -38,4 +44,24 @@ test('rejects invalid inputs and retry thresholds at or above cap', () => {
   for (const threshold of ['0', '-2', '.3', '25000', '25001'])
     assert.ok(parse({ threshold }).error);
   assert.equal(parse({ threshold: '24999' }).error, '');
+});
+
+test('percentage uses measured Mbps, not advertised speed, and rounds down', () => {
+  assert.equal(percentageLimit(764.047, '10'), 9326);
+  assert.equal(percentageLimit(3000, '10'), 36621);
+  assert.equal(percentageLimit(1024, '12.5'), 15625);
+  assert.equal(percentageLimit(1024, '100'), 125000);
+  for (const value of ['', '0', '-1', '100.1', '1e1', 'infinity', '  '])
+    assert.equal(percentageLimit(1000, value), null);
+  assert.equal(percentageLimit(0.01, '10'), null);
+});
+test('applying a percentage only changes the cap and preserves maximum quality', () => {
+  const max = { ...saved, format_sort: null };
+  const target = percentageLimit(764.047, '10');
+  const { values, error } = parseOptions({
+    ...initialOptions(max),
+    limit: limitText(target, 'Mbps'),
+  });
+  assert.equal(error, '');
+  assert.deepEqual(values, { ...max, limit_speed: target });
 });

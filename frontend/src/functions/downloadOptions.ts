@@ -35,13 +35,18 @@ export function toMbps(kib: number) {
   return (kib * 8192) / 1_000_000;
 }
 
+// 0.001 Mbps is finer than the 0.008192 Mbps storage increment.
+export function limitText(kib: number, unit: string) {
+  return unit === 'Mbps' ? String(Number(toMbps(kib).toFixed(3))) : String(kib);
+}
+
 export function initialOptions(saved: Options) {
   return {
     preset: presets.find(p => p.format === saved.format && !saved.format_sort)?.name ?? 'Custom',
     format: saved.format ?? '',
     sort: saved.format_sort ?? '',
     unit: 'Mbps',
-    limit: saved.limit_speed === null ? '' : String(toMbps(saved.limit_speed)),
+    limit: saved.limit_speed === null ? '' : limitText(saved.limit_speed, 'Mbps'),
     threshold: saved.throttledratelimit?.toString() ?? '',
   };
 }
@@ -75,4 +80,12 @@ export function parseOptions(input: ReturnType<typeof initialOptions>) {
     throttledratelimit: threshold,
   };
   return { values, error, preset };
+}
+
+// yt-dlp accepts whole KiB/s. Round down so the requested share is a ceiling.
+export function percentageLimit(mbps: number, percent: string) {
+  const share = Number(percent);
+  if (!/^\d+(\.\d+)?$/.test(percent) || share <= 0 || share > 100) return null;
+  const kib = Math.floor((mbps * 1_000_000 * share) / (100 * 8192));
+  return Number.isSafeInteger(kib) && kib >= 1 ? kib : null;
 }

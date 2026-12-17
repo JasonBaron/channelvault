@@ -150,5 +150,6 @@ class SpeedTestSerializer(serializers.Serializer):
     """Server-side download sample excluding warmup."""
 
     mbps = serializers.FloatField()
+    samples_mbps = serializers.ListField(child=serializers.FloatField())
     bytes_measured = serializers.IntegerField()
     seconds = serializers.FloatField()

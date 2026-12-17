@@ -3,6 +3,7 @@ import loadAppsettingsConfig from '../api/loader/loadAppsettingsConfig';
 import updateAppsettingsConfig from '../api/actions/updateAppsettingsConfig';
 import {
   initialOptions,
+  limitText,
   parseOptions,
   presets,
   toMbps,
@@ -131,7 +132,7 @@ export default function DownloadControls({ saved, onSaved }: Props) {
                     cap === null
                       ? ''
                       : Number.isSafeInteger(cap) && cap > 0
-                        ? String(e.target.value === 'Mbps' ? toMbps(cap) : cap)
+                        ? limitText(cap, e.target.value)
                         : input.limit,
                 })
               }
@@ -158,7 +159,10 @@ export default function DownloadControls({ saved, onSaved }: Props) {
           />
           <p>yt-dlp retries when speed stays below this rate. Leave blank to turn it off.</p>
           {error && <p role="alert">{error}</p>}
-          <ServerSpeedTest cap={error ? null : cap} />
+          <ServerSpeedTest
+            cap={error ? null : cap}
+            onApply={kib => edit({ limit: limitText(kib, input.unit) })}
+          />
         </div>
       </div>
       <div className="cv-line">
