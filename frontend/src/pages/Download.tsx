@@ -1,17 +1,16 @@
+import LayoutPicker from '../components/LayoutPicker';
+import VaultIcon from '../components/VaultIcon';
+import Routes from '../configuration/routes/RouteList';
 import '../components/Queue.css';
-import iconRescan from '/img/icon-rescan.svg';
-import iconDownload from '/img/icon-download.svg';
 import iconAdd from '/img/icon-add.svg';
 import iconSubstract from '/img/icon-substract.svg';
-import iconGridView from '/img/icon-gridview.svg';
-import iconListView from '/img/icon-listview.svg';
 import { Fragment, useEffect, useState } from 'react';
-import { useOutletContext, useSearchParams } from 'react-router-dom';
+import { Link, useOutletContext, useSearchParams } from 'react-router-dom';
 import { ConfigType } from './Home';
 import loadDownloadQueue from '../api/loader/loadDownloadQueue';
 import { OutletContextType } from './Base';
 import Pagination, { PaginationType } from '../components/Pagination';
-import { ViewStylesEnum, ViewStylesType } from '../configuration/constants/ViewStyle';
+import { ViewStylesEnum } from '../configuration/constants/ViewStyle';
 import updateDownloadQueue from '../api/actions/updateDownloadQueue';
 import updateTaskByName from '../api/actions/updateTaskByName';
 import Notifications from '../components/Notifications';
@@ -207,9 +206,10 @@ const Download = () => {
     <>
       <title>ChannelVault | Downloads</title>
       <ScrollToTopOnNavigate />
-      <div className="boxed-content">
-        <div className="title-bar">
+      <div className={`boxed-content cv-downloads ${gridView}`}>
+        <div className="cv-heading">
           <h1>Downloads {channelFilterFromUrl && ` for ${channel_filter_name}`}</h1>
+          <LayoutPicker queue />
         </div>
         <Notifications
           pageName="download"
@@ -223,144 +223,150 @@ const Download = () => {
           }}
         />
         {windowInfo && (
-          <p role="status">
-            Daily window {windowInfo.start} to {windowInfo.end} ({windowInfo.zone}).{' '}
-            {paused
-              ? 'New downloads wait until the next opening. Current transfers can finish.'
-              : 'Open for new downloads.'}
-          </p>
-        )}
-        <div id="downloadControl"></div>
-        <div className="info-box info-box-3">
-          <div className="icon-text">
-            <img
-              id="rescan-icon"
-              className={rescanPending ? 'rotate-img' : ''}
-              onClick={async () => {
-                setRescanPending(!rescanPending);
-                await updateTaskByName('update_subscribed');
-              }}
-              src={iconRescan}
-              alt="rescan-icon"
-            />
-            <p>Rescan subscriptions</p>
-          </div>
-          <div className="icon-text">
-            <img
-              id="download-icon"
-              className={downloadPending ? 'bounce-img' : ''}
-              onClick={async () => {
-                if (paused) return;
-                setDownloadPending(!downloadPending);
-                await updateTaskByName('download_pending');
-              }}
-              src={iconDownload}
-              alt="download-icon"
-            />
-            <p>{paused ? 'Waiting for window' : 'Start download'}</p>
-          </div>
-          <div className="icon-text">
-            <img
-              className={showHiddenForm ? 'pulse-img' : ''}
-              onClick={() => {
-                setShowHiddenForm(!showHiddenForm);
-              }}
-              src={iconAdd}
-              alt="add-icon"
-            />
-            <p>Add to download queue</p>
-
-            {showHiddenForm && (
-              <div className="show-form">
-                <div>
-                  <div className="toggle">
-                    <div className="toggleBox">
-                      <input
-                        id="hide_watched"
-                        type="checkbox"
-                        checked={addAsFlat}
-                        onChange={() => setAddAsFlat(!addAsFlat)}
-                      />
-                      {addAsFlat ? (
-                        <label htmlFor="" className="onbtn">
-                          On
-                        </label>
-                      ) : (
-                        <label htmlFor="" className="ofbtn">
-                          Off
-                        </label>
-                      )}
-                    </div>
-                    <span>Fast add</span>
-                  </div>
-                  <div className="toggle">
-                    <div className="toggleBox">
-                      <input
-                        id="add_force"
-                        type="checkbox"
-                        checked={addAsForce}
-                        onChange={() => setAddAsForce(!addAsForce)}
-                      />
-                      {addAsForce ? (
-                        <label htmlFor="" className="onbtn">
-                          On
-                        </label>
-                      ) : (
-                        <label htmlFor="" className="ofbtn">
-                          Off
-                        </label>
-                      )}
-                    </div>
-                    <span>Re-Download</span>
-                  </div>
-                  <div className="toggle">
-                    <div className="toggleBox">
-                      <input
-                        id="hide_watched"
-                        type="checkbox"
-                        checked={addAsAutoStart}
-                        onChange={() => setAddAsAutoStart(!addAsAutoStart)}
-                      />
-                      {addAsAutoStart ? (
-                        <label htmlFor="" className="onbtn">
-                          On
-                        </label>
-                      ) : (
-                        <label htmlFor="" className="ofbtn">
-                          Off
-                        </label>
-                      )}
-                    </div>
-                    <span>Auto Download</span>
-                  </div>
-                  <textarea
-                    value={downloadQueueText}
-                    onChange={e => setDownloadQueueText(e.target.value)}
-                    cols={40}
-                    rows={4}
-                    placeholder="Enter at least one video, channel or playlist id/URL here..."
-                  />
-                  <Button
-                    label="Add to queue"
-                    onClick={async () => {
-                      if (downloadQueueText.trim()) {
-                        await updateDownloadQueue({
-                          youtubeIdStrings: downloadQueueText,
-                          autostart: addAsAutoStart,
-                          flat: addAsFlat,
-                          force: addAsForce,
-                        });
-                        setDownloadQueueText('');
-                        refreshDownloadQueue();
-                        setShowHiddenForm(false);
-                      }
-                    }}
-                  />{' '}
-                </div>
+          <div className="cv-window">
+            <div role="status">
+              <div className="cv-kicker">
+                <VaultIcon name="moon" /> Daily schedule
               </div>
-            )}
+              <h2>
+                {windowInfo.start} to {windowInfo.end} · {windowInfo.zone}
+              </h2>
+              {paused
+                ? 'New downloads wait until the next opening. Current transfers can finish.'
+                : 'Open for new downloads.'}
+            </div>
+            <Link to={Routes.SettingsScheduling}>Edit schedule</Link>
           </div>
+        )}
+        <div id="downloadControl" className="cv-actions">
+          <button
+            type="button"
+            id="rescan-icon"
+            aria-busy={rescanPending}
+            onClick={async () => {
+              setRescanPending(!rescanPending);
+              await updateTaskByName('update_subscribed');
+            }}
+          >
+            <VaultIcon name="refresh" />
+            Rescan subscriptions
+          </button>
+          <button
+            type="button"
+            id="download-icon"
+            aria-busy={downloadPending}
+            disabled={paused}
+            onClick={async () => {
+              if (paused) return;
+              setDownloadPending(!downloadPending);
+              await updateTaskByName('download_pending');
+            }}
+          >
+            <VaultIcon name="downloads" />
+            {paused ? 'Waiting for window' : 'Start download'}
+          </button>
+          <button
+            type="button"
+            className="cv-add"
+            aria-expanded={showHiddenForm}
+            onClick={() => setShowHiddenForm(!showHiddenForm)}
+          >
+            <VaultIcon name={showHiddenForm ? 'close' : 'plus'} />
+            {showHiddenForm ? 'Close form' : 'Add to queue'}
+          </button>
         </div>
+        {showHiddenForm && (
+          <div className="show-form">
+            <div>
+              <div className="toggle">
+                <div className="toggleBox">
+                  <input
+                    id="cv-flat"
+                    aria-label="Fast add"
+                    type="checkbox"
+                    checked={addAsFlat}
+                    onChange={() => setAddAsFlat(!addAsFlat)}
+                  />
+                  {addAsFlat ? (
+                    <label htmlFor="" className="onbtn">
+                      On
+                    </label>
+                  ) : (
+                    <label htmlFor="" className="ofbtn">
+                      Off
+                    </label>
+                  )}
+                </div>
+                <span>Fast add</span>
+              </div>
+              <div className="toggle">
+                <div className="toggleBox">
+                  <input
+                    id="add_force"
+                    aria-label="Re-download"
+                    type="checkbox"
+                    checked={addAsForce}
+                    onChange={() => setAddAsForce(!addAsForce)}
+                  />
+                  {addAsForce ? (
+                    <label htmlFor="" className="onbtn">
+                      On
+                    </label>
+                  ) : (
+                    <label htmlFor="" className="ofbtn">
+                      Off
+                    </label>
+                  )}
+                </div>
+                <span>Re-Download</span>
+              </div>
+              <div className="toggle">
+                <div className="toggleBox">
+                  <input
+                    id="cv-auto"
+                    aria-label="Auto download"
+                    type="checkbox"
+                    checked={addAsAutoStart}
+                    onChange={() => setAddAsAutoStart(!addAsAutoStart)}
+                  />
+                  {addAsAutoStart ? (
+                    <label htmlFor="" className="onbtn">
+                      On
+                    </label>
+                  ) : (
+                    <label htmlFor="" className="ofbtn">
+                      Off
+                    </label>
+                  )}
+                </div>
+                <span>Auto Download</span>
+              </div>
+              <textarea
+                value={downloadQueueText}
+                onChange={e => setDownloadQueueText(e.target.value)}
+                cols={40}
+                rows={4}
+                placeholder="Enter at least one video, channel or playlist id/URL here..."
+              />
+              <Button
+                label="Add to queue"
+                onClick={async () => {
+                  if (downloadQueueText.trim()) {
+                    await updateDownloadQueue({
+                      youtubeIdStrings: downloadQueueText,
+                      autostart: addAsAutoStart,
+                      flat: addAsFlat,
+                      force: addAsForce,
+                    });
+                    setDownloadQueueText('');
+                    refreshDownloadQueue();
+                    setShowHiddenForm(false);
+                  }
+                }}
+              />{' '}
+            </div>
+          </div>
+        )}
         <div className="cv-queue-tools">
           <div className="cv-queue-tabs" role="group" aria-label="Queue status">
             {['All pending', 'Ready', 'Needs attention', 'Ignored'].map(filter => (
@@ -401,25 +407,6 @@ const Download = () => {
                 )}
               </div>
             )}
-
-            <img
-              src={iconGridView}
-              onClick={() => {
-                handleUserConfigUpdate({
-                  view_style_downloads: ViewStylesEnum.Grid as ViewStylesType,
-                });
-              }}
-              alt="grid view"
-            />
-            <img
-              src={iconListView}
-              onClick={() => {
-                handleUserConfigUpdate({
-                  view_style_downloads: ViewStylesEnum.List as ViewStylesType,
-                });
-              }}
-              alt="list view"
-            />
           </div>
         </div>
         <h3>
@@ -589,7 +576,7 @@ const Download = () => {
         )}
       </div>
 
-      <div className={`boxed-content ${gridView}`}>
+      <div className={`boxed-content cv-downloads ${gridView}`}>
         <div className={`video-list ${viewStyle} ${gridViewGrid}`}>
           {downloadList?.length === 0 && <p>No items match this view.</p>}
           {downloadList &&

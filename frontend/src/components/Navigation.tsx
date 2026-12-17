@@ -1,60 +1,112 @@
+import { useEffect, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import iconSearch from '/img/icon-search.svg';
-import iconGear from '/img/icon-gear.svg';
-import iconExit from '/img/icon-exit.svg';
 import Routes from '../configuration/routes/RouteList';
 import NavigationItem from './NavigationItem';
 import logOut from '../api/actions/logOut';
 import useIsAdmin from '../functions/useIsAdmin';
+import VaultIcon from './VaultIcon';
+import { channelVaultBuild } from '../configuration/build';
 
-const Navigation = () => {
+const Navigation = ({ collapsed, toggle }: { collapsed: boolean; toggle: () => void }) => {
   const isAdmin = useIsAdmin();
   const navigate = useNavigate();
-  const handleLogout = async (event: { preventDefault: () => void }) => {
-    event.preventDefault();
-    await logOut();
-    navigate(Routes.Login);
-  };
+  const drawer = useRef<HTMLDialogElement>(null);
+  const close = () => drawer.current?.close();
 
+  useEffect(() => {
+    const desktop = window.matchMedia('(min-width: 701px)');
+    desktop.addEventListener('change', close);
+    return () => desktop.removeEventListener('change', close);
+  }, []);
+
+  const brand = (
+    <Link to={Routes.Home} className="cv-brand" aria-label="ChannelVault home">
+      <img alt="" width="32" height="32" src="/img/channelvault.svg" />
+      <span>ChannelVault</span>
+    </Link>
+  );
+
+  const links = (
+    <nav aria-label="Main">
+      <h2>Browse</h2>
+      <NavigationItem label="Library" icon="library" navigateTo={Routes.Home} />
+      <NavigationItem label="Channels" icon="channels" navigateTo={Routes.Channels} />
+      <NavigationItem label="Playlists" icon="playlists" navigateTo={Routes.Playlists} />
+      <NavigationItem label="Search" icon="search" navigateTo={Routes.Search} />
+      <h2>Manage</h2>
+      {isAdmin && (
+        <>
+          <NavigationItem label="Downloads" icon="downloads" navigateTo={Routes.Downloads} />
+          <NavigationItem label="Schedule" icon="schedule" navigateTo={Routes.SettingsScheduling} />
+        </>
+      )}
+      <NavigationItem label="Settings" icon="settings" navigateTo={Routes.SettingsDashboard} end />
+      <div className="cv-spacer" />
+      <Link to={Routes.About} title="About ChannelVault" className="cv-version">
+        <span>Build {channelVaultBuild}</span>
+      </Link>
+      <button
+        type="button"
+        aria-label="Log out"
+        title="Log out"
+        onClick={async () => {
+          close();
+          await logOut();
+          navigate(Routes.Login);
+        }}
+      >
+        <VaultIcon name="logout" />
+        <span>Log out</span>
+      </button>
+    </nav>
+  );
   return (
-    <div className="boxed-content">
-      <div className="top-nav">
-        <Link
-          to={Routes.Home}
-          className="nav-logo"
-          aria-label="ChannelVault home"
-          title="ChannelVault"
+    <>
+      <aside className="cv-rail">
+        <div className="cv-brand-row">
+          {brand}
+          <button
+            type="button"
+            title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            aria-expanded={!collapsed}
+            onClick={toggle}
+          >
+            <VaultIcon name="panel" />
+          </button>
+        </div>
+        {links}
+      </aside>
+      <div className="cv-mobile">
+        <button
+          type="button"
+          aria-label="Open navigation"
+          aria-haspopup="dialog"
+          onClick={() => drawer.current?.showModal()}
         >
-          <div></div>
-        </Link>
-        <div className="nav-items">
-          <div className="nav-item-group">
-            <NavigationItem label="home" navigateTo={Routes.Home} />
-            <NavigationItem label="channels" navigateTo={Routes.Channels} />
-          </div>
-          <div className="nav-item-group">
-            <NavigationItem label="playlists" navigateTo={Routes.Playlists} />
-            {isAdmin && <NavigationItem label="downloads" navigateTo={Routes.Downloads} />}
-          </div>
-        </div>
-        <div className="nav-icons">
-          <Link to={Routes.Search}>
-            <img src={iconSearch} alt="search-icon" title="Search" />
-          </Link>
-          <Link to={Routes.SettingsDashboard}>
-            <img src={iconGear} alt="gear-icon" title="Settings" />
-          </Link>
-          <img
-            className="alert-hover"
-            src={iconExit}
-            alt="exit-icon"
-            title="Logout"
-            onClick={handleLogout}
-          />
-        </div>
+          <VaultIcon name="menu" />
+        </button>
+        {brand}
       </div>
-    </div>
+      <dialog
+        className="cv-drawer"
+        ref={drawer}
+        aria-label="Navigation"
+        onClick={event => {
+          if (event.target === event.currentTarget || (event.target as Element).closest('a'))
+            close();
+        }}
+      >
+        <div className="cv-rail">
+          <div className="cv-brand-row">
+            {brand}
+            <button type="button" aria-label="Close navigation" onClick={close}>
+              <VaultIcon name="close" />
+            </button>
+          </div>
+          {links}
+        </div>
+      </dialog>
+    </>
   );
 };
-
 export default Navigation;

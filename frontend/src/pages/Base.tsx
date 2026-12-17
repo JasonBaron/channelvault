@@ -1,4 +1,6 @@
 import { Outlet, useLoaderData, useSearchParams } from 'react-router-dom';
+import './Vault.css';
+import useLocalPreference from '../functions/useLocalPreference';
 import Footer from '../components/Footer';
 import Colours from '../configuration/colours/Colours';
 import { UserConfigType } from '../api/actions/updateUserConfig';
@@ -31,6 +33,8 @@ type BaseLoaderData = {
 };
 
 export type OutletContextType = {
+  cinema: boolean;
+  setCinema: (enabled: boolean) => void;
   currentPage: number;
   setCurrentPage: (page: number) => void;
 };
@@ -43,6 +47,8 @@ const Base = () => {
   const { setAppSettingsConfig } = useAppSettingsStore();
 
   const { userConfig, userAccount, appSettings, auth } = useLoaderData() as BaseLoaderData;
+  const [collapsed, setCollapsed] = useLocalPreference(auth.user, 'sidebar-collapsed', false);
+  const [cinema, setCinema] = useLocalPreference(auth.user, 'cinema', true);
   const currentPageFromUrl = Number(searchParams.get('page'));
   const currentPage = Number.isNaN(currentPageFromUrl) ? 0 : currentPageFromUrl;
 
@@ -73,12 +79,15 @@ const Base = () => {
   return (
     <>
       <Colours />
-      <div className="main-content">
-        <Navigation />
-        {/** Outlet: https://reactrouter.com/en/main/components/outlet */}
-        <Outlet context={{ currentPage, setCurrentPage }} />
+      <div className="cv-shell" data-collapsed={collapsed}>
+        <Navigation collapsed={collapsed} toggle={() => setCollapsed(!collapsed)} />
+        <div className="cv-page">
+          <main className="main-content">
+            <Outlet context={{ currentPage, setCurrentPage, cinema, setCinema }} />
+          </main>
+          <Footer />
+        </div>
       </div>
-      <Footer />
     </>
   );
 };

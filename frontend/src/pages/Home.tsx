@@ -1,3 +1,6 @@
+import useIsAdmin from '../functions/useIsAdmin';
+import Cinema from '../components/Cinema';
+import LayoutPicker from '../components/LayoutPicker';
 import { useEffect, useState } from 'react';
 import { Link, useOutletContext, useSearchParams } from 'react-router-dom';
 import Routes from '../configuration/routes/RouteList';
@@ -107,8 +110,9 @@ export type ConfigType = {
 };
 
 const Home = () => {
+  const isAdmin = useIsAdmin();
   const { userConfig } = useUserConfigStore();
-  const { currentPage, setCurrentPage } = useOutletContext() as OutletContextType;
+  const { currentPage, setCurrentPage, cinema } = useOutletContext() as OutletContextType;
   const [searchParams] = useSearchParams();
   const videoId = searchParams.get('videoId');
 
@@ -130,7 +134,9 @@ const Home = () => {
 
   const hasVideos = videoResponseData?.data?.length !== 0;
 
-  const isGridView = userConfig.view_style_home === ViewStylesEnum.Grid || ViewStylesEnum.Table;
+  const isGridView = userConfig.view_style_home === ViewStylesEnum.Grid;
+  const cinematic = cinema && isGridView;
+  const inProgress = Boolean(continueVideos?.length);
   const gridView = isGridView ? `boxed-${userConfig.grid_items}` : '';
   const gridViewGrid = isGridView ? `grid-${userConfig.grid_items}` : '';
   const isTableView = userConfig.view_style_home === ViewStylesEnum.Table;
@@ -182,12 +188,25 @@ const Home = () => {
 
       <EmbeddableVideoPlayer videoId={videoId} />
 
-      <div className={`boxed-content ${gridView}`}>
-        {continueVideos && continueVideos.length > 0 && !isTableView && (
-          <>
-            <div className="title-bar">
-              <h1>Continue Watching</h1>
-            </div>
+      <div className={`boxed-content cv-library ${gridView}`}>
+        <div className="cv-heading">
+          <h1>Library</h1>
+          <LayoutPicker />
+        </div>
+        {cinematic && !videoId && (
+          <Cinema
+            key={inProgress ? 'continue' : currentPage}
+            videos={(inProgress ? continueVideos : videoList) ?? []}
+            resume={inProgress}
+          />
+        )}
+        {continueVideos && inProgress && !isTableView && (
+          <details
+            key={cinematic ? 'cinema' : 'standard'}
+            className="cv-continue"
+            open={!cinematic || Boolean(videoId)}
+          >
+            <summary>Continue watching ({continueVideos.length})</summary>
             <div className={`video-list ${userConfig.view_style_home} ${gridViewGrid}`}>
               <VideoList
                 videoList={continueVideos}
@@ -195,28 +214,29 @@ const Home = () => {
                 refreshVideoList={setRefreshVideoList}
               />
             </div>
-          </>
+          </details>
         )}
-
-        <div className="title-bar">
-          <h1>Recent Videos</h1>
-        </div>
-
         <Filterbar
           viewStyle={ViewStyleNames.Home as ViewStyleNamesType}
           hideWatched={HideWatchedName.Home as HideWatchedType}
           showTypeFilter={true}
+          showLayouts={false}
+          heading={
+            userConfig.sort_by === 'downloaded' && userConfig.sort_order === 'desc'
+              ? 'Recently added'
+              : 'Videos'
+          }
         />
       </div>
 
-      <div className={`boxed-content ${gridView}`}>
+      <div className={`boxed-content cv-library ${gridView}`}>
         <div className={`video-list ${userConfig.view_style_home} ${gridViewGrid}`}>
           <VideoList
             videoList={videoList}
             viewStyle={userConfig.view_style_home}
             refreshVideoList={setRefreshVideoList}
           />
-          {!hasVideos && (
+          {!hasVideos && isAdmin && (
             <p>
               If you've already added a channel or playlist, try going to the{' '}
               <Link to={Routes.Downloads}>downloads page</Link> to start the scan and download

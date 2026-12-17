@@ -2,13 +2,13 @@ name: Publish ChannelVault to GHCR
 
 on:
   push:
-    branches: [develop]
+    branches: [develop, codex/sidebar-layouts]
 
 permissions:
   contents: read
 
 concurrency:
-  group: channelvault-develop
+  group: channelvault-${{ github.ref_name }}
   cancel-in-progress: true
 
 env:
@@ -55,11 +55,32 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Create a unique build ID
+      - name: Select the release channel and unique build ID
         id: version
         shell: bash
         run: |
-          echo "build=cv-${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}-${GITHUB_SHA:0:12}" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          case "$GITHUB_REF" in
+            refs/heads/develop)
+              channel=develop
+              prefix=cv
+              scope=buildkit
+              ;;
+            refs/heads/codex/sidebar-layouts)
+              channel=sidebar
+              prefix=sidebar
+              scope=channelvault-sidebar
+              ;;
+            *)
+              echo "::error::Unexpected publish ref"
+              exit 1
+              ;;
+          esac
+          {
+            echo "channel=$channel"
+            echo "scope=$scope"
+            echo "build=${prefix}-${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}-${GITHUB_SHA:0:12}"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -89,8 +110,8 @@ jobs:
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.version=${{ steps.version.outputs.build }}
             org.opencontainers.image.licenses=GPL-3.0-only
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=${{ steps.version.outputs.scope }}
+          cache-to: type=gha,mode=max,scope=${{ steps.version.outputs.scope }}
 
       - name: Scan the versioned image with Trivy
         env:
@@ -121,21 +142,28 @@ jobs:
             echo "::warning::Review $high high package findings, including $fixed with a listed fix."
           fi
           if (( critical > 0 )); then
-            echo "::error::Critical findings blocked promotion to develop."
+            echo "::error::Critical findings blocked image promotion."
             exit 1
           fi
 
-      - name: Promote the scanned digest to develop
+      - name: Promote the scanned digest to the selected channel
         env:
+          CHANNEL: ${{ steps.version.outputs.channel }}
           DIGEST: ${{ steps.image.outputs.digest }}
         run: |
-          docker buildx imagetools create --prefer-index=false --tag "$IMAGE:develop" "$IMAGE@$DIGEST"
-          published=$(docker buildx imagetools inspect "$IMAGE:develop" --format '{{.Manifest.Digest}}')
+          set -euo pipefail
+          case "$GITHUB_REF:$CHANNEL" in
+            refs/heads/develop:develop|refs/heads/codex/sidebar-layouts:sidebar) ;;
+            *) echo "::error::Unexpected image channel"; exit 1 ;;
+          esac
+          docker buildx imagetools create --prefer-index=false --tag "$IMAGE:$CHANNEL" "$IMAGE@$DIGEST"
+          published=$(docker buildx imagetools inspect "$IMAGE:$CHANNEL" --format '{{.Manifest.Digest}}')
           test "$published" = "$DIGEST"
 
       - name: Record the published image
         env:
           BUILD_ID: ${{ steps.version.outputs.build }}
+          CHANNEL: ${{ steps.version.outputs.channel }}
           DIGEST: ${{ steps.image.outputs.digest }}
         run: |
           {
@@ -143,6 +171,7 @@ jobs:
             echo
             echo "Commit $GITHUB_SHA on linux/amd64"
             echo
+            echo "    $IMAGE:$CHANNEL"
             echo "    $IMAGE:$BUILD_ID"
             echo "    $IMAGE@$DIGEST"
           } >> "$GITHUB_STEP_SUMMARY"

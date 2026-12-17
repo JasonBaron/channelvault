@@ -30,6 +30,8 @@ type FilterbarProps = {
   viewStyle: ViewStyleNamesType;
   hideWatched: HideWatchedType;
   showSort?: boolean;
+  showLayouts?: boolean;
+  heading?: string;
   showTypeFilter?: boolean;
 };
 
@@ -37,6 +39,8 @@ const Filterbar = ({
   viewStyle,
   hideWatched,
   showSort = true,
+  showLayouts = true,
+  heading,
   showTypeFilter = false,
 }: FilterbarProps) => {
   const { userConfig, setUserConfig } = useUserConfigStore();
@@ -125,6 +129,7 @@ const Filterbar = ({
   return (
     <>
       <div className="view-controls">
+        {heading && <h2 className="cv-section">{heading}</h2>}
         <div className="view-icons">
           <img
             alt="icon multi select"
@@ -244,27 +249,31 @@ const Filterbar = ({
               )}
             </div>
           )}
-          <img
-            src={iconGridView}
-            onClick={() => {
-              handleUserConfigUpdate({ [viewStyle]: ViewStylesEnum.Grid });
-            }}
-            alt="grid view"
-          />
-          <img
-            src={iconListView}
-            onClick={() => {
-              handleUserConfigUpdate({ [viewStyle]: ViewStylesEnum.List });
-            }}
-            alt="list view"
-          />
-          <img
-            src={iconTableView}
-            onClick={() => {
-              handleUserConfigUpdate({ [viewStyle]: ViewStylesEnum.Table });
-            }}
-            alt="table view"
-          />
+          {showLayouts && (
+            <>
+              <img
+                src={iconGridView}
+                onClick={() => {
+                  handleUserConfigUpdate({ [viewStyle]: ViewStylesEnum.Grid });
+                }}
+                alt="grid view"
+              />
+              <img
+                src={iconListView}
+                onClick={() => {
+                  handleUserConfigUpdate({ [viewStyle]: ViewStylesEnum.List });
+                }}
+                alt="list view"
+              />
+              <img
+                src={iconTableView}
+                onClick={() => {
+                  handleUserConfigUpdate({ [viewStyle]: ViewStylesEnum.Table });
+                }}
+                alt="table view"
+              />
+            </>
+          )}{' '}
         </div>
       </div>
       {showSelection && (
