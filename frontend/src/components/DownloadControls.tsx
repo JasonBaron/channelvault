@@ -3,13 +3,13 @@ import loadAppsettingsConfig from '../api/loader/loadAppsettingsConfig';
 import updateAppsettingsConfig from '../api/actions/updateAppsettingsConfig';
 import {
   initialOptions,
-  limitText,
+  changeUnit,
   parseOptions,
   presets,
   toMbps,
   type Options,
 } from '../functions/downloadOptions';
-import ServerSpeedTest from './ServerSpeedTest';
+import ServerSpeedTest, { type Sample } from './ServerSpeedTest';
 import './DownloadControls.css';
 
 type Props = { saved: Options; onSaved: (values: Options) => void };
@@ -17,6 +17,8 @@ type Props = { saved: Options; onSaved: (values: Options) => void };
 export default function DownloadControls({ saved, onSaved }: Props) {
   const [draft, setDraft] = useState<ReturnType<typeof initialOptions> | null>(null);
   const [status, setStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [sample, setSample] = useState<Sample>();
+  const [testing, setTesting] = useState(false);
   const input = draft ?? initialOptions(saved);
   const { values, error, preset } = parseOptions(input);
   const cap = values.limit_speed;
@@ -31,12 +33,23 @@ export default function DownloadControls({ saved, onSaved }: Props) {
   }
 
   async function save() {
-    if (saving || !changed || error) return;
+    if (testing || saving || !changed || error) return;
     setStatus('saving');
     try {
       const updates = Object.fromEntries(
         Object.entries(values).filter(([k, v]) => saved[k as keyof Options] !== v),
       );
+      if (
+        'limit_speed' in updates ||
+        'limit_percent' in updates ||
+        'limit_reference_mbps' in updates
+      ) {
+        Object.assign(updates, {
+          limit_speed: cap,
+          limit_percent: values.limit_percent,
+          limit_reference_mbps: values.limit_reference_mbps,
+        });
+      }
       const result = await updateAppsettingsConfig({ downloads: updates });
       if (result.status !== 200 || result.error) throw new Error();
       const check = await loadAppsettingsConfig();
@@ -56,7 +69,7 @@ export default function DownloadControls({ saved, onSaved }: Props) {
   }
 
   return (
-    <fieldset className="cv-download" disabled={saving}>
+    <fieldset className="cv-download" disabled={saving || testing}>
       <div className="cv-fields">
         <div id="format">
           <label htmlFor="cv-quality">Video quality</label>
@@ -118,37 +131,44 @@ export default function DownloadControls({ saved, onSaved }: Props) {
             <input
               id="cv-limit"
               inputMode="decimal"
-              placeholder="Unlimited"
+              placeholder={input.unit === '%' ? '10' : 'Unlimited'}
               value={input.limit}
-              onChange={e => edit({ limit: e.target.value })}
+              onChange={e => edit({ limit: e.target.value, typed: true })}
             />
             <select
               aria-label="Speed unit"
               value={input.unit}
               onChange={e =>
-                edit({
-                  unit: e.target.value,
-                  limit:
-                    cap === null
-                      ? ''
-                      : Number.isSafeInteger(cap) && cap > 0
-                        ? limitText(cap, e.target.value)
-                        : input.limit,
-                })
+                edit(
+                  changeUnit(
+                    { ...input, reference: sample?.mbps ?? input.reference },
+                    e.target.value,
+                  ),
+                )
               }
             >
               <option>Mbps</option>
               <option>KiB/s</option>
+              <option>%</option>
             </select>
           </div>
-          <p>
-            {cap !== null && Number.isSafeInteger(cap) && cap > 0
-              ? cap.toLocaleString() +
-                ' KiB/s · ' +
-                toMbps(cap).toLocaleString(undefined, { maximumFractionDigits: 3 }) +
-                ' Mbps'
-              : 'Leave blank for unlimited speed.'}
-          </p>
+          <div role="status">
+            {input.unit === '%' && input.reference !== null && (
+              <p>
+                Based on {input.reference.toLocaleString()} Mbps{sample ? ' measured' : ' saved'}.
+                Retest to update the estimate.
+              </p>
+            )}
+            {cap !== null && Number.isSafeInteger(cap) && cap > 0 ? (
+              <p>
+                {cap.toLocaleString()} KiB/s ·{' '}
+                {toMbps(cap).toLocaleString(undefined, { maximumFractionDigits: 3 })} Mbps
+              </p>
+            ) : (
+              input.unit !== '%' && <p>Leave blank for unlimited speed.</p>
+            )}
+          </div>
+          {error && <p role="alert">{error}</p>}
           <label htmlFor="cv-threshold">Retry threshold (KiB/s)</label>
           <input
             id="cv-threshold"
@@ -158,10 +178,14 @@ export default function DownloadControls({ saved, onSaved }: Props) {
             onChange={e => edit({ threshold: e.target.value })}
           />
           <p>yt-dlp retries when speed stays below this rate. Leave blank to turn it off.</p>
-          {error && <p role="alert">{error}</p>}
           <ServerSpeedTest
-            cap={error ? null : cap}
-            onApply={kib => edit({ limit: limitText(kib, input.unit) })}
+            result={sample}
+            running={testing}
+            setRunning={setTesting}
+            onResult={result => {
+              setSample(result);
+              if (input.unit === '%') edit({ reference: result.mbps });
+            }}
           />
         </div>
       </div>
@@ -175,6 +199,7 @@ export default function DownloadControls({ saved, onSaved }: Props) {
             className="cv-secondary"
             onClick={() => {
               setDraft(null);
+              setSample(undefined);
               setStatus('idle');
             }}
           >

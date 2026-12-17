@@ -2,6 +2,8 @@
 
 # pylint: disable=abstract-method
 
+from decimal import Decimal
+
 from common.serializers import ValidateUnknownFieldsMixin
 from rest_framework import serializers
 
@@ -39,6 +41,12 @@ class AppConfigDownloadsSerializer(
     """serialize app config downloads config"""
 
     limit_speed = serializers.IntegerField(allow_null=True)
+    limit_percent = serializers.FloatField(
+        min_value=0.01, max_value=100, allow_null=True, required=False
+    )
+    limit_reference_mbps = serializers.FloatField(
+        min_value=0.001, max_value=1_000_000, allow_null=True, required=False
+    )
     sleep_interval = serializers.IntegerField(allow_null=True)
     autodelete_days = serializers.IntegerField(allow_null=True)
     format = serializers.CharField(allow_null=True)
@@ -59,6 +67,52 @@ class AppConfigDownloadsSerializer(
     extractor_lang = serializers.CharField(allow_null=True)
     integrate_ryd = serializers.BooleanField()
     integrate_sponsorblock = serializers.BooleanField()
+
+    def validate(self, attrs):
+        """Keep the effective KiB/s limit consistent with a saved share."""
+        current = self.context.get("downloads", {})
+        threshold = attrs.get(
+            "throttledratelimit", current.get("throttledratelimit")
+        )
+        percent = attrs.get("limit_percent")
+        reference = attrs.get("limit_reference_mbps")
+        if percent is None and reference is None:
+            if "limit_speed" in attrs:
+                # Fixed limits from older clients also leave percentage mode.
+                attrs.update(limit_percent=None, limit_reference_mbps=None)
+            elif "limit_percent" in attrs or "limit_reference_mbps" in attrs:
+                raise serializers.ValidationError(
+                    "Provide a fixed limit or both percentage and speed."
+                )
+            elif (
+                "throttledratelimit" in attrs
+                and current.get("limit_percent")
+                and threshold
+                and threshold >= current["limit_speed"]
+            ):
+                raise serializers.ValidationError(
+                    "Keep the retry threshold below the limit."
+                )
+            return attrs
+        if percent is None or reference is None:
+            raise serializers.ValidationError(
+                "Send both percentage and speed."
+            )
+
+        share = Decimal(str(percent))
+        speed = Decimal(str(reference))
+        if (
+            not share.is_finite()
+            or not speed.is_finite()
+            or share.as_tuple().exponent < -2
+            or speed.as_tuple().exponent < -3
+        ):
+            raise serializers.ValidationError("Invalid percentage or speed.")
+        cap = int(speed * 10000 * share / 8192)
+        if cap <= (threshold or 0) or cap < 1:
+            raise serializers.ValidationError("Limit too low for retries.")
+        attrs["limit_speed"] = cap
+        return attrs
 
 
 class AppConfigAppSerializer(

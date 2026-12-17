@@ -129,3 +129,80 @@ def test_incomplete_run(sample):
     with pytest.raises(requests.Timeout):
         speed_test.measure_download()
     assert get.call_count == 2
+
+
+def rate_serializer(changes, current=None):
+    """Validate the same partial update as the settings API."""
+    return views.AppConfigSerializer(
+        data={"downloads": changes},
+        partial=True,
+        context={"downloads": current or {}},
+    )
+
+
+@pytest.mark.parametrize(
+    "speed,percent,cap",
+    [
+        (764.047, 10, 9326),
+        (3000, 10, 36621),
+        (1024, 12.5, 15625),
+        (1024, 100, 125000),
+    ],
+)
+def test_relative_limit(speed, percent, cap):
+    """Recompute the cap, even if a client sends a different fixed value."""
+    fields = {"limit_percent": percent, "limit_reference_mbps": speed}
+    update = rate_serializer({**fields, "limit_speed": 1})
+    assert update.is_valid(), update.errors
+    assert update.validated_data["downloads"] == {**fields, "limit_speed": cap}
+
+
+@pytest.mark.parametrize("value", [None, 25000])
+def test_fixed_limit(value):
+    """A legacy client can reset a relative limit or remove it."""
+    update = rate_serializer({"limit_speed": value})
+    assert update.is_valid()
+    assert update.validated_data["downloads"] == {
+        "limit_speed": value,
+        "limit_percent": None,
+        "limit_reference_mbps": None,
+    }
+    update = rate_serializer({"format": "bv*+ba/b"})
+    assert update.is_valid()
+    assert update.validated_data["downloads"] == {"format": "bv*+ba/b"}
+
+
+@pytest.mark.parametrize(
+    "speed,percent",
+    [
+        (None, 10),
+        (1000, None),
+        (None, None),
+        ("NaN", 10),
+        (1000, "NaN"),
+        (0, 10),
+        (1000, 0),
+        (1000, 101),
+        (0.001, 1),
+        (1024, 1.001),
+        (100.0001, 10),
+    ],
+)
+def test_bad_limit(speed, percent):
+    """Invalid measurements or percentages must never remove a cap."""
+    update = rate_serializer(
+        {"limit_percent": percent, "limit_reference_mbps": speed}
+    )
+    assert not update.is_valid()
+
+
+def test_relative_threshold():
+    """Validate partial updates against the saved retry threshold or cap."""
+    fields = {"limit_percent": 10, "limit_reference_mbps": 8.192}
+    assert not rate_serializer(fields, {"throttledratelimit": 100}).is_valid()
+    assert rate_serializer(
+        {**fields, "throttledratelimit": None}, {"throttledratelimit": 100}
+    ).is_valid()
+    assert not rate_serializer(
+        {"throttledratelimit": 100}, {**fields, "limit_speed": 100}
+    ).is_valid()

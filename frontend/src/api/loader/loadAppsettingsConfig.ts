@@ -11,6 +11,8 @@ export type AppSettingsConfigType = {
   };
   downloads: {
     limit_speed: number | null;
+    limit_percent: number | null;
+    limit_reference_mbps: number | null;
     sleep_interval: number | null;
     autodelete_days: number | null;
     format: string | null;

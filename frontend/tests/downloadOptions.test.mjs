@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  changeUnit,
   initialOptions,
   parseOptions,
   percentageLimit,
@@ -12,6 +13,8 @@ const saved = {
   format: 'bv*+ba/b',
   format_sort: 'res,codec:h264',
   limit_speed: 25000,
+  limit_percent: null,
+  limit_reference_mbps: null,
   throttledratelimit: 100,
 };
 const custom = initialOptions(saved);
@@ -78,4 +81,46 @@ test('queue issues distinguish access restrictions from temporary failures', asy
     ['Unexpected extractor response', 'Download failed'],
   ])
     assert.equal(queueIssue(message)[0], label);
+});
+
+test('the same field accepts a typed share or defaults to 10 after the unit switch', () => {
+  const selected = changeUnit(custom, '%');
+  assert.equal(selected.limit, '10');
+  assert.match(parseOptions(selected).error, /Test server speed/);
+  assert.equal(changeUnit(selected, 'Mbps').limit, '204.8');
+  const entered = changeUnit({ ...custom, limit: '12.5', typed: true, reference: 1024 }, '%');
+  assert.equal(entered.limit, '12.5');
+  assert.equal(parseOptions(entered).values.limit_speed, 15625);
+});
+
+test('saved percentage survives reload, editing and retesting without changing quality', () => {
+  const max = { ...saved, format_sort: null };
+  const input = changeUnit({ ...initialOptions(max), reference: 764.047 }, '%');
+  const { values, error } = parseOptions(input);
+  assert.equal(error, '');
+  assert.deepEqual(values, {
+    ...max,
+    limit_speed: 9326,
+    limit_percent: 10,
+    limit_reference_mbps: 764.047,
+  });
+  const loaded = initialOptions(values);
+  assert.equal(loaded.unit, '%');
+  assert.equal(loaded.limit, '10');
+  assert.deepEqual(parseOptions(loaded).values, values);
+  assert.equal(parseOptions({ ...loaded, limit: '20' }).values.limit_speed, 18653);
+  const retest = { ...loaded, reference: 3000 };
+  assert.equal(parseOptions(retest).values.limit_speed, 36621);
+  assert.equal(parseOptions(retest).values.limit_percent, 10);
+  const fixed = changeUnit(retest, 'KiB/s');
+  assert.equal(fixed.limit, '36621');
+  assert.deepEqual(parseOptions(fixed).values, { ...max, limit_speed: 36621 });
+});
+
+test('percentage cap validation includes precision, zero rates and retry conflicts', () => {
+  const relative = { ...changeUnit(custom, '%'), reference: 1024 };
+  for (const limit of ['', '0', 'NaN', '100.01', '0.123', '-10', '0.01'])
+    assert.ok(parseOptions({ ...relative, limit }).error);
+  assert.match(parseOptions({ ...relative, threshold: '12500' }).error, /retry threshold/);
+  assert.equal(parseOptions({ ...relative, threshold: '12499' }).error, '');
 });

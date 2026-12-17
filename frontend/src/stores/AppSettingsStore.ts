@@ -18,6 +18,8 @@ export const useAppSettingsStore = create<AppSettingsState>(set => ({
     },
     downloads: {
       limit_speed: null,
+      limit_percent: null,
+      limit_reference_mbps: null,
       sleep_interval: null,
       autodelete_days: null,
       format: null,

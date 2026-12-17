@@ -2,7 +2,12 @@ import type { AppSettingsConfigType } from '../api/loader/loadAppsettingsConfig'
 
 export type Options = Pick<
   AppSettingsConfigType['downloads'],
-  'format' | 'format_sort' | 'limit_speed' | 'throttledratelimit'
+  | 'format'
+  | 'format_sort'
+  | 'limit_speed'
+  | 'limit_percent'
+  | 'limit_reference_mbps'
+  | 'throttledratelimit'
 >;
 
 const hd = 'bv[height<=1080]+ba/b[height<=1080]';
@@ -41,28 +46,73 @@ export function limitText(kib: number, unit: string) {
 }
 
 export function initialOptions(saved: Options) {
+  const percent = saved.limit_percent;
+  const relative = percent != null && saved.limit_reference_mbps != null;
   return {
     preset: presets.find(p => p.format === saved.format && !saved.format_sort)?.name ?? 'Custom',
     format: saved.format ?? '',
     sort: saved.format_sort ?? '',
-    unit: 'Mbps',
-    limit: saved.limit_speed === null ? '' : limitText(saved.limit_speed, 'Mbps'),
+    unit: relative ? '%' : 'Mbps',
+    limit: relative
+      ? String(percent)
+      : saved.limit_speed === null
+        ? ''
+        : limitText(saved.limit_speed, 'Mbps'),
+    reference: saved.limit_reference_mbps ?? null,
+    fixed: saved.limit_speed,
+    percent: percent?.toString() ?? '10',
+    typed: false,
     threshold: saved.throttledratelimit?.toString() ?? '',
+  };
+}
+
+// Keep a number typed before selecting % and retain the previous fixed
+// limit if the user switches back before a measurement is available.
+export function changeUnit(input: ReturnType<typeof initialOptions>, unit: string) {
+  const cap = parseOptions(input).values.limit_speed;
+  if (unit === '%') {
+    const percent = input.typed && input.limit !== '' ? input.limit : input.percent;
+    return { ...input, unit, limit: percent, percent, typed: false };
+  }
+  const fixed = input.unit === '%' ? (cap ?? input.fixed) : cap;
+  return {
+    ...input,
+    unit,
+    fixed,
+    typed: false,
+    percent: input.unit === '%' ? input.limit : input.percent,
+    limit:
+      fixed === null
+        ? ''
+        : Number.isSafeInteger(fixed) && fixed > 0
+          ? limitText(fixed, unit)
+          : input.limit,
   };
 }
 
 export function parseOptions(input: ReturnType<typeof initialOptions>) {
   const preset = presets.find(p => p.name === input.preset);
   const number = Number(input.limit);
-  const cap =
-    input.limit === ''
+  const relative = input.unit === '%';
+  const cap = relative
+    ? percentageLimit(input.reference ?? 0, input.limit)
+    : input.limit === ''
       ? null
       : input.unit === 'Mbps'
         ? Math.round((number * 1_000_000) / 8192)
         : number;
   const threshold = input.threshold === '' ? null : Number(input.threshold);
   let error = '';
-  if (cap !== null && (!/^\d*\.?\d+$/.test(input.limit) || !Number.isSafeInteger(cap) || cap < 1)) {
+  if (relative && !validPercentage(input.limit)) {
+    error = 'Enter 0.01 to 100 percent, with up to two decimal places.';
+  } else if (relative && !input.reference) {
+    error = 'Test server speed once to calculate this percentage.';
+  } else if (relative && cap === null) {
+    error = 'Increase the percentage to reach at least 1 KiB/s.';
+  } else if (
+    cap !== null &&
+    (!/^\d*\.?\d+$/.test(input.limit) || !Number.isSafeInteger(cap) || cap < 1)
+  ) {
     error =
       'Enter a positive limit of at least 1 KiB/s. Use whole numbers in KiB/s, or leave blank for unlimited.';
   } else if (
@@ -77,15 +127,22 @@ export function parseOptions(input: ReturnType<typeof initialOptions>) {
     format: preset ? preset.format : input.format.trim() || null,
     format_sort: preset ? null : input.sort.trim() || null,
     limit_speed: cap,
+    limit_percent: relative ? number : null,
+    limit_reference_mbps: relative ? input.reference : null,
     throttledratelimit: threshold,
   };
   return { values, error, preset };
 }
 
-// yt-dlp accepts whole KiB/s. Round down so the requested share is a ceiling.
+function validPercentage(value: string) {
+  return /^\d+(\.\d{1,2})?$/.test(value) && Number(value) > 0 && Number(value) <= 100;
+}
+
+// The server reports Mbps to three places. Work in integer Kbps and
+// hundredths of a percent to avoid losing one KiB/s at exact boundaries.
 export function percentageLimit(mbps: number, percent: string) {
-  const share = Number(percent);
-  if (!/^\d+(\.\d+)?$/.test(percent) || share <= 0 || share > 100) return null;
-  const kib = Math.floor((mbps * 1_000_000 * share) / (100 * 8192));
-  return Number.isSafeInteger(kib) && kib >= 1 ? kib : null;
+  if (!validPercentage(percent) || !Number.isFinite(mbps) || mbps <= 0 || mbps > 1_000_000)
+    return null;
+  const kib = Math.floor((Math.round(mbps * 1000) * Math.round(Number(percent) * 100)) / 81920);
+  return kib >= 1 ? kib : null;
 }

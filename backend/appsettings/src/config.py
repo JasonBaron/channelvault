@@ -30,6 +30,8 @@ class DownloadsConfigType(TypedDict):
     """describes downloads config"""
 
     limit_speed: int | None
+    limit_percent: float | None
+    limit_reference_mbps: float | None
     sleep_interval: int | None
     autodelete_days: int | None
     format: str | None
@@ -79,6 +81,8 @@ class AppConfig:
         },
         "downloads": {
             "limit_speed": None,
+            "limit_percent": None,
+            "limit_reference_mbps": None,
             "sleep_interval": 10,
             "autodelete_days": None,
             "format": None,

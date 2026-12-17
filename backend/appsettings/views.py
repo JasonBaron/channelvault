@@ -182,10 +182,15 @@ class AppConfigApiView(ApiBaseView):
     )
     def post(request):
         """update config values, allows partial update"""
-        serializer = AppConfigSerializer(data=request.data, partial=True)
+        config = AppConfig()
+        serializer = AppConfigSerializer(
+            data=request.data,
+            partial=True,
+            context={"downloads": config.config["downloads"]},
+        )
         serializer.is_valid(raise_exception=True)
         validated_data = serializer.validated_data
-        updated_config = AppConfig().update_config(validated_data)
+        updated_config = config.update_config(validated_data)
         updated_serializer = AppConfigSerializer(updated_config)
         return Response(updated_serializer.data)
 
