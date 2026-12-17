@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import loadAppsettingsConfig from '../api/loader/loadAppsettingsConfig';
 import updateAppsettingsConfig from '../api/actions/updateAppsettingsConfig';
 import {
   initialOptions,
   changeUnit,
   parseOptions,
+  recentLimitLabel,
   presets,
   toMbps,
   type Options,
@@ -18,6 +19,18 @@ export default function DownloadControls({ saved, onSaved }: Props) {
   const [draft, setDraft] = useState<ReturnType<typeof initialOptions> | null>(null);
   const [status, setStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [sample, setSample] = useState<Sample>();
+  const [deadline, setDeadline] = useState(0);
+  const [remaining, setRemaining] = useState(0);
+  useEffect(() => {
+    if (!deadline) return;
+    const timer = window.setInterval(() => {
+      const seconds = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+      setRemaining(seconds);
+      if (!seconds) window.clearInterval(timer);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [deadline]);
+
   const [testing, setTesting] = useState(false);
   const input = draft ?? initialOptions(saved);
   const { values, error, preset } = parseOptions(input);
@@ -67,6 +80,30 @@ export default function DownloadControls({ saved, onSaved }: Props) {
       setStatus('error');
     }
   }
+
+  const recentLabel =
+    remaining > 0 && !error ? recentLimitLabel(saved, values, sample?.mbps) : null;
+  const actions = (
+    <div className="cv-line">
+      <button type="button" disabled={!changed || !!error} onClick={save}>
+        {saving ? 'Saving…' : (recentLabel ?? 'Save quality and speed')}
+      </button>
+      {draft && (
+        <button
+          type="button"
+          className="cv-secondary"
+          onClick={() => {
+            setDraft(null);
+            if (!remaining) setSample(undefined);
+            setStatus('idle');
+          }}
+        >
+          Cancel
+        </button>
+      )}
+      <span role="status">{status === 'saved' && 'Saved and verified.'}</span>
+    </div>
+  );
 
   return (
     <fieldset className="cv-download" disabled={saving || testing}>
@@ -133,7 +170,14 @@ export default function DownloadControls({ saved, onSaved }: Props) {
               inputMode="decimal"
               placeholder={input.unit === '%' ? '10' : 'Unlimited'}
               value={input.limit}
-              onChange={e => edit({ limit: e.target.value, typed: true })}
+              onChange={e =>
+                edit({
+                  limit: e.target.value,
+                  typed: true,
+                  reference:
+                    remaining && input.unit === '%' && sample ? sample.mbps : input.reference,
+                })
+              }
             />
             <select
               aria-label="Speed unit"
@@ -155,8 +199,9 @@ export default function DownloadControls({ saved, onSaved }: Props) {
           <div role="status">
             {input.unit === '%' && input.reference !== null && (
               <p>
-                Based on {input.reference.toLocaleString()} Mbps{sample ? ' measured' : ' saved'}.
-                Retest to update the estimate.
+                Based on {input.reference.toLocaleString()} Mbps
+                {sample?.mbps === input.reference ? ' measured' : ' saved'}.
+                {!remaining && ' Retest to update the estimate.'}
               </p>
             )}
             {cap !== null && Number.isSafeInteger(cap) && cap > 0 ? (
@@ -180,34 +225,20 @@ export default function DownloadControls({ saved, onSaved }: Props) {
           <p>yt-dlp retries when speed stays below this rate. Leave blank to turn it off.</p>
           <ServerSpeedTest
             result={sample}
+            remaining={remaining}
+            saveAction={recentLabel ? actions : null}
             running={testing}
             setRunning={setTesting}
             onResult={result => {
               setSample(result);
+              setDeadline(Date.now() + 60_000);
+              setRemaining(60);
               if (input.unit === '%') edit({ reference: result.mbps });
             }}
           />
         </div>
       </div>
-      <div className="cv-line">
-        <button type="button" disabled={!changed || !!error} onClick={save}>
-          {saving ? 'Saving…' : 'Save quality and speed'}
-        </button>
-        {draft && (
-          <button
-            type="button"
-            className="cv-secondary"
-            onClick={() => {
-              setDraft(null);
-              setSample(undefined);
-              setStatus('idle');
-            }}
-          >
-            Cancel
-          </button>
-        )}
-        <span role="status">{status === 'saved' && 'Saved and verified.'}</span>
-      </div>
+      {!recentLabel && actions}
       {status === 'error' && (
         <p role="alert">
           Couldn’t verify the save. Your edits are still here. Check the server and try again.

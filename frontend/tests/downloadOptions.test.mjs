@@ -4,6 +4,7 @@ import {
   changeUnit,
   initialOptions,
   parseOptions,
+  recentLimitLabel,
   percentageLimit,
   limitText,
   presets,
@@ -123,4 +124,24 @@ test('percentage cap validation includes precision, zero rates and retry conflic
     assert.ok(parseOptions({ ...relative, limit }).error);
   assert.match(parseOptions({ ...relative, threshold: '12500' }).error, /retry threshold/);
   assert.equal(parseOptions({ ...relative, threshold: '12499' }).error, '');
+});
+
+test('changing 10% to 5% reuses the measured average and preserves the verified settings', () => {
+  const input = changeUnit({ ...custom, reference: 764.674 }, '%');
+  const first = parseOptions(input).values;
+  const next = parseOptions({ ...input, limit: '5' }).values;
+  assert.equal(next.limit_speed, 4667);
+  assert.equal(recentLimitLabel(first, next, 764.674), 'Save 5% limit');
+  assert.equal(recentLimitLabel(first, next), null);
+  assert.equal(recentLimitLabel(first, next, 700), null);
+  assert.equal(recentLimitLabel(next, next, 764.674), null);
+  assert.equal(recentLimitLabel(next, saved, 764.674), null);
+  assert.equal(
+    recentLimitLabel(first, { ...next, format_sort: null }, 764.674),
+    'Save quality and speed',
+  );
+  assert.equal(
+    recentLimitLabel(first, { ...next, throttledratelimit: 101 }, 764.674),
+    'Save quality and speed',
+  );
 });

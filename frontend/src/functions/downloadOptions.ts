@@ -146,3 +146,27 @@ export function percentageLimit(mbps: number, percent: string) {
   const kib = Math.floor((Math.round(mbps * 1000) * Math.round(Number(percent) * 100)) / 81920);
   return kib >= 1 ? kib : null;
 }
+
+// A stored reference is still usable after reload, but only a recent
+// successful test in this editor can temporarily replace the test button.
+export function recentLimitLabel(saved: Options, values: Options, measured?: number) {
+  if (
+    !measured ||
+    values.limit_reference_mbps !== measured ||
+    values.limit_percent == null ||
+    !values.limit_speed ||
+    (saved.limit_speed === values.limit_speed &&
+      saved.limit_percent === values.limit_percent &&
+      saved.limit_reference_mbps === measured)
+  )
+    return null;
+
+  if (
+    saved.format !== values.format ||
+    saved.format_sort !== values.format_sort ||
+    saved.throttledratelimit !== values.throttledratelimit
+  )
+    return 'Save quality and speed';
+
+  return 'Save ' + values.limit_percent + '% limit';
+}

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import APIClient from '../functions/APIClient';
 
 export type Sample = {
@@ -9,6 +9,8 @@ export type Sample = {
 };
 type Props = {
   result?: Sample;
+  remaining: number;
+  saveAction: ReactNode;
   onResult: (sample: Sample) => void;
   running: boolean;
   setRunning: (running: boolean) => void;
@@ -16,11 +18,18 @@ type Props = {
 
 const display = (n: number) => n.toLocaleString(undefined, { maximumFractionDigits: 3 });
 
-export default function ServerSpeedTest({ result, onResult, running, setRunning }: Props) {
+export default function ServerSpeedTest({
+  result,
+  onResult,
+  running,
+  setRunning,
+  remaining,
+  saveAction,
+}: Props) {
   const [error, setError] = useState('');
 
   async function run() {
-    if (running) return;
+    if (running || remaining) return;
     setRunning(true);
 
     setError('');
@@ -67,13 +76,22 @@ export default function ServerSpeedTest({ result, onResult, running, setRunning 
 
   return (
     <div>
-      <button type="button" className="cv-secondary" disabled={running} onClick={run}>
-        {running ? 'Testing 2 samples…' : 'Test server speed'}
-      </button>
-      <p>
-        Two 25 MB downloads from Cloudflare bypass your limit (50 MB total). YouTube speeds may
-        differ.
-      </p>
+      {remaining > 0 ? (
+        <>
+          {saveAction}
+          <p>Next speed test available in {remaining}s.</p>
+        </>
+      ) : (
+        <>
+          <button type="button" className="cv-secondary" disabled={running} onClick={run}>
+            {running ? 'Testing 2 samples…' : 'Test server speed'}
+          </button>
+          <p>
+            Two 25 MB downloads from Cloudflare bypass your limit (50 MB total). YouTube speeds may
+            differ.
+          </p>
+        </>
+      )}
       <div role="status">
         {result && (
           <p>
