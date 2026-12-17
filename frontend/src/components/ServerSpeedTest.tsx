@@ -25,7 +25,11 @@ export default function ServerSpeedTest({ result, onResult, running, setRunning 
 
     setError('');
     try {
-      const { data, status } = await APIClient<Sample>('/api/appsettings/speed-test/', {
+      const {
+        data,
+        status,
+        error: failure,
+      } = await APIClient<Sample>('/api/appsettings/speed-test/', {
         method: 'POST',
         signal: AbortSignal.timeout(30000),
       });
@@ -35,13 +39,27 @@ export default function ServerSpeedTest({ result, onResult, running, setRunning 
         data &&
         Number.isFinite(data.mbps) &&
         data.mbps > 0 &&
-        data.samples_mbps?.length === 3 &&
+        data.samples_mbps?.length === 2 &&
         data.samples_mbps.every(n => Number.isFinite(n) && n > 0)
       )
         onResult(data);
-      else throw new Error();
-    } catch {
-      setError('Couldn’t finish all three samples. You can still set a limit manually.');
+      else if (
+        status === 502 &&
+        typeof failure?.error === 'string' &&
+        failure.error.startsWith('Sample ')
+      ) {
+        setError(failure.error + ' Wait one minute before retrying.');
+      } else if (status === 200) {
+        setError('The server returned an invalid speed test result.');
+      } else {
+        setError('Speed test request failed (HTTP ' + status + '). Check the server logs.');
+      }
+    } catch (cause) {
+      setError(
+        cause instanceof Error && cause.name === 'TimeoutError'
+          ? 'The browser waited 30 seconds for the speed test. Check the server logs.'
+          : 'Couldn’t get a speed test response. Check your connection to ChannelVault.',
+      );
     } finally {
       setRunning(false);
     }
@@ -50,16 +68,16 @@ export default function ServerSpeedTest({ result, onResult, running, setRunning 
   return (
     <div>
       <button type="button" className="cv-secondary" disabled={running} onClick={run}>
-        {running ? 'Testing 3 samples…' : 'Test server speed'}
+        {running ? 'Testing 2 samples…' : 'Test server speed'}
       </button>
       <p>
-        Three downloads from Cloudflare use up to 300 MB and bypass your download limit. YouTube
-        speeds may differ.
+        Two 25 MB downloads from Cloudflare bypass your limit (50 MB total). YouTube speeds may
+        differ.
       </p>
       <div role="status">
         {result && (
           <p>
-            <strong>{display(result.mbps)} Mbps median</strong>
+            <strong>{display(result.mbps)} Mbps average</strong>
             <br />
             {result.samples_mbps.map(display).join(' · ')} Mbps
           </p>

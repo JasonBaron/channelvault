@@ -1,5 +1,7 @@
 """all app settings API views"""
 
+import logging
+
 from appsettings.serializers import (
     AppConfigSerializer,
     BackupFileSerializer,
@@ -17,7 +19,7 @@ from appsettings.serializers import (
 from appsettings.src.backup import ElasticBackup
 from appsettings.src.config import AppConfig
 from appsettings.src.snapshot import ElasticSnapshot
-from appsettings.src.speed_test import measure_download
+from appsettings.src.speed_test import SpeedTestFailure, measure_download
 from common.serializers import (
     AsyncTaskResponseSerializer,
     ErrorResponseSerializer,
@@ -32,6 +34,8 @@ from rest_framework.authtoken.models import Token
 from rest_framework.response import Response
 from task.src.task_manager import TaskCommand
 from task.tasks import run_restore_backup
+
+SPEED_LOG = logging.getLogger("channelvault.speed_test")
 
 
 class BackupApiListView(ApiBaseView):
@@ -516,11 +520,25 @@ class SpeedTestView(ApiBaseView):
                 status=429,
             )
 
+        SPEED_LOG.info("speed_test started")
         try:
             sample = measure_download()
-        except RequestException:
-            return Response(
-                {"error": "Could not complete the speed test."}, status=502
+        except RequestException as exc:
+            reason = (
+                str(exc)
+                if isinstance(exc, SpeedTestFailure)
+                else "Could not complete the speed test."
             )
+            SPEED_LOG.error(
+                "speed_test failed type=%s reason=%s",
+                type(exc.__cause__ or exc).__name__,
+                reason,
+            )
+            return Response({"error": reason}, status=502)
 
+        SPEED_LOG.info(
+            "speed_test completed samples=%d average_mbps=%s",
+            len(sample["samples_mbps"]),
+            sample["mbps"],
+        )
         return Response(SpeedTestSerializer(sample).data)

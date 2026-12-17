@@ -251,6 +251,11 @@ LOGGING = {
         },
     },
     "loggers": {
+        "channelvault": {
+            "handlers": ["console"],
+            "level": "INFO",
+            "propagate": False,
+        },
         "apprise": {
             "handlers": ["console"],
             "level": "DEBUG",
