@@ -11,11 +11,13 @@ from appsettings.serializers import (
     SnapshotItemSerializer,
     SnapshotListSerializer,
     SnapshotRestoreResponseSerializer,
+    SpeedTestSerializer,
     TokenResponseSerializer,
 )
 from appsettings.src.backup import ElasticBackup
 from appsettings.src.config import AppConfig
 from appsettings.src.snapshot import ElasticSnapshot
+from appsettings.src.speed_test import measure_download
 from common.serializers import (
     AsyncTaskResponseSerializer,
     ErrorResponseSerializer,
@@ -25,6 +27,7 @@ from common.views_base import AdminOnly, AdminWriteOnly, ApiBaseView
 from django.conf import settings
 from download.src.yt_dlp_base import CookieHandler
 from drf_spectacular.utils import OpenApiResponse, extend_schema
+from requests import RequestException
 from rest_framework.authtoken.models import Token
 from rest_framework.response import Response
 from task.src.task_manager import TaskCommand
@@ -481,3 +484,38 @@ class TokenView(ApiBaseView):
         print("revoke API token")
         request.user.auth_token.delete()
         return Response(status=204)
+
+
+class SpeedTestView(ApiBaseView):
+    """POST an admin-only speed test with a shared one-minute cooldown."""
+
+    permission_classes = [AdminOnly]
+
+    @staticmethod
+    @extend_schema(
+        request=None,
+        responses={
+            200: SpeedTestSerializer(),
+            429: ErrorResponseSerializer(),
+            502: ErrorResponseSerializer(),
+        },
+    )
+    def post(request):
+        """Only use the fixed test destination, regardless of input."""
+        # pylint: disable=unused-argument
+        cache = RedisArchivist()
+        key = cache.NAME_SPACE + "speed-test:cooldown"
+        if not cache.conn.set(key, "1", nx=True, ex=60):
+            return Response(
+                {"error": "Allow one minute between speed tests."},
+                status=429,
+            )
+
+        try:
+            sample = measure_download()
+        except RequestException:
+            return Response(
+                {"error": "Could not complete the speed test."}, status=502
+            )
+
+        return Response(SpeedTestSerializer(sample).data)

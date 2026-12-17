@@ -5,6 +5,11 @@ from django.urls import path
 
 urlpatterns = [
     path(
+        "speed-test/",
+        views.SpeedTestView.as_view(),
+        name="api-speed-test",
+    ),
+    path(
         "config/",
         views.AppConfigApiView.as_view(),
         name="api-config",

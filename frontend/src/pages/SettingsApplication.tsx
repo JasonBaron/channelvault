@@ -1,3 +1,4 @@
+import DownloadControls from '../components/DownloadControls';
 import { useEffect, useState } from 'react';
 import loadSnapshots, { SnapshotListType } from '../api/loader/loadSnapshots';
 import Notifications from '../components/Notifications';
@@ -46,14 +47,10 @@ const SettingsApplication = () => {
   const [isExtractFlat, setIsExtractFlat] = useState<boolean>(false);
 
   // Downloads
-  const [currentDownloadSpeed, setCurrentDownloadSpeed] = useState<number | null>(null);
-  const [currentThrottledRate, setCurrentThrottledRate] = useState<number | null>(null);
   const [currentScrapingSleep, setCurrentScrapingSleep] = useState<number | null>(null);
   const [currentAutodelete, setCurrentAutodelete] = useState<number | null>(null);
 
   // Download Format
-  const [downloadsFormat, setDownloadsFormat] = useState<string | null>(null);
-  const [downloadsFormatSort, setDownloadsFormatSort] = useState<string | null>(null);
   const [downloadsExtractorLang, setDownloadsExtractorLang] = useState<string | null>(null);
   const [embedMetadata, setEmbedMetadata] = useState(false);
 
@@ -102,14 +99,10 @@ const SettingsApplication = () => {
     setIsExtractFlat(appSettingsConfigData?.subscriptions.extract_flat || false);
 
     // Downloads
-    setCurrentDownloadSpeed(appSettingsConfigData?.downloads.limit_speed || null);
-    setCurrentThrottledRate(appSettingsConfigData?.downloads.throttledratelimit || null);
     setCurrentScrapingSleep(appSettingsConfigData?.downloads.sleep_interval || null);
     setCurrentAutodelete(appSettingsConfigData?.downloads.autodelete_days || null);
 
     // Download Format
-    setDownloadsFormat(appSettingsConfigData?.downloads.format || null);
-    setDownloadsFormatSort(appSettingsConfigData?.downloads.format_sort || null);
     setDownloadsExtractorLang(appSettingsConfigData?.downloads.extractor_lang || null);
     setEmbedMetadata(appSettingsConfigData?.downloads.add_metadata || false);
 
@@ -288,50 +281,30 @@ const SettingsApplication = () => {
             </div>
             <div className="info-box-item">
               <h2 id="downloads">Downloads</h2>
+              <DownloadControls
+                saved={appSettingsConfig.downloads}
+                onSaved={values => {
+                  setResponse(prev =>
+                    prev?.appSettingsConfig
+                      ? {
+                          ...prev,
+                          appSettingsConfig: {
+                            ...prev.appSettingsConfig,
+                            downloads: { ...prev.appSettingsConfig.downloads, ...values },
+                          },
+                        }
+                      : prev,
+                  );
+                }}
+              />
               {userConfig.show_help_text && (
                 <div className="help-text">
-                  <ul>
-                    <li>Both speed settings use KiB/s. A limit of 25000 is about 205 Mbps.</li>
-                    <li>
-                      If a transfer stays below the throttling threshold, yt-dlp rechecks the source
-                      and retries the download.
-                    </li>
-                    <li>
-                      The wait between downloads varies by roughly 50% around the interval you set.
-                    </li>
-                    <li>
-                      Leave automatic deletion unset to keep watched videos. Individual channels can
-                      override this setting.
-                    </li>
-                  </ul>
+                  <p>
+                    The wait varies by roughly 50% around your interval. Leave automatic deletion
+                    unset to keep watched videos. Channels can override deletion.
+                  </p>
                 </div>
               )}
-              <div className="settings-box-wrapper">
-                <div>
-                  <p>Maximum download speed (KiB/s)</p>
-                </div>
-                <InputConfig
-                  type="number"
-                  name="downloads.limit_speed"
-                  value={currentDownloadSpeed}
-                  setValue={setCurrentDownloadSpeed}
-                  oldValue={appSettingsConfig.downloads.limit_speed}
-                  updateCallback={handleUpdateConfig}
-                />
-              </div>
-              <div className="settings-box-wrapper">
-                <div>
-                  <p>Throttling threshold (KiB/s)</p>
-                </div>
-                <InputConfig
-                  type="number"
-                  name="downloads.throttledratelimit"
-                  value={currentThrottledRate}
-                  setValue={setCurrentThrottledRate}
-                  oldValue={appSettingsConfig.downloads.throttledratelimit}
-                  updateCallback={handleUpdateConfig}
-                />
-              </div>
               <div className="settings-box-wrapper">
                 <div>
                   <p>Wait between downloads (seconds)</p>
@@ -363,75 +336,16 @@ const SettingsApplication = () => {
               </div>
             </div>
             <div className="info-box-item">
-              <h2 id="format">Download Format</h2>
+              <h2>Metadata</h2>
               {userConfig.show_help_text && (
                 <div className="help-text">
-                  <ul>
-                    <li>
-                      <code>bv*+ba/b</code> uses yt-dlp's best available selection. Leave format
-                      sort blank to use the default ranking.
-                    </li>
-                    <li>
-                      <code>{'bv[height<=1080]+ba/b[height<=1080]'}</code> caps both the preferred
-                      selection and its fallback at 1080p.
-                    </li>
-                    <li>
-                      <code>res,codec:h264</code> sorts by resolution before codec preference. An
-                      MP4 file can contain codecs that your browser cannot play.
-                    </li>
-                    <li>
-                      Metadata language affects translated titles and descriptions where available.
-                      It does not select an audio track.
-                    </li>
-                    <li>
-                      You can override the format for each channel. See{' '}
-                      <a
-                        href="https://github.com/yt-dlp/yt-dlp#format-selection"
-                        target="_blank"
-                        rel="noreferrer"
-                      >
-                        format selection
-                      </a>{' '}
-                      and{' '}
-                      <a
-                        href="https://github.com/yt-dlp/yt-dlp#sorting-formats"
-                        target="_blank"
-                        rel="noreferrer"
-                      >
-                        sort order
-                      </a>{' '}
-                      for more examples.
-                    </li>
-                    <li>Embedding writes metadata and artwork into the media file.</li>
-                  </ul>
+                  <p>
+                    Language affects translated titles and descriptions where available. Audio
+                    tracks are selected separately. Embedding writes metadata and artwork to the
+                    file.
+                  </p>
                 </div>
               )}
-              <div className="settings-box-wrapper">
-                <div>
-                  <p>Download format (yt-dlp -f)</p>
-                </div>
-                <InputConfig
-                  type="text"
-                  name="downloads.format"
-                  value={downloadsFormat}
-                  setValue={setDownloadsFormat}
-                  oldValue={appSettingsConfig.downloads.format}
-                  updateCallback={handleUpdateConfig}
-                />
-              </div>
-              <div className="settings-box-wrapper">
-                <div>
-                  <p>Format sort order (yt-dlp -S)</p>
-                </div>
-                <InputConfig
-                  type="text"
-                  name="downloads.format_sort"
-                  value={downloadsFormatSort}
-                  setValue={setDownloadsFormatSort}
-                  oldValue={appSettingsConfig.downloads.format_sort}
-                  updateCallback={handleUpdateConfig}
-                />
-              </div>
               <div className="settings-box-wrapper">
                 <div>
                   <p>Metadata language</p>

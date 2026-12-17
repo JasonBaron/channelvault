@@ -1,0 +1,70 @@
+.cv-download {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  margin: 6px 0 16px;
+  font:
+    1rem/1.45 Sen-Regular,
+    sans-serif;
+}
+.cv-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  gap: 12px 28px;
+}
+.cv-download :is(input, select, button) {
+  box-sizing: border-box;
+  border-radius: 6px;
+  padding: 9px 12px;
+  font: inherit;
+  margin: 0;
+  min-width: 0;
+}
+.cv-download :is(input, select) {
+  width: 100%;
+  color: var(--main-font);
+  background: var(--main-bg);
+  border: 1px solid color-mix(in srgb, var(--main-font) 35%, transparent);
+}
+.cv-download input::placeholder {
+  color: color-mix(in srgb, var(--main-font) 70%, transparent);
+}
+.cv-download label {
+  display: block;
+  font-weight: bold;
+  margin: 0 0 6px;
+}
+.cv-download :is(p, details) {
+  font-size: 0.92rem;
+  margin: 7px 0 14px;
+}
+.cv-download :is(a, summary) {
+  cursor: pointer;
+  color: inherit;
+  text-decoration: underline;
+}
+.cv-download code {
+  overflow-wrap: anywhere;
+}
+.cv-download [role='alert'] {
+  color: var(--highlight-error-light);
+}
+.cv-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.cv-line input {
+  flex: 1 1 7rem;
+}
+.cv-line select {
+  width: auto;
+}
+.cv-download button:hover {
+  transform: none;
+}
+.cv-download .cv-secondary {
+  color: var(--main-font);
+  background: var(--main-bg);
+}

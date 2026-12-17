@@ -144,3 +144,11 @@ class TokenResponseSerializer(serializers.Serializer):
     """serialize token response"""
 
     token = serializers.CharField(allow_null=True)
+
+
+class SpeedTestSerializer(serializers.Serializer):
+    """Server-side download sample excluding warmup."""
+
+    mbps = serializers.FloatField()
+    bytes_measured = serializers.IntegerField()
+    seconds = serializers.FloatField()
