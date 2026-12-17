@@ -4,11 +4,19 @@ A self-hosted media harvester and library.
 
 ChannelVault is an independent fork of [Tube Archivist](https://github.com/tubearchivist/tubearchivist), focused on clearer configuration, usability, and Plex workflows. YouTube is currently the supported source; support for other media sources is a future direction, not an implemented feature.
 
+## Why ChannelVault?
+
+I've been using Tube Archivist for my own media library, and it does a lot of things really well. I appreciate the work that's gone into building it.
+
+As my library has grown, I've found myself wanting more control over how downloads are queued, scheduled, and managed. I'd also like to simplify configuration, improve navigation, modernize the interface, and make it easier to organize and stream my media.
+
+ChannelVault is my way of building on that foundation and exploring some of those ideas.
+
 ## Attribution and license
 
-Built on the work of the Tube Archivist contributors. ChannelVault is independently maintained and is not affiliated with or supported by the upstream project. Original copyright notices and the [GPLv3 license](LICENSE) are retained.
+Built on the work of the Tube Archivist contributors. Original copyright notices and the [GPLv3 license](LICENSE) are retained.
 
-The original project documentation is preserved in [UPSTREAM_README.md](UPSTREAM_README.md). Its screenshots, roadmap, donation links, release instructions, and support links refer to Tube Archivist, not ChannelVault. Please do not report fork-specific issues to upstream.
+See the [original Tube Archivist README](UPSTREAM_README.md) for more about the project and its contributors.
 
 ## Development
 
@@ -24,7 +32,7 @@ The frontend requires the backend and its Redis and Elasticsearch services for a
 
 ## Compatibility and deployment
 
-The application branding, browser titles, frontend package, have been renamed to ChannelVault. The intended local folder name is `channelvault`; the folder move is pending because filesystem protection blocked it. Existing API routes, configuration keys, `TA_*` environment variables, media paths, metadata namespaces, and database identifiers are retained for compatibility.
+Existing API routes, configuration keys, `TA_*` environment variables, media paths, metadata namespaces, and database identifiers are retained for compatibility.
 
 The inherited Compose file still references the upstream application image. To run ChannelVault changes, build this checkout using the existing Dockerfile instead of pulling the upstream image. Follow the upstream Docker development instructions, and use separate test data before upgrading an existing installation.
 
