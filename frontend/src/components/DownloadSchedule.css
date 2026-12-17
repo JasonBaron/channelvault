@@ -1,0 +1,43 @@
+.cv-schedule fieldset {
+  min-width: 0;
+  padding: 0;
+  margin: 14px 0 0;
+}
+.cv-schedule label {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 100%;
+  font:
+    550 14px system-ui,
+    sans-serif;
+}
+.cv-schedule .cv-time-range {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 12px 0;
+}
+.cv-time-range p {
+  flex-basis: 100%;
+  margin: 0;
+}
+.cv-schedule fieldset :is(input, select) {
+  max-width: 100%;
+  width: auto;
+  border: 1px solid color-mix(in srgb, var(--main-font) 32%, transparent);
+  border-radius: 8px;
+  background-color: var(--main-bg);
+  color: var(--main-font);
+  color-scheme: inherit;
+  padding: 9px 12px;
+  font: inherit;
+}
+.cv-schedule .button-box {
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.cv-schedule .button-box button {
+  border-radius: 7px;
+  padding: 9px 12px;
+}

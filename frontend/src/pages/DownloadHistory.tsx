@@ -1,11 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import loadHistory, {
-  outcomes,
-  type Outcome,
-  type RecordedWindow,
-  type Report,
-} from '../api/loader/loadHistory';
+import loadHistory, { outcomes, type Outcome, type Report } from '../api/loader/loadHistory';
 import ActivityChart from '../components/ActivityChart';
 import SettingsNavigation from '../components/SettingsNavigation';
 import VaultIcon from '../components/VaultIcon';
@@ -15,19 +10,7 @@ import humanFileSize from '../functions/humanFileSize';
 import { useUserConfigStore } from '../stores/UserConfigStore';
 import { FileSizeUnits } from '../api/actions/updateUserConfig';
 
-function windowLabel(w: RecordedWindow) {
-  const options: Intl.DateTimeFormatOptions = {
-    timeZone: w.zone,
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  };
-  return new Intl.DateTimeFormat(undefined, options).formatRange(
-    new Date(w.start),
-    new Date(w.end),
-  );
-}
+import { downloadSummary, reportTitle } from '../functions/downloadSummary';
 
 export default function DownloadHistory() {
   const si = useUserConfigStore().userConfig.file_size_unit === FileSizeUnits.Metric;
@@ -35,7 +18,7 @@ export default function DownloadHistory() {
   const [outcome, setOutcome] = useState<Outcome>('attempts');
   const [page, setPage] = useState(1);
   const [refresh, setRefresh] = useState(0);
-  const [result, setResult] = useState<{ key: string; data?: Report }>();
+  const [result, setResult] = useState<{ key: string; data?: Report; received?: string }>();
   const period = scope.startsWith('p') ? Number(scope.slice(1)) : 7;
   const windowId = scope === 'latest' ? -1 : scope.startsWith('w') ? Number(scope.slice(1)) : 0;
   const key = [scope, outcome, page, refresh].join('/');
@@ -46,7 +29,11 @@ export default function DownloadHistory() {
     loadHistory(windowId, period, outcome, page, controller.signal)
       .then(response => {
         if (!controller.signal.aborted)
-          setResult({ key, data: response.status === 200 ? response.data : undefined });
+          setResult({
+            key,
+            received: new Date().toISOString(),
+            data: response.status === 200 ? response.data : undefined,
+          });
       })
       .catch(() => {
         if (!controller.signal.aborted) setResult({ key });
@@ -93,7 +80,7 @@ export default function DownloadHistory() {
               <optgroup label="Recorded windows">
                 {result?.data?.windows.map(w => (
                   <option value={'w' + w.id} key={w.id}>
-                    {windowLabel(w)}
+                    {reportTitle(w, period)}
                   </option>
                 ))}
               </optgroup>
@@ -112,6 +99,8 @@ export default function DownloadHistory() {
         </div>
         <div className="dash-head history-links">
           <Link to={Routes.SettingsDashboard}>‹ Library overview</Link>
+          <Link to={Routes.Downloads}>Download queue</Link>
+          <Link to={Routes.SettingsScheduling}>Schedule</Link>
           <Link to={Routes.Downloads + '?ignored=false&error=true'}>
             Review current queue errors ›
           </Link>
@@ -124,16 +113,28 @@ export default function DownloadHistory() {
           <>
             <div className="dash-card history-report">
               <div className="dash-head">
-                <h2>
-                  {selected
-                    ? windowLabel(selected)
-                    : period === 0
-                      ? 'All recorded attempts'
-                      : period === 1
-                        ? 'Last 24 hours'
-                        : 'Last ' + period + ' days'}
-                </h2>
-                <small>{data.zone}</small>
+                <div>
+                  <h2>{reportTitle(data.window, period)}</h2>
+                  <small>
+                    {data.zone}{' '}
+                    {result?.received && ' · Updated ' + times.format(new Date(result.received))}
+                  </small>
+                </div>
+                {result?.received && (
+                  <a
+                    className="history-button"
+                    download={
+                      'channelvault-downloads-' + result.received.replace(/[:.]/g, '-') + '.txt'
+                    }
+                    href={
+                      'data:text/plain;charset=utf-8,' +
+                      encodeURIComponent(downloadSummary(data, period, si, result.received))
+                    }
+                    title="Save totals across all pages and outcomes for this period"
+                  >
+                    <VaultIcon name="downloads" /> Save summary
+                  </a>
+                )}
               </div>
               {scope === 'latest' && !selected && (
                 <p>No window recorded yet. Showing all attempts in the last 7 days.</p>
@@ -155,7 +156,7 @@ export default function DownloadHistory() {
                 ))}
               </div>
               <small>
-                Grouped by start time. Retries follow a failed attempt. Unfinished means no final
+                Totals include all pages. Retries count as attempts. Unfinished means no final
                 result was recorded.
               </small>
             </div>

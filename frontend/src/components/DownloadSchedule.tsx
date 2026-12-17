@@ -51,21 +51,24 @@ export default function DownloadSchedule({ current, refresh }: Props) {
     }
   }
   return (
-    <div className="settings-group">
+    <div className="settings-group cv-schedule">
       <h2>Download schedule</h2>
       <p>
-        Current schedule ·{' '}
-        {window ? window.start + ' to ' + window.end : current?.schedule || 'Off'} (
-        {current?.timezone || 'server time'})
+        <strong>Saved schedule</strong>{' '}
+        {window
+          ? `Daily from ${window.start} to ${window.end}${window.end < window.start ? ' the next day' : ''}`
+          : current
+            ? (current.schedule_human || current.schedule) + ' (start only)'
+            : 'Off'}
+        {current && ` · ${current.timezone || 'server time'}`}
       </p>
-      <fieldset disabled={busy} style={{ border: 0 }}>
+      <fieldset disabled={busy} style={{ border: 0 }} onChange={() => setMessage('')}>
         <label>
           Mode{' '}
           <select
             value={daily ? 'daily' : 'cron'}
             onChange={e => {
               setDaily(e.target.value === 'daily');
-              setMessage('');
             }}
           >
             <option value="daily">Daily window</option>
@@ -73,7 +76,7 @@ export default function DownloadSchedule({ current, refresh }: Props) {
           </select>
         </label>
         {daily ? (
-          <div>
+          <div className="cv-time-range">
             <label>
               Start <input type="time" value={start} onChange={e => setStart(e.target.value)} />
             </label>
@@ -103,8 +106,10 @@ export default function DownloadSchedule({ current, refresh }: Props) {
               />
             </label>
             <p>
-              Saving a start-only schedule removes any daily window. Downloads can run at any time.
+              For example, <code>0 16 *</code> starts the queue daily at 4 PM. This mode has no stop
+              time.
             </p>
+            {window && <p>Saving will remove the current daily window.</p>}
           </div>
         )}
         <div className="button-box">

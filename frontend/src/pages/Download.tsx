@@ -1,3 +1,4 @@
+import useIsAdmin from '../functions/useIsAdmin';
 import LayoutPicker from '../components/LayoutPicker';
 import VaultIcon from '../components/VaultIcon';
 import Routes from '../configuration/routes/RouteList';
@@ -52,6 +53,7 @@ export type DownloadResponseType = {
 };
 
 const Download = () => {
+  const admin = useIsAdmin();
   const [searchParams, setSearchParams] = useSearchParams();
   const { userConfig, setUserConfig } = useUserConfigStore();
   const { currentPage, setCurrentPage } = useOutletContext() as OutletContextType;
@@ -156,7 +158,7 @@ const Download = () => {
       const { data: channelResponseData } = videosResponse ?? {};
       const videoCount = channelResponseData?.paginate?.total_hits;
 
-      if (videoCount && lastVideoCount !== videoCount) {
+      if (videoCount !== undefined && lastVideoCount !== videoCount) {
         setLastVideoCount(videoCount);
       }
 
@@ -208,8 +210,25 @@ const Download = () => {
       <ScrollToTopOnNavigate />
       <div className={`boxed-content cv-downloads ${gridView}`}>
         <div className="cv-heading">
-          <h1>Downloads {channelFilterFromUrl && ` for ${channel_filter_name}`}</h1>
-          <LayoutPicker queue />
+          <h1>
+            Downloads{' '}
+            {channelFilterFromUrl && ` for ${channel_filter_name || channelFilterFromUrl}`}
+          </h1>
+          <div className="cv-queue-links">
+            {admin && (
+              <Link to={Routes.SettingsDashboard + '?report=history'}>
+                <VaultIcon name="history" />
+                Download history
+              </Link>
+            )}
+            {admin && !windowInfo && (
+              <Link to={Routes.SettingsScheduling}>
+                <VaultIcon name="schedule" />
+                Schedule
+              </Link>
+            )}
+            <LayoutPicker queue />
+          </div>
         </div>
         <Notifications
           pageName="download"
@@ -232,10 +251,10 @@ const Download = () => {
                 {windowInfo.start} to {windowInfo.end} · {windowInfo.zone}
               </h2>
               {paused
-                ? 'New downloads wait until the next opening. Current transfers can finish.'
-                : 'Open for new downloads.'}
+                ? `New downloads can start at ${windowInfo.start}. Current transfers can finish.`
+                : `Open until ${windowInfo.end}. Anything already downloading can finish.`}
             </div>
-            <Link to={Routes.SettingsScheduling}>Edit schedule</Link>
+            {admin && <Link to={Routes.SettingsScheduling}>Edit schedule</Link>}
           </div>
         )}
         <div id="downloadControl" className="cv-actions">
@@ -488,7 +507,8 @@ const Download = () => {
             )}
             <input
               type="text"
-              placeholder="Search..."
+              aria-label="Search the download queue"
+              placeholder="Search the queue"
               value={searchInput}
               onChange={e => {
                 setSearchInput(e.target.value);

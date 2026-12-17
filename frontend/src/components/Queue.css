@@ -50,3 +50,22 @@
     1rem Sen-Regular,
     sans-serif;
 }
+
+.cv-queue-links,
+.cv-queue-links > a {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.cv-queue-links > a {
+  gap: 7px;
+  min-height: 36px;
+  color: var(--accent-font-light);
+  font:
+    550 14px system-ui,
+    sans-serif;
+}
+.cv-queue-links a:hover {
+  text-decoration: underline;
+}

@@ -1,3 +1,4 @@
+import '../components/DownloadSchedule.css';
 import DownloadSchedule from '../components/DownloadSchedule';
 import Notifications from '../components/Notifications';
 import SettingsNavigation from '../components/SettingsNavigation';
@@ -119,37 +120,43 @@ const SettingsScheduling = () => {
         <Notifications pageName={'all'} />
 
         <div className="title-bar">
-          <h1>Scheduler Setup</h1>
-          <div className="settings-group">
-            <p>
-              Schedule settings expect a cron like format, where the first value is minute, second
-              is hour and third is day of the week.
-            </p>
-            <p>Examples:</p>
-            <ul>
-              <li>
-                <span className="settings-current">0 15 *</span>: Run task every day at 15:00 in the
-                afternoon.
-              </li>
-              <li>
-                <span className="settings-current">30 8 */2</span>: Run task every second day of the
-                week (Sun, Tue, Thu, Sat) at 08:30 in the morning.
-              </li>
-              <li>
-                <span className="settings-current">auto</span>: Sensible default.
-              </li>
-            </ul>
-            <p>Note:</p>
-            <ul>
-              <li>
-                Avoid an unnecessary frequent schedule to not get blocked by YouTube. For that
-                reason, the scheduler doesn't support schedules that trigger more than once per
-                hour.
-              </li>
-            </ul>
-          </div>
+          <h1>Scheduling</h1>
         </div>
+        {scheduleResponse?.data && (
+          <DownloadSchedule
+            key={JSON.stringify([
+              downloadPendingSchedule?.schedule,
+              downloadPendingSchedule?.config.window,
+            ])}
+            current={downloadPendingSchedule}
+            refresh={() => setRefresh(true)}
+          />
+        )}
 
+        {scheduleResponse && !scheduleResponse.data && (
+          <p role="alert">Couldn’t load your download schedule. Refresh before editing.</p>
+        )}
+        <div className="settings-group">
+          <details>
+            <summary>How to enter a start time for other tasks</summary>
+            <p>
+              Use three fields in order. Enter the minute, hour and day of the week. An asterisk
+              means every day.
+            </p>
+            <ul>
+              <li>
+                <code>0 15 *</code> runs every day at 3 PM.
+              </li>
+              <li>
+                <code>30 8 */2</code> runs at 8:30 AM on Sunday, Tuesday, Thursday and Saturday.
+              </li>
+              <li>
+                <code>auto</code> uses the default for that task.
+              </li>
+            </ul>
+            <p>Each task can start at most once per hour.</p>
+          </details>
+        </div>
         <div className="settings-group">
           <h2>Rescan Subscriptions</h2>
           <div className="settings-item">
@@ -206,17 +213,6 @@ const SettingsScheduling = () => {
             {updateSubscribedError && <p className="danger-zone">{updateSubscribedError}</p>}
           </div>
         </div>
-        {scheduleResponse?.data && (
-          <DownloadSchedule
-            key={JSON.stringify([
-              downloadPendingSchedule?.schedule,
-              downloadPendingSchedule?.config.window,
-            ])}
-            current={downloadPendingSchedule}
-            refresh={() => setRefresh(true)}
-          />
-        )}
-
         <div className="settings-group">
           <h2>Refresh Metadata</h2>
           <div className="settings-item">
