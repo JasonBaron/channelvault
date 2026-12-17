@@ -1,6 +1,8 @@
 {
+  "id": "/",
   "name": "ChannelVault",
   "short_name": "ChannelVault",
+  "description": "A self-hosted media harvester and library.",
   "icons": [
     {
       "src": "/img/channelvault.svg",
@@ -10,5 +12,7 @@
   ],
   "theme_color": "#01202e",
   "background_color": "#01202e",
+  "start_url": "/",
+  "scope": "/",
   "display": "standalone"
 }
