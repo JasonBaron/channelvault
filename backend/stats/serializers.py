@@ -51,6 +51,7 @@ class PlaylistStatsSerializer(serializers.Serializer):
 class DownloadStatsSerializer(serializers.Serializer):
     """serialize download stats"""
 
+    attention = serializers.IntegerField(allow_null=True)
     pending = serializers.IntegerField(allow_null=True)
     ignore = serializers.IntegerField(allow_null=True)
     pending_videos = serializers.IntegerField(allow_null=True)
@@ -108,3 +109,30 @@ class BiggestChannelItemSerializer(serializers.Serializer):
     duration = serializers.IntegerField()
     duration_str = serializers.CharField()
     media_size = serializers.IntegerField()
+
+
+class VolumeSerializer(serializers.Serializer):
+    """Media volume capacity in bytes."""
+
+    total = serializers.IntegerField()
+    used = serializers.IntegerField()
+    free = serializers.IntegerField()
+
+
+class WindowSerializer(serializers.Serializer):
+    """Library additions in the current or last scheduled interval."""
+
+    start = serializers.CharField()
+    end = serializers.CharField()
+    open = serializers.BooleanField()
+    count = serializers.IntegerField()
+
+
+class ActivitySerializer(serializers.Serializer):
+    """Daily dates are ISO dates, rolling hours start at epoch milliseconds."""
+
+    zone = serializers.CharField()
+    days = DownloadHistItemSerializer(many=True)
+    hours = DownloadHistItemSerializer(many=True)
+    window = WindowSerializer(allow_null=True)
+    volume = VolumeSerializer(allow_null=True)

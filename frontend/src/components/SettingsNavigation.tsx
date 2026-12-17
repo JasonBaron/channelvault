@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom';
+import { NavLink } from 'react-router-dom';
 import Routes from '../configuration/routes/RouteList';
 import useIsAdmin from '../functions/useIsAdmin';
 
@@ -7,25 +7,25 @@ const SettingsNavigation = () => {
 
   return (
     <>
-      <div className="info-box-item child-page-nav">
-        <Link to={Routes.SettingsDashboard}>
+      <div className="info-box-item child-page-nav cv-settings-nav">
+        <NavLink end to={Routes.SettingsDashboard}>
           <h3>Dashboard</h3>
-        </Link>
-        <Link to={Routes.SettingsUser}>
+        </NavLink>
+        <NavLink end to={Routes.SettingsUser}>
           <h3>User</h3>
-        </Link>
+        </NavLink>
 
         {isAdmin && (
           <>
-            <Link to={Routes.SettingsApplication}>
+            <NavLink end to={Routes.SettingsApplication}>
               <h3>Application</h3>
-            </Link>
-            <Link to={Routes.SettingsScheduling}>
+            </NavLink>
+            <NavLink end to={Routes.SettingsScheduling}>
               <h3>Scheduling</h3>
-            </Link>
-            <Link to={Routes.SettingsActions}>
+            </NavLink>
+            <NavLink end to={Routes.SettingsActions}>
               <h3>Actions</h3>
-            </Link>
+            </NavLink>
           </>
         )}
       </div>

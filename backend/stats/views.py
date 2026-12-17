@@ -1,10 +1,11 @@
 """all stats API views"""
 
 from common.serializers import ErrorResponseSerializer
-from common.views_base import ApiBaseView
+from common.views_base import ApiBaseView, check_admin
 from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework.response import Response
 from stats.serializers import (
+    ActivitySerializer,
     BiggestChannelItemSerializer,
     BiggestChannelQuerySerializer,
     ChannelStatsSerializer,
@@ -14,6 +15,7 @@ from stats.serializers import (
     VideoStatsSerializer,
     WatchStatsSerializer,
 )
+from stats.src.activity import library_activity
 from stats.src.aggs import (
     BiggestChannel,
     Channel,
@@ -137,3 +139,17 @@ class StatBiggestChannel(ApiBaseView):
         serializer = BiggestChannelItemSerializer(channel_items, many=True)
 
         return Response(serializer.data)
+
+
+class StatActivity(ApiBaseView):
+    """Authenticated dashboard data, with admin-only volume and schedule."""
+
+    @extend_schema(
+        responses={200: ActivitySerializer, 503: ErrorResponseSerializer}
+    )
+    def get(self, request):
+        """Return the last 90 calendar days and 24 rolling hours."""
+        data = library_activity(check_admin(request.user))
+        if data is None:
+            return Response({"error": "Activity unavailable"}, status=503)
+        return Response(ActivitySerializer(data).data)

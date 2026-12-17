@@ -2,6 +2,7 @@ import APIClient from '../../functions/APIClient';
 
 export type DownloadStatsType = {
   pending: number;
+  attention?: number;
   pending_videos: number;
   pending_shorts: number;
   pending_streams: number;

@@ -1,5 +1,7 @@
 """aggregations"""
 
+from copy import deepcopy
+
 from common.src.env_settings import EnvironmentSettings
 from common.src.es_connect import ElasticWrap
 from common.src.helper import get_duration_str
@@ -171,6 +173,16 @@ class Download(AggBase):
         "size": 0,
         "aggs": {
             "status": {"terms": {"field": "status"}},
+            "attention": {
+                "filter": {
+                    "bool": {
+                        "filter": [
+                            {"term": {"status": "pending"}},
+                            {"exists": {"field": "message"}},
+                        ]
+                    }
+                }
+            },
             "video_type": {
                 "filter": {"term": {"status": "pending"}},
                 "aggs": {"type_pending": {"terms": {"field": "vid_type"}}},
@@ -185,6 +197,7 @@ class Download(AggBase):
         if not aggregations:
             return None
 
+        response["attention"] = aggregations["attention"]["doc_count"]
         for bucket in aggregations["status"]["buckets"]:
             response.update({bucket["key"]: bucket.get("doc_count")})
 
@@ -324,6 +337,7 @@ class BiggestChannel(AggBase):
     """get channel aggregations"""
 
     def __init__(self, order):
+        self.data = deepcopy(type(self).data)
         self.data["aggs"][self.name]["multi_terms"]["order"] = {order: "desc"}
 
     name = "channel_stats"

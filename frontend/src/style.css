@@ -1590,3 +1590,101 @@ video:-webkit-full-screen {
     transform: rotate(360deg);
   }
 }
+
+/* Shared controls stay readable across all five theme files. */
+:root {
+  accent-color: var(--button-bg);
+}
+:focus-visible {
+  outline: 2px solid var(--accent-font-dark);
+  outline-offset: 3px;
+}
+.info-box-item.cv-settings-nav {
+  background: transparent;
+  justify-content: flex-start;
+  gap: 6px 18px;
+  border-bottom: 1px solid color-mix(in srgb, var(--main-font) 18%, transparent);
+  padding: 12px 0 0;
+}
+.info-box-item.cv-settings-nav a {
+  padding: 9px 5px;
+  border-bottom: 3px solid transparent;
+}
+.info-box-item.cv-settings-nav a[aria-current='page'] {
+  border-color: var(--accent-font-dark);
+}
+.info-box-item.cv-settings-nav h3 {
+  margin: 0;
+  font:
+    550 14px system-ui,
+    sans-serif;
+  color: var(--main-font);
+}
+.info-box-item.cv-settings-nav a[aria-current='page'] h3 {
+  color: var(--accent-font-dark);
+}
+.settings-group {
+  border-radius: 12px;
+}
+:where(.settings-group, .settings-box-wrapper)
+  :is(
+    select,
+    textarea,
+    input:not([type='checkbox'], [type='radio'], [type='range'], [type='submit'], [type='button'])
+  ) {
+  color: var(--main-font);
+  background: var(--main-bg);
+  border: 1px solid color-mix(in srgb, var(--main-font) 34%, var(--main-bg));
+  border-radius: 6px;
+  padding: 8px;
+  box-sizing: border-box;
+  max-width: 100%;
+}
+.settings-group button {
+  border-radius: 6px;
+}
+.toggleBox > input[type='checkbox'] {
+  background: #566175;
+  border-color: #566175;
+}
+.toggleBox > input:checked[type='checkbox'] {
+  background: var(--button-bg);
+  border-color: var(--button-bg);
+}
+.toggleBox > label:is(.onbtn, .ofbtn),
+.notification.error :is(p, span, a) {
+  color: white;
+}
+.video-tags span,
+.unsubscribe {
+  color: var(--main-bg);
+}
+.cv-download details summary {
+  color: var(--accent-font-light);
+}
+
+.settings-box-wrapper input:not([type='checkbox']) {
+  min-width: min(100%, 300px);
+  max-width: calc(100% - 10px);
+}
+.settings-box-wrapper > div {
+  min-width: 0;
+}
+.settings-box-wrapper select {
+  max-width: calc(100% - 10px);
+}
+
+@media (max-width: 540px) {
+  .info-box-item.cv-settings-nav {
+    flex-wrap: nowrap;
+    gap: 4px;
+    justify-content: space-between;
+    overflow-x: auto;
+  }
+  .info-box-item.cv-settings-nav a {
+    padding: 12px 1px;
+  }
+  .info-box-item.cv-settings-nav h3 {
+    font-size: clamp(11px, 3.2vw, 14px);
+  }
+}

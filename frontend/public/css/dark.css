@@ -1,13 +1,14 @@
 :root {
-  --main-bg: #14151a;
-  --highlight-bg: #20222b;
+  color-scheme: dark;
+  --main-bg: #101720;
+  --highlight-bg: #1b2635;
   --highlight-error: #a23342;
   --highlight-error-light: #f57986;
-  --highlight-bg-transparent: #20222bcc;
+  --highlight-bg-transparent: #1b2635cc;
   --main-font: #f1f3fa;
-  --button-bg: #425bc7;
-  --accent-font-dark: #849fff;
-  --accent-font-light: #c2d1ff;
+  --button-bg: #315aba;
+  --accent-font-dark: #8ab6ff;
+  --accent-font-light: #cadfff;
   --img-filter: brightness(0) saturate(100%) invert(71%) sepia(15%) saturate(2293%)
     hue-rotate(192deg) brightness(102%) contrast(101%);
   --img-filter-error: invert(16%) sepia(60%) saturate(3717%) hue-rotate(349deg) brightness(86%)
