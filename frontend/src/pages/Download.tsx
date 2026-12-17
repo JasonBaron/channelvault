@@ -47,6 +47,7 @@ type Download = {
 
 export type DownloadResponseType = {
   data?: Download[];
+  window?: { start: string; end: string; zone: string; open: boolean } | null;
   config?: ConfigType;
   paginate?: PaginationType;
 };
@@ -84,6 +85,8 @@ const Download = () => {
   const { data: downloadAggsResponseData } = downloadAggsResponse ?? {};
 
   const downloadList = downloadResponseData?.data;
+  const windowInfo = downloadResponseData?.window;
+  const paused = windowInfo?.open === false;
   const pagination = downloadResponseData?.paginate;
   const channelAggsList = downloadAggsResponseData?.buckets;
 
@@ -183,6 +186,12 @@ const Download = () => {
     })();
   }, [lastVideoCount, showIgnored]);
 
+  useEffect(() => {
+    if (!windowInfo) return;
+    const timer = setInterval(() => setRefreshNonce(value => value + 1), 60000);
+    return () => clearInterval(timer);
+  }, [windowInfo]);
+
   const handleBulkStatusUpdate = async (status: DownloadQueueStatus) => {
     await updateDownloadQueueByFilter(
       showIgnoredFilter,
@@ -213,6 +222,14 @@ const Download = () => {
             }
           }}
         />
+        {windowInfo && (
+          <p role="status">
+            Daily window {windowInfo.start} to {windowInfo.end} ({windowInfo.zone}).{' '}
+            {paused
+              ? 'New downloads wait until the next opening. Current transfers can finish.'
+              : 'Open for new downloads.'}
+          </p>
+        )}
         <div id="downloadControl"></div>
         <div className="info-box info-box-3">
           <div className="icon-text">
@@ -233,13 +250,14 @@ const Download = () => {
               id="download-icon"
               className={downloadPending ? 'bounce-img' : ''}
               onClick={async () => {
+                if (paused) return;
                 setDownloadPending(!downloadPending);
                 await updateTaskByName('download_pending');
               }}
               src={iconDownload}
               alt="download-icon"
             />
-            <p>Start download</p>
+            <p>{paused ? 'Waiting for window' : 'Start download'}</p>
           </div>
           <div className="icon-text">
             <img
@@ -526,7 +544,7 @@ const Download = () => {
                     <div className="button-box">
                       <Button onClick={() => handleBulkStatusUpdate('ignore')}>Ignore</Button>
                       <Button onClick={() => handleBulkStatusUpdate('priority')}>
-                        Download Now
+                        {paused ? 'Prioritize for next window' : 'Download Now'}
                       </Button>
                       <Button onClick={() => handleBulkStatusUpdate('clear_error')}>
                         Clear Errors
@@ -580,7 +598,11 @@ const Download = () => {
                 <Fragment
                   key={`${download.channel_id}_${download.timestamp}_${download.youtube_id}`}
                 >
-                  <DownloadListItem download={download} setRefresh={refreshDownloadQueue} />
+                  <DownloadListItem
+                    paused={paused}
+                    download={download}
+                    setRefresh={refreshDownloadQueue}
+                  />
                 </Fragment>
               );
             })}

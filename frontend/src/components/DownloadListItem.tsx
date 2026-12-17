@@ -12,10 +12,11 @@ import VideoThumbnail from './VideoThumbail';
 
 type DownloadListItemProps = {
   download: Download;
+  paused: boolean;
   setRefresh: () => void;
 };
 
-const DownloadListItem = ({ download, setRefresh }: DownloadListItemProps) => {
+const DownloadListItem = ({ download, setRefresh, paused }: DownloadListItemProps) => {
   const { userConfig } = useUserConfigStore();
   const viewStyle = userConfig.view_style_downloads;
   const showIgnored = download.status === 'ignore';
@@ -132,7 +133,15 @@ const DownloadListItem = ({ download, setRefresh }: DownloadListItemProps) => {
               <div className="button-box">
                 <Button
                   disabled={busy}
-                  label={busy ? 'Requesting…' : issue ? 'Retry' : 'Download now'}
+                  label={
+                    busy
+                      ? 'Requesting…'
+                      : paused
+                        ? 'Prioritize for next window'
+                        : issue
+                          ? 'Retry'
+                          : 'Download now'
+                  }
                   onClick={prioritize}
                 />
               </div>

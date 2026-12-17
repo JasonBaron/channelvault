@@ -1,3 +1,4 @@
+import DownloadSchedule from '../components/DownloadSchedule';
 import Notifications from '../components/Notifications';
 import SettingsNavigation from '../components/SettingsNavigation';
 import Button from '../components/Button';
@@ -40,7 +41,6 @@ const getGroupedSchedule = (
     runBackup,
     checkReindexSchedule,
     thumbnailCheckSchedule,
-    download_pending,
   };
 };
 
@@ -52,7 +52,6 @@ const SettingsScheduling = () => {
     useState<ApiResponseType<AppriseNotificationType>>();
 
   const [updateSubscribed, setUpdateSubscribed] = useState<string | undefined>();
-  const [downloadPending, setDownloadPending] = useState<string | undefined>();
   const [checkReindex, setCheckReindex] = useState<string | undefined>();
   const [checkReindexDays, setCheckReindexDays] = useState<number | undefined>();
   const [thumbnailCheck, setThumbnailCheck] = useState<string | undefined>();
@@ -62,7 +61,6 @@ const SettingsScheduling = () => {
   const [notificationTask, setNotificationTask] = useState<AppriseTaskNameType | string>('');
   const [checkReindexError, setCheckReindexError] = useState<string | null>(null);
   const [updateSubscribedError, setUpdateSubscribedError] = useState<string | null>(null);
-  const [downloadPendingError, setDownloadPendingError] = useState<string | null>(null);
   const [thumnailCheckError, setThumnailCheckError] = useState<string | null>(null);
   const [zipBackupError, setZipBackupError] = useState<string | null>(null);
   const [testNotificationMessage, setTestNotificationMessage] = useState<{
@@ -83,14 +81,12 @@ const SettingsScheduling = () => {
 
         const {
           checkReindexSchedule,
-          downloadPendingSchedule,
           runBackup,
           thumbnailCheckSchedule,
           updateSubscribedSchedule,
         } = getGroupedSchedule(scheduleResponse);
 
         setUpdateSubscribed(updateSubscribedSchedule?.schedule || '');
-        setDownloadPending(downloadPendingSchedule?.schedule || '');
         setCheckReindex(checkReindexSchedule?.schedule || '');
         setCheckReindexDays(checkReindexSchedule?.config?.days || 0);
         setThumbnailCheck(thumbnailCheckSchedule?.schedule || '');
@@ -113,7 +109,6 @@ const SettingsScheduling = () => {
     runBackup,
     thumbnailCheckSchedule,
     updateSubscribedSchedule,
-    download_pending,
   } = getGroupedSchedule(scheduleResponse);
 
   return (
@@ -219,61 +214,16 @@ const SettingsScheduling = () => {
             {updateSubscribedError && <p className="danger-zone">{updateSubscribedError}</p>}
           </div>
         </div>
-        <div className="settings-group">
-          <h2>Start Download</h2>
-          <div className="settings-item">
-            <p>
-              Current Download schedule:{' '}
-              <span className="settings-current">
-                {!download_pending && 'False'}
-                {downloadPendingSchedule && (
-                  <>
-                    {downloadPendingSchedule?.schedule}{' '}
-                    <Button
-                      label="Delete"
-                      className="danger-button"
-                      onClick={async () => {
-                        await deleteTaskSchedule('download_pending');
-
-                        setRefresh(true);
-                      }}
-                    />
-                  </>
-                )}
-              </span>
-            </p>
-            <p>Automatic video download schedule:</p>
-
-            <input
-              type="text"
-              value={downloadPending}
-              onChange={e => {
-                setDownloadPending(e.currentTarget.value);
-              }}
-            />
-            <Button
-              label="Save"
-              onClick={async () => {
-                try {
-                  await createTaskSchedule('download_pending', {
-                    schedule: downloadPending,
-                  });
-                  setDownloadPendingError('');
-                } catch (error) {
-                  const apiError = error as ApiError;
-                  if (apiError.status && apiError.message) {
-                    setDownloadPendingError(`Error ${apiError.status}: ${apiError.message}`);
-                  } else {
-                    setDownloadPendingError('An unexpected error occurred.');
-                  }
-                }
-                setDownloadPending('');
-                setRefresh(true);
-              }}
-            />
-            {downloadPendingError && <p className="danger-zone">{downloadPendingError}</p>}
-          </div>
-        </div>
+        {scheduleResponse?.data && (
+          <DownloadSchedule
+            key={JSON.stringify([
+              downloadPendingSchedule?.schedule,
+              downloadPendingSchedule?.config.window,
+            ])}
+            current={downloadPendingSchedule}
+            refresh={() => setRefresh(true)}
+          />
+        )}
 
         <div className="settings-group">
           <h2>Refresh Metadata</h2>

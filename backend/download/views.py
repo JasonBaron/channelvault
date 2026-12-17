@@ -20,6 +20,7 @@ from download.serializers import (
 from download.src.queue_interact import PendingInteract
 from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework.response import Response
+from task.src.download_window import download_window
 from task.tasks import download_pending, extrac_dl
 
 
@@ -86,6 +87,7 @@ class DownloadApiListView(ApiBaseView):
         self.data["query"] = {"bool": {"must": must_list}}
 
         self.get_document_list(request)
+        self.response["window"] = download_window()
         serializer = DownloadListSerializer(self.response)
 
         return Response(serializer.data)

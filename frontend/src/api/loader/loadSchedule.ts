@@ -4,10 +4,12 @@ type ScheduleType = {
   name: string;
   schedule: string;
   schedule_human: string;
+  timezone?: string;
   last_run_at: string;
   config: {
     days?: number;
     rotate?: number;
+    window?: { start: string; end: string };
   };
 };
 

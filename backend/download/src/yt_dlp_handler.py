@@ -25,6 +25,7 @@ from common.src.urlparser import ParsedURLType
 from download.src.queue import PendingList
 from download.src.yt_dlp_base import YtWrap
 from playlist.src.index import YoutubePlaylist
+from task.src.download_window import download_window
 from video.src.comments import CommentList
 from video.src.constants import VideoTypeEnum
 from video.src.index import YoutubeVideo, index_new_video
@@ -60,6 +61,11 @@ class VideoDownloader(DownloaderBase):
         downloaded = 0
         failed = 0
         while True:
+            window = download_window()
+            if window and not window["open"]:
+                if not downloaded and not failed:
+                    return 0, 0
+                break
             video_data = self._get_next(auto_only)
             if self.task.is_stopped() or not video_data:
                 self._reset_auto()
@@ -67,6 +73,9 @@ class VideoDownloader(DownloaderBase):
 
             if downloaded > 0:
                 rand_sleep(self.config)
+                window = download_window()
+                if self.task.is_stopped() or (window and not window["open"]):
+                    break
 
             youtube_id = video_data["youtube_id"]
             channel_id = video_data["channel_id"]

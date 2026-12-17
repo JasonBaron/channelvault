@@ -2,6 +2,7 @@
 
 # pylint: disable=abstract-method
 
+from django.conf import settings
 from rest_framework import serializers
 from task.models import CustomPeriodicTask
 from task.src.task_config import TASK_CONFIG
@@ -14,6 +15,11 @@ class CustomPeriodicTaskSerializer(serializers.ModelSerializer):
     schedule_human = serializers.CharField(source="crontab.human_readable")
     last_run_at = serializers.DateTimeField()
     config = serializers.DictField(source="task_config")
+    timezone = serializers.SerializerMethodField()
+
+    def get_timezone(self, obj):
+        """Show the time zone used by the scheduler."""
+        return str(obj.crontab.timezone or settings.TIME_ZONE)
 
     class Meta:
         model = CustomPeriodicTask
@@ -23,6 +29,7 @@ class CustomPeriodicTaskSerializer(serializers.ModelSerializer):
             "schedule_human",
             "last_run_at",
             "config",
+            "timezone",
         ]
 
 

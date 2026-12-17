@@ -19,6 +19,7 @@ from task.serializers import (
     TaskResultSerializer,
 )
 from task.src.config_schedule import CrontabValidator, ScheduleBuilder
+from task.src.download_window import validate_window
 from task.src.notify import Notifications, get_all_notifications
 from task.src.task_config import TASK_CONFIG
 from task.src.task_manager import TaskCommand, TaskManager
@@ -244,6 +245,8 @@ class ScheduleView(ApiBaseView):
             validator = CrontabValidator()
             validator.validate_cron(cron_schedule)
             validator.validate_config(task_name, schedule_config)
+            if task_name == "download_pending" and schedule_config:
+                validate_window(schedule_config["window"], cron_schedule)
         except ValueError as err:
             error = ErrorResponseSerializer({"error": str(err)})
             return Response(error.data, status=400)

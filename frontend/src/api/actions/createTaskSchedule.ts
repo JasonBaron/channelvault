@@ -19,6 +19,7 @@ type ScheduleConfigType = {
   config?: {
     days?: number;
     rotate?: number;
+    window?: { start: string; end: string };
   };
 };
 

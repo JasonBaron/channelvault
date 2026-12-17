@@ -7,6 +7,7 @@ from datetime import datetime
 
 from celery.schedules import crontab
 from common.src.env_settings import EnvironmentSettings
+from django.db import transaction
 from django.utils import dateformat
 from django_celery_beat.models import CrontabSchedule
 from task.models import CustomPeriodicTask
@@ -26,6 +27,7 @@ class ScheduleBuilder:
     }
     MSG = "message:setting"
 
+    @transaction.atomic
     def update_schedule(
         self, task_name: str, cron_schedule: str, schedule_conf: dict | None
     ) -> CustomPeriodicTask:
@@ -35,7 +37,12 @@ class ScheduleBuilder:
 
         task = self.get_set_task(task_name, cron_schedule)
 
-        if schedule_conf:
+        if task_name == "download_pending" and cron_schedule:
+            # Switching to a conventional cron removes the optional window.
+            task.task_config.pop("window", None)
+            task.task_config.update(schedule_conf or {})
+            task.save(update_fields=["task_config"])
+        elif schedule_conf:
             for key, value in schedule_conf.items():
                 self.set_config(task_name, key, value)
 
@@ -85,6 +92,7 @@ class CrontabValidator:
     """validate crontab"""
 
     CONFIG = {
+        "download_pending": ["window"],
         "check_reindex": ["days"],
         "run_backup": ["rotate"],
     }

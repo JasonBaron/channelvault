@@ -34,12 +34,12 @@ jobs:
             requirements-dev.txt
             backend/requirements.txt
 
-      - name: Run application settings tests
+      - name: Run settings and scheduling tests
         run: |
           sudo apt-get update
           sudo apt-get install -y gcc libldap2-dev libsasl2-dev libssl-dev
           python -m pip install -r requirements-dev.txt
-          python -m pytest -q backend/appsettings/tests
+          python -m pytest -q backend/appsettings/tests backend/task/tests/test_src/test_download_window.py
 
   publish:
     if: github.repository == 'JasonBaron/channelvault'
