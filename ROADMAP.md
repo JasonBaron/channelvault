@@ -6,6 +6,7 @@ The sidebar preview at `b37e9ac8` is the starting point. Test the channel polici
 
 ## Already on the sidebar branch
 
+- [x] [Media processing](docs/media-processing.md) with an admin trial queue, overnight windows, device selection and profile suggestions from local metadata and a historical YouTube catalog.
 - [x] Midnight theme, sidebar navigation, layout choices, channel cards and compact lists.
 - [x] Library search with filters, exact phrases, indexed captions and timestamp links. Confirm bulk video deletion.
 - [x] Quality presets, custom yt-dlp expressions, per-channel format overrides and AAC audio-only downloads. Export compatible audio from a saved video.
@@ -60,6 +61,11 @@ See [Channel profiles and archive protection](docs/channel-policies.md) for setu
 
 ## Media files and storage
 
+- [ ] Validate the [local HEVC comparison](docs/media-optimization.md) on multiple devices. Compare at similar visual quality before adding opt-in processing to profiles.
+- [ ] Make repeated scans, downloads, encodes, caption imports, playback updates and metric submissions idempotent. Reuse verified results and recover interrupted work without duplicating side effects.
+- [ ] Keep measurements local. Offer a previewable, optional community statistics report with an off switch. Publish only reviewed aggregates in this repository.
+- [ ] Evaluate an optional Scriberr connector for missing captions. Keep original captions, local playback and transcription independent of statistics sharing.
+
 - [ ] Record provider, source ID, channel, path, size, timestamp, codecs, streams, resolution, duration and SHA-256 before and after each transformation. Include MD5 for matching legacy records. Record the operation, encoder, settings and result. Hash the final file after embedding tags.
 - [ ] Identify re-downloads by source ID, identical bytes by hash and possible alternate encodes by content comparison. Group candidates for review. Keep different edits, languages and quality variants distinct.
 - [ ] Separate exact duplicate savings, stream copying, remuxing, archival compression and re-encoding in reports. Copying compatible streams preserves the encoded content. A smaller re-encode can lose quality. A zlib sample cannot predict a playable file's size.
@@ -73,6 +79,7 @@ See [Channel profiles and archive protection](docs/channel-policies.md) for setu
 
 - [ ] Offer independent options for embedded MP4 metadata, matching NFO files and local artwork. Preserve existing recovery tags and user-edited files. Support manual previews, missing-only backfills and scheduled updates.
 - [ ] Store channel avatars, banners, posters and thumbnails separately. Choose library layouts appropriate for movies, series and audio. Test with a small library and keep canonical archive paths stable.
+- [ ] Connect Audiobookshelf for audio-only channels, podcasts and extracted tracks. Allow library selection, chapter and cover metadata, and optional listening progress sync.
 - [ ] Add optional Plex, Jellyfin and Emby connections with multiple named endpoints, masked API keys or tokens, connection tests, library selection and path mapping. Keep secrets out of exports, logs and browser responses.
 - [ ] Support manual and scheduled refreshes, plus a single targeted refresh after verified changes. Test metadata precedence, matching and watch-state conflicts separately for each server. Keep local features usable without any connector.
 - [ ] Generate timestamped captions when missing, with language selection and source labels. Index them for phrase search and seek-to-match playback. Preserve creator captions.

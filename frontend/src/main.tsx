@@ -24,6 +24,7 @@ import ChannelBase from './pages/ChannelBase';
 import ChannelVideo from './pages/ChannelVideo';
 import ChannelPlaylist from './pages/ChannelPlaylist';
 import ChannelAbout from './pages/ChannelAbout';
+import Processing from './pages/Processing';
 import Download from './pages/Download';
 import loadUserAccount from './api/loader/loadUserAccount';
 import loadAppsettingsConfig from './api/loader/loadAppsettingsConfig';
@@ -106,6 +107,10 @@ const router = createBrowserRouter(
         {
           path: Routes.Playlist(':playlistId'),
           element: <Playlist />,
+        },
+        {
+          path: Routes.Processing,
+          element: <Processing />,
         },
         {
           path: Routes.Downloads,

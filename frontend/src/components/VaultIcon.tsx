@@ -5,6 +5,7 @@ const paths = {
     'M6 5a10 10 0 0 0 0 14M18 5a10 10 0 0 1 0 14M9 8a6 6 0 0 0 0 8M15 8a6 6 0 0 1 0 8M12 11v2',
   playlists: 'M3 5h17M3 11h8M3 17h6M14 11l7 4.5-7 4.5z',
   downloads: 'M12 3v12m-5-5 5 5 5-5M3 16v4h18v-4',
+  processing: 'M5 5h14v14H5zM9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3M19 9h3m-3 6h3',
   schedule: 'M4 6h16v14H4zM8 3v5m8-5v5M4 10h16M9 15l2 2 4-4',
   settings:
     'M3 7h3m6 0h9M3 17h9m6 0h3M6 7a3 3 0 1 0 6 0 3 3 0 1 0-6 0M12 17a3 3 0 1 0 6 0 3 3 0 1 0-6 0',

@@ -25,3 +25,11 @@ def audit_library(job):
         except Exception:
             audit.record("failed", job)
             raise
+
+
+@shared_task(name="channelvault.processing", ignore_result=True)
+def process_media():
+    """Start a bounded wave of user-approved trials."""
+    from stats.src.processing import dispatch
+
+    dispatch()

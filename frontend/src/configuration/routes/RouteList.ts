@@ -9,6 +9,7 @@ const Routes = {
   ChannelAbout: (id: string) => `/channel/${id}/about/`,
   Playlists: '/playlist/',
   Playlist: (id: string) => `/playlist/${id}`,
+  Processing: '/processing/',
   Downloads: '/downloads/',
   DownloadsByChannelId: (channelId: string) => `/downloads/?channel=${channelId}&ignored=false`,
   IgnoredByChannelId: (channelId: string) => `/downloads/?channel=${channelId}&ignored=true`,
