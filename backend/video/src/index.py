@@ -19,6 +19,7 @@ from mutagen.mp4 import MP4, MP4MetadataError
 from playlist.src import index as ta_playlist
 from ryd_client import ryd_client
 from user.src.user_config import UserConfig
+from video.src.chapters import normalize_chapters
 from video.src.comments import Comments
 from video.src.constants import VideoTypeEnum
 from video.src.media_streams import MediaStreamExtractor
@@ -299,6 +300,9 @@ class YoutubeVideo(YouTubeItem, YoutubeSubtitle):
         """add player information for new videos"""
         vid_path = media_path or self.build_dl_cache_path()
         duration = get_duration_sec(vid_path)
+        self.json_data["chapters"] = normalize_chapters(
+            self.youtube_meta.get("chapters"), duration
+        )
 
         self.json_data.update(
             {

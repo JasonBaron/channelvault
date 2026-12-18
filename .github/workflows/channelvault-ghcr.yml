@@ -2,7 +2,7 @@ name: Publish ChannelVault to GHCR
 
 on:
   push:
-    branches: [develop, codex/sidebar-layouts]
+    branches: [develop, codex/sidebar-layouts, codex/phase1-playback]
 
 permissions:
   contents: read
@@ -55,6 +55,7 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
+          fetch-depth: 2
 
       - name: Select the release channel and unique build ID
         id: version
@@ -71,6 +72,11 @@ jobs:
               channel=sidebar
               prefix=sidebar
               scope=channelvault-sidebar
+              ;;
+            refs/heads/codex/phase1-playback)
+              channel=phase1
+              prefix=phase1
+              scope=channelvault-phase1
               ;;
             *)
               echo "::error::Unexpected publish ref"
@@ -114,7 +120,7 @@ jobs:
           cache-from: type=gha,scope=${{ steps.version.outputs.scope }}
           cache-to: type=gha,mode=max,scope=${{ steps.version.outputs.scope }}
 
-      - name: Find the previous successful scan on this branch
+      - name: Find the previous successful scan
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
@@ -122,6 +128,15 @@ jobs:
           set -euo pipefail
           previous=$(gh run list --workflow channelvault-ghcr.yml --branch "$GITHUB_REF_NAME" \
             --event push --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty') || previous=''
+          # Compare the first playback preview with its sidebar parent.
+          if [[ -z "$previous" && "$GITHUB_REF_NAME" == codex/phase1-playback ]]; then
+            parent=$(git rev-parse --verify HEAD^ 2>/dev/null) || parent=''
+            if [[ "$parent" =~ ^[a-f0-9]{40}$ ]]; then
+              previous=$(gh run list --workflow channelvault-ghcr.yml --branch codex/sidebar-layouts \
+                --commit "$parent" --event push --status success --limit 1 --json databaseId \
+                --jq '.[0].databaseId // empty') || previous=''
+            fi
+          fi
           if [[ "$previous" =~ ^[0-9]+$ ]] && gh run download "$previous" \
             --name "trivy-$previous" --dir "$RUNNER_TEMP/previous"; then
             echo "Previous successful run: $previous" >> "$GITHUB_STEP_SUMMARY"
@@ -175,6 +190,7 @@ jobs:
           set -euo pipefail
           case "$GITHUB_REF:$CHANNEL" in
             refs/heads/develop:develop|refs/heads/codex/sidebar-layouts:sidebar) ;;
+            refs/heads/codex/phase1-playback:phase1) ;;
             *) echo "::error::Unexpected image channel"; exit 1 ;;
           esac
           docker buildx imagetools create --prefer-index=false --tag "$IMAGE:$CHANNEL" "$IMAGE@$DIGEST"

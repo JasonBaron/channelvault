@@ -349,6 +349,10 @@ class Reindex(ReindexBase):
 
         video.check_subtitles()
 
+        # A partial refresh should not erase chapters on the same file.
+        if not from_download and not video.json_data.get("chapters"):
+            video.json_data["chapters"] = es_meta.get("chapters") or []
+
         # Preserve existing languages unless successfully refreshed.
         subtitles = {
             subtitle["lang"]: subtitle

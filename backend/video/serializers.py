@@ -6,6 +6,7 @@ from channel.serializers import ChannelSerializer
 from common.serializers import PaginationSerializer
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
+from video.src.chapters import normalize_chapters
 from video.src.constants import OrderEnum, SortEnum, VideoTypeEnum, WatchedEnum
 
 
@@ -118,6 +119,28 @@ class VideoSerializer(serializers.Serializer):
     youtube_id = serializers.CharField()
     _index = serializers.CharField(required=False)
     _score = serializers.FloatField(required=False)
+
+
+class ChapterItemSerializer(serializers.Serializer):
+    """Video.js cues use seconds, including fractional timestamps."""
+
+    startTime = serializers.FloatField(source="start_time")
+    endTime = serializers.FloatField(source="end_time")
+    text = serializers.CharField(source="title", allow_blank=True)
+
+
+class VideoDetailSerializer(VideoSerializer):
+    """Send chapter cues on playback requests only."""
+
+    chapters = serializers.SerializerMethodField()
+
+    @extend_schema_field(ChapterItemSerializer(many=True))
+    def get_chapters(self, video):
+        """Older index documents may not have chapters."""
+        rows = normalize_chapters(
+            video.get("chapters"), video["player"]["duration"]
+        )
+        return ChapterItemSerializer(rows, many=True).data
 
 
 class VideoListSerializer(serializers.Serializer):

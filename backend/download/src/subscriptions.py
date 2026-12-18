@@ -6,7 +6,7 @@ Functionality:
 
 from appsettings.src.config import AppConfig
 from channel.src.index import YoutubeChannel
-from channel.src.remote_query import VideoQueryBuilder
+from channel.src.remote_query import VideoQueryBuilder, channel_video_types
 from common.src.helper import get_channels, get_playlists
 from common.src.urlparser import ParsedURLType, Parser
 from download.src.queue import PendingList
@@ -56,11 +56,10 @@ class ChannelSubscription:
         all_channel_urls: list[ParsedURLType] = []
 
         for channel in all_channels:
-            channel_tabs = channel["channel_tabs"]
-            if not channel_tabs:
+            enums = channel_video_types(channel)
+            if not enums:
                 continue
 
-            enums = [getattr(VideoTypeEnum, i.upper()) for i in channel_tabs]
             queries = VideoQueryBuilder(
                 config=self.config,
                 channel_overwrites=channel.get("channel_overwrites", {}),

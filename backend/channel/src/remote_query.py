@@ -5,6 +5,15 @@ from download.src.yt_dlp_base import YtWrap
 from video.src.constants import VideoTypeEnum
 
 
+def channel_video_types(channel: dict) -> list[VideoTypeEnum]:
+    """Missing legacy metadata uses defaults. An empty list stays empty."""
+    tabs = channel.get("channel_tabs", VideoTypeEnum.values_known())
+    if not isinstance(tabs, list):
+        return []
+    known = VideoTypeEnum.values_known()
+    return [VideoTypeEnum(tab) for tab in tabs if tab in known]
+
+
 class VideoQueryBuilder:
     """
     Build queries for yt-dlp.

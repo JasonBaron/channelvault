@@ -5,10 +5,12 @@ import {
   Fragment,
   SetStateAction,
   SyntheticEvent,
+  useCallback,
   useEffect,
   useRef,
   useState,
 } from 'react';
+import PlaybackSurface from './PlaybackSurface';
 import formatTime from '../functions/formatTime';
 import { useSearchParams } from 'react-router-dom';
 import getApiUrl from '../configuration/getApiUrl';
@@ -128,41 +130,45 @@ const VideoPlayer = ({
   setSeekToTimestamp,
 }: VideoPlayerProps) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [ready, setReady] = useState(false);
+  const [preferences] = useState(() => {
+    const volume = Number(localStorage.getItem('playerVolume') ?? 1);
+    const rate = Number(localStorage.getItem('playerSpeed') || 1);
+    return {
+      volume: volume >= 0 && volume <= 1 ? volume : 1,
+      rate: VIDEO_PLAYBACK_SPEEDS.includes(rate) ? rate : 1,
+    };
+  });
 
-  useEffect(() => {
-    if (seekToTimestamp === undefined || !videoRef.current) {
-      return;
-    }
-
-    const videoDuration = videoRef.current.duration;
-    if (isNaN(videoDuration) || seekToTimestamp > videoDuration) {
-      return;
-    }
-
-    videoRef.current.currentTime = seekToTimestamp;
-
-    if (videoRef.current.paused) {
-      videoRef.current.play();
-    }
-    if (setSeekToTimestamp) setSeekToTimestamp(undefined);
-    window.scroll(0, 0);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [seekToTimestamp]);
+  // A cached source may already have metadata when Suspense commits the player.
+  const attachPlayer = useCallback(
+    (element: HTMLVideoElement | null) => {
+      videoRef.current = element;
+      if (!element) return;
+      element.volume = preferences.volume;
+      const onReady = () => {
+        element.playbackRate = preferences.rate;
+        setReady(true);
+      };
+      if (element.readyState >= HTMLMediaElement.HAVE_METADATA) onReady();
+      else element.addEventListener('loadedmetadata', onReady, { once: true });
+      return () => {
+        element.removeEventListener('loadedmetadata', onReady);
+        videoRef.current = null;
+      };
+    },
+    [preferences],
+  );
 
   const [searchParams] = useSearchParams();
   const searchParamVideoProgress = searchParams.get('t');
 
-  const volumeFromStorage = Number(localStorage.getItem('playerVolume') ?? 1);
-  const playBackSpeedFromStorage = Number(localStorage.getItem('playerSpeed') || 1);
-  const playBackSpeedIndex =
-    VIDEO_PLAYBACK_SPEEDS.indexOf(playBackSpeedFromStorage) !== -1
-      ? VIDEO_PLAYBACK_SPEEDS.indexOf(playBackSpeedFromStorage)
-      : 3;
-
   const [skippedSegments, setSkippedSegments] = useState<SponsorSegmentsSkippedType>({});
   const [isMuted, setIsMuted] = useState(false);
-  const [playbackSpeedIndex, setPlaybackSpeedIndex] = useState(playBackSpeedIndex);
-  const [lastSubtitleTack, setLastSubtitleTack] = useState(0);
+  const [playbackSpeedIndex, setPlaybackSpeedIndex] = useState(
+    VIDEO_PLAYBACK_SPEEDS.indexOf(preferences.rate),
+  );
+  const [lastSubtitleTrack, setLastSubtitleTrack] = useState(0);
   const [showHelpDialog, setShowHelpDialog] = useState(false);
   const [showInfoDialog, setShowInfoDialog] = useState(false);
   const [infoDialogContent, setInfoDialogContent] = useState('');
@@ -190,6 +196,26 @@ const VideoPlayer = ({
       setInfoDialogContent('');
     }, 500);
   };
+
+  useEffect(() => {
+    if (!ready || seekToTimestamp === undefined || !videoRef.current) {
+      return;
+    }
+
+    const videoDuration = videoRef.current.duration;
+    if (isNaN(videoDuration) || seekToTimestamp > videoDuration) {
+      return;
+    }
+
+    videoRef.current.currentTime = seekToTimestamp;
+
+    if (videoRef.current.paused) {
+      void videoRef.current.play().catch(() => infoDialog('Press play to continue'));
+    }
+    if (setSeekToTimestamp) setSeekToTimestamp(undefined);
+    window.scroll(0, 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [seekToTimestamp, ready]);
 
   useKeyPress('m', () => {
     setIsMuted(current => !current);
@@ -240,12 +266,13 @@ const VideoPlayer = ({
   });
 
   useKeyPress('f', () => {
-    if (videoRef.current && videoRef.current.requestFullscreen && !document.fullscreenElement) {
-      videoRef.current.requestFullscreen().catch(e => {
+    const target = videoRef.current?.closest('.videojs-player-skin') ?? videoRef.current;
+    if (target?.requestFullscreen && !document.fullscreenElement) {
+      target.requestFullscreen().catch(e => {
         console.error(e);
         infoDialog('Unable to enter fullscreen');
       });
-    } else {
+    } else if (document.fullscreenElement) {
       document.exitFullscreen().catch(e => {
         console.error(e);
         infoDialog('Unable to exit fullscreen');
@@ -258,7 +285,9 @@ const VideoPlayer = ({
       return;
     }
 
-    const tracks = [...videoRef.current.textTracks];
+    const tracks = [...videoRef.current.textTracks].filter(
+      track => track.kind === 'subtitles' || track.kind === 'captions',
+    );
 
     if (tracks.length === 0) {
       return;
@@ -267,12 +296,13 @@ const VideoPlayer = ({
     const lastIndex = tracks.findIndex(x => x.mode === 'showing');
     const active = tracks[lastIndex];
 
-    if (!active && lastSubtitleTack !== 0) {
-      tracks[lastSubtitleTack - 1].mode = 'showing';
+    if (!active) {
+      const track = tracks[lastSubtitleTrack - 1] ?? tracks[0];
+      track.mode = 'showing';
     } else if (active) {
       active.mode = 'hidden';
 
-      setLastSubtitleTack(lastIndex + 1);
+      setLastSubtitleTrack(lastIndex + 1);
     }
   });
 
@@ -377,19 +407,18 @@ const VideoPlayer = ({
         className={embed ? '' : `player-wrapper ${isTheaterMode ? 'theater-mode' : ''}`}
       >
         <div className={embed ? '' : `video-main ${isTheaterMode ? 'theater-mode' : ''}`}>
-          <video
-            ref={videoRef}
+          <PlaybackSurface
+            chapters={video.chapters}
+            ref={attachPlayer}
             key={`${getApiUrl()}${videoUrl}`}
             poster={`${getApiUrl()}${videoThumbUrl}`}
             onVolumeChange={(videoTag: VideoTag) => {
               localStorage.setItem('playerVolume', videoTag.currentTarget.volume.toString());
             }}
-            onRateChange={(videoTag: VideoTag) => {
-              localStorage.setItem('playerSpeed', videoTag.currentTarget.playbackRate.toString());
-            }}
-            onLoadStart={(videoTag: VideoTag) => {
-              videoTag.currentTarget.volume = volumeFromStorage;
-              videoTag.currentTarget.playbackRate = Number(playBackSpeedFromStorage ?? 1);
+            onRateChange={({ currentTarget }) => {
+              const index = VIDEO_PLAYBACK_SPEEDS.indexOf(currentTarget.playbackRate);
+              if (index !== -1) setPlaybackSpeedIndex(index);
+              localStorage.setItem('playerSpeed', currentTarget.playbackRate.toString());
             }}
             onTimeUpdate={handleTimeUpdate(
               videoId,
@@ -409,13 +438,7 @@ const VideoPlayer = ({
               });
             }}
             onEnded={handleVideoEnd(videoId, watched)}
-            onKeyDown={e => {
-              if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-                e.preventDefault();
-              }
-            }}
             autoPlay={autoplay}
-            controls
             width="100%"
             playsInline
             id="video-item"
@@ -428,7 +451,32 @@ const VideoPlayer = ({
               id="video-source"
             />
             {videoSubtitles && <Subtitles subtitles={videoSubtitles} />}
-          </video>
+          </PlaybackSurface>
+          {!!video.chapters?.length && !isTheaterMode && (
+            <div className="cv-chapters">
+              <select
+                aria-label="Jump to chapter"
+                disabled={!ready}
+                value=""
+                onChange={event => {
+                  const player = videoRef.current;
+                  if (!player || !event.target.value) return;
+                  player.currentTime = Number(event.target.value);
+                  if (player.paused)
+                    void player.play().catch(() => infoDialog('Press play to continue'));
+                }}
+              >
+                <option value="" disabled>
+                  Jump to chapter ({video.chapters.length})
+                </option>
+                {video.chapters.map(({ startTime, text }, index) => (
+                  <option key={startTime} value={startTime}>
+                    {formatTime(startTime)} · {text || `Chapter ${index + 1}`}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
         </div>
       </div>
 

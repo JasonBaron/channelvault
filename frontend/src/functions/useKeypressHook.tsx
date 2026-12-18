@@ -18,8 +18,15 @@ export function useKeyPress(targetKey: string, onKeyDown?: () => void, onKeyUp?:
         !event.ctrlKey &&
         !event.metaKey &&
         !event.altKey &&
-        !event.altKey
+        !event.defaultPrevented &&
+        !(
+          event.target instanceof Element &&
+          event.target.closest(
+            'input, textarea, select, [contenteditable="true"], [role="slider"], [role="menu"]',
+          )
+        )
       ) {
+        if (targetKey === 'ArrowLeft' || targetKey === 'ArrowRight') event.preventDefault();
         if (isKeyPressedRef.current) {
           return;
         }

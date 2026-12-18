@@ -16,6 +16,9 @@ const SettingsUser = () => {
   const { userConfig, setUserConfig } = useUserConfigStore();
   const isAdmin = useIsAdmin();
 
+  const [player, setPlayer] = useState(() =>
+    localStorage.getItem('channelvault.player') === 'native' ? 'native' : 'enhanced',
+  );
   const [styleSheet, setStyleSheet] = useState<ColourVariants>(userConfig.stylesheet);
   const [pageSize, setPageSize] = useState<number>(userConfig.page_size);
   const [showHelpText, setShowHelpText] = useState(userConfig.show_help_text);
@@ -101,6 +104,25 @@ const SettingsUser = () => {
                         </option>
                       ))}
                   </optgroup>
+                </select>
+              </div>
+            </div>
+
+            <div className="settings-box-wrapper">
+              <div>
+                <label htmlFor="playback-controls">Video controls on this browser</label>
+              </div>
+              <div>
+                <select
+                  id="playback-controls"
+                  value={player}
+                  onChange={event => {
+                    localStorage.setItem('channelvault.player', event.target.value);
+                    setPlayer(event.target.value);
+                  }}
+                >
+                  <option value="enhanced">Enhanced with chapter markers</option>
+                  <option value="native">Browser controls</option>
                 </select>
               </div>
             </div>

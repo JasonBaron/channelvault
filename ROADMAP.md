@@ -2,7 +2,50 @@
 
 Start with a question most people have when they subscribe to a channel. **Which uploads do I want, and how much of the channel do I want to keep?**
 
-The sidebar preview at `b37e9ac8` is the starting point. Test the channel policies on a sample library before promoting the branch. The remaining ideas have no release dates.
+Checked items describe the indicated branch or candidate. Test the channel policies on a sample library before promoting the branch. The remaining ideas have no release dates.
+
+## Playback and library architecture
+
+### Phase 1. Player and metadata candidate
+
+- [x] Adapt the [Tube Archivist player](https://github.com/tubearchivist/tubearchivist/commit/40549d39) and [chapter support](https://github.com/tubearchivist/tubearchivist/commit/a912e589). Load enhanced controls on demand. Allow browser controls under Settings > User. Keep the chapter menu available in either mode when actual cues exist.
+- [x] Keep fractional times when indexing, restoring embedded metadata and returning video details. Preserve existing chapters during partial refreshes. Older items without cues still play. No automatic library backfill.
+- [x] Handle missing channel tabs in subscription scans and policy previews. Respect an explicit empty list and disabled content types. Update downloader and notification dependencies.
+- [ ] Test a fresh image and a restored v0.6.1 index before promotion. Verify playback, seeking, resume, casting, shortcuts, subtitles, SponsorBlock, playlist advance, vertical clips and audio-only files on desktop and mobile. Confirm notification delivery and the installed yt-dlp version after startup.
+- [ ] Offer a missing-only chapter scan. Prefer local metadata or embedded chapters, then allow selective provider refresh. Show which files were checked and avoid downloading media again.
+
+### Phase 2. Timeline previews
+
+- [ ] Add optional hover and scrub previews to the player. Generate JPEG tiles and WebVTT timing files in Media Processing with manual and overnight controls. Playback should never wait for FFmpeg.
+- [ ] Start with one low-priority worker. Reuse results by workspace, asset revision and recipe version. Publish complete sets atomically, enforce access on both files, and cap cache size. Test long recordings, fresh downloads, changed originals and two viewers opening the same item.
+
+### Phase 3. Safe indexing and a persistent catalog
+
+- [ ] Check the expected storage identity and scan completeness before reconciliation. Treat offline roots and unreadable folders as unavailable. Flag missing copies for review. Never delete media, history or metadata solely because a scan could not see a file.
+- [ ] Compare a read-only catalog against the existing library before switching reads. Record stable item IDs, provider and source IDs, original and derived assets, locations, checksums, stream details and processing history. Preserve existing paths, API IDs and playlists.
+- [ ] Record changes on ingest, processing and moves. Reconcile external changes in bounded batches with per-root checkpoints. Measure bytes read, index writes and elapsed time. A repeat scan of unchanged data should create zero records, jobs or deletions.
+- [ ] Make Elasticsearch rebuildable from the catalog. Prove recovery on a small copy, reconcile discrepancies and test rollback before changing the authoritative data source.
+
+### Phase 4. Storage locations
+
+- [ ] Resolve current /youtube paths first. Pilot a second read-only NAS or mergerfs root, then evaluate S3-compatible storage including MinIO. Support separate cache, processing, audio and archive destinations, free-space limits, placement rules and read-only access.
+- [ ] Verify byte-range seeking, stable playback URLs and media-server paths. Copy, verify and switch references before offering cleanup. Keep other copies usable when one location is down.
+
+### Phase 5. Libraries and access
+
+- [ ] Give existing installations one default workspace and library. Scope new records from the start. Retain Django login and plan roles for administrator, workspace owner, library manager, contributor and viewer.
+- [ ] Separate personal watched status and resume positions from shared media. Preview any import of legacy watched flags. Keep per-user activity independent from automatic retention.
+
+### Phase 6. Channel playlists, local imports and additional providers
+
+- [ ] **Import channel playlists.** The current channel indexer skips playlists with no downloaded entries. Let users browse accessible playlists, preview counts and choose metadata only, queue missing entries or follow new additions. Default to metadata only. Allow a one-time import without subscribing.
+- [ ] Preserve playlist order, repeat positions, inaccessible placeholders and membership across playlists. Match saved and queued items by provider and ID. Show the effect of channel rules and download windows before queuing. Repeating an import should add no duplicate downloads. Never remove a saved file when a creator removes it from a playlist.
+- [ ] Support local files without moving them. Define provider capabilities for discovery, metadata, playlist import and authorized downloads. Start the second remote adapter with podcast RSS and feed-scoped IDs. Keep audio artwork and chapters usable with Audiobookshelf.
+
+### Phase 7. Tenant isolation and authentication
+
+- [ ] Evaluate optional PostgreSQL and row-level security for shared hosting. Keep a simple single-workspace installation. Add OIDC connections for Authentik, Authelia and Entra ID with explicit membership mapping.
+- [ ] Check workspace and library permissions for search, direct IDs, streams, thumbnails, captions, background jobs, exports, credentials, metrics, storage and caches. Test overlapping source IDs, revoked sessions and stale jobs. Keep unrelated tenants on separate installations until isolation is verified.
 
 ## Already on the sidebar branch
 

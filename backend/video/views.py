@@ -12,6 +12,7 @@ from video.serializers import (
     CommentItemSerializer,
     PlayerSerializer,
     PlaylistNavItemSerializer,
+    VideoDetailSerializer,
     VideoListQuerySerializer,
     VideoListSerializer,
     VideoProgressUpdateSerializer,
@@ -74,7 +75,7 @@ class VideoApiView(ApiBaseView):
 
     @extend_schema(
         responses={
-            200: VideoSerializer(),
+            200: VideoDetailSerializer(),
             404: OpenApiResponse(
                 ErrorResponseSerializer(), description="video not found"
             ),
@@ -87,7 +88,7 @@ class VideoApiView(ApiBaseView):
             error = ErrorResponseSerializer({"error": "video not found"})
             return Response(error.data, status=404)
 
-        serializer = VideoSerializer(self.response)
+        serializer = VideoDetailSerializer(self.response)
         return Response(serializer.data)
 
     @extend_schema(

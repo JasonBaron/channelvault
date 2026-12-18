@@ -105,6 +105,7 @@ const EmbeddableVideoPlayer = ({ videoId }: EmbeddableVideoPlayerProps) => {
       <div ref={inlinePlayerRef} className="player-wrapper">
         <div className="video-player">
           <VideoPlayer
+            key={video.youtube_id}
             video={videoResponseData}
             sponsorBlock={sponsorblock}
             embed={true}

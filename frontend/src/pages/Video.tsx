@@ -209,6 +209,7 @@ const Video = () => {
       <ScrollToTopOnNavigate />
 
       <VideoPlayer
+        key={video.youtube_id}
         video={video}
         sponsorBlock={sponsorBlock}
         autoplay={playlistAutoplay}

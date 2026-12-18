@@ -13,7 +13,11 @@ from channel.src.policies import (
     update,
     validate,
 )
-from channel.src.remote_query import ScanUnavailable, VideoQueryBuilder
+from channel.src.remote_query import (
+    ScanUnavailable,
+    VideoQueryBuilder,
+    channel_video_types,
+)
 from channel.src.selection import catalog, discover, retention
 from common.src.es_connect import ElasticWrap, IndexPaginate
 from common.src.helper import get_channels
@@ -22,7 +26,6 @@ from django.utils import timezone
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from task.src.download_window import download_window
-from video.src.constants import VideoTypeEnum
 
 
 def get_channel(cid):
@@ -72,11 +75,7 @@ def preview(book, data):
         [v for v in queue if v["status"] == "ignore"],
     )
     config = AppConfig().config
-    tabs = [
-        VideoTypeEnum(x)
-        for x in doc["channel_tabs"]
-        if x in VideoTypeEnum.values_known()
-    ]
+    tabs = channel_video_types(doc)
     queries = VideoQueryBuilder(
         config, doc.get("channel_overwrites")
     ).build_queries(tabs)

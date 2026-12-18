@@ -22,6 +22,7 @@ from video.serializers import (
     SubtitleFragmentSerializer,
     VideoSerializer,
 )
+from video.src.chapters import normalize_chapters
 from video.src.comments import Comments
 from video.src.index import YoutubeVideo
 from video.src.subtitle import SubtitleParser, YoutubeSubtitle
@@ -180,6 +181,9 @@ class IndexFromEmbed:
             )
 
         video_data_clean = dict(serializer.data)
+        video_data_clean["chapters"] = normalize_chapters(
+            video_data.get("chapters"), video_data_clean["player"]["duration"]
+        )
         if not self.use_user_conf:
             video_data_clean["player"]["watched"] = False
 
