@@ -7,6 +7,7 @@ from drf_spectacular.utils import extend_schema
 from requests import RequestException
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
+from stats.src import previews
 from stats.src import processing as queue
 from stats.src.processing_groups import GROUPS, search
 from stats.src.processing_trials import devices
@@ -49,11 +50,17 @@ class ProcessingView(ApiBaseView):
     @extend_schema(request=dict, responses={200: dict})
     def post(self, request):
         try:
-            queue.submit(
-                request.data,
-                [d["id"] for d in devices()],
-                read_book()["profiles"],
-            )
+            message = None
+            if isinstance(request.data, dict) and request.data.get(
+                "action"
+            ) in ("previews", "preview-add", "preview-remove"):
+                message = previews.submit(request.data)
+            else:
+                queue.submit(
+                    request.data,
+                    [d["id"] for d in devices()],
+                    read_book()["profiles"],
+                )
         except ValueError as e:
             return Response({"error": str(e)}, status=400)
         except Conflict:
@@ -61,10 +68,10 @@ class ProcessingView(ApiBaseView):
                 {"error": "Plan changed elsewhere. Reload before saving."},
                 status=409,
             )
-        except RequestException:
+        except (RequestException, OSError):
             return Response({"error": "Library unavailable."}, status=503)
         try:
             process_media.apply_async(expires=55, retry=False)
         except Exception:
             queue.LOG.exception("Immediate dispatch failed. Beat will retry.")
-        return Response({"ok": True})
+        return Response({"ok": True, "message": message})

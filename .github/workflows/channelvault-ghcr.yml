@@ -2,7 +2,7 @@ name: Publish ChannelVault to GHCR
 
 on:
   push:
-    branches: [develop, codex/sidebar-layouts, codex/phase1-playback]
+    branches: [develop, codex/sidebar-layouts, codex/phase1-playback, codex/phase2-previews]
 
 permissions:
   contents: read
@@ -38,6 +38,9 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y gcc libldap2-dev libsasl2-dev libssl-dev
+          if [[ "$GITHUB_REF_NAME" == codex/phase2-previews ]]; then
+            sudo apt-get install -y ffmpeg
+          fi
           python -m pip install -r requirements-dev.txt
           python -m pytest -q backend/appsettings/tests backend/task/tests/test_src/test_download_window.py backend/stats backend/download/tests
 
@@ -77,6 +80,11 @@ jobs:
               channel=phase1
               prefix=phase1
               scope=channelvault-phase1
+              ;;
+            refs/heads/codex/phase2-previews)
+              channel=phase2
+              prefix=phase2
+              scope=channelvault-phase2
               ;;
             *)
               echo "::error::Unexpected publish ref"
@@ -128,11 +136,16 @@ jobs:
           set -euo pipefail
           previous=$(gh run list --workflow channelvault-ghcr.yml --branch "$GITHUB_REF_NAME" \
             --event push --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty') || previous=''
-          # Compare the first playback preview with its sidebar parent.
-          if [[ -z "$previous" && "$GITHUB_REF_NAME" == codex/phase1-playback ]]; then
+          # Compare the first preview build with its exact parent commit.
+          parent_branch=''
+          case "$GITHUB_REF_NAME" in
+            codex/phase1-playback) parent_branch=codex/sidebar-layouts ;;
+            codex/phase2-previews) parent_branch=codex/phase1-playback ;;
+          esac
+          if [[ -z "$previous" && -n "$parent_branch" ]]; then
             parent=$(git rev-parse --verify HEAD^ 2>/dev/null) || parent=''
             if [[ "$parent" =~ ^[a-f0-9]{40}$ ]]; then
-              previous=$(gh run list --workflow channelvault-ghcr.yml --branch codex/sidebar-layouts \
+              previous=$(gh run list --workflow channelvault-ghcr.yml --branch "$parent_branch" \
                 --commit "$parent" --event push --status success --limit 1 --json databaseId \
                 --jq '.[0].databaseId // empty') || previous=''
             fi
@@ -191,6 +204,7 @@ jobs:
           case "$GITHUB_REF:$CHANNEL" in
             refs/heads/develop:develop|refs/heads/codex/sidebar-layouts:sidebar) ;;
             refs/heads/codex/phase1-playback:phase1) ;;
+            refs/heads/codex/phase2-previews:phase2) ;;
             *) echo "::error::Unexpected image channel"; exit 1 ;;
           esac
           docker buildx imagetools create --prefer-index=false --tag "$IMAGE:$CHANNEL" "$IMAGE@$DIGEST"

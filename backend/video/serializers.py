@@ -133,6 +133,7 @@ class VideoDetailSerializer(VideoSerializer):
     """Send chapter cues on playback requests only."""
 
     chapters = serializers.SerializerMethodField()
+    preview_url = serializers.CharField(read_only=True)
 
     @extend_schema_field(ChapterItemSerializer(many=True))
     def get_chapters(self, video):

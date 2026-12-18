@@ -114,8 +114,8 @@ def source(video):
     return path
 
 
-def describe(video):
-    path = source(video)
+def describe(video, path=None):
+    path = path or source(video)
     doc, code = ElasticWrap(f"ta_video/_doc/{video}").get()
     require(code == 200, "Video unavailable.")
     info = path.stat()

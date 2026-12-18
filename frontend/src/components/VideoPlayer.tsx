@@ -409,6 +409,7 @@ const VideoPlayer = ({
         <div className={embed ? '' : `video-main ${isTheaterMode ? 'theater-mode' : ''}`}>
           <PlaybackSurface
             chapters={video.chapters}
+            preview={video.preview_url ? getApiUrl() + video.preview_url : undefined}
             ref={attachPlayer}
             key={`${getApiUrl()}${videoUrl}`}
             poster={`${getApiUrl()}${videoThumbUrl}`}

@@ -3,8 +3,14 @@
 from django.urls import path
 from video import views
 from video.audio import AudioExportView
+from video.preview_view import PreviewView
 
 urlpatterns = [
+    path(
+        "<slug:video_id>/preview/<slug:key>/<str:filename>",
+        PreviewView.as_view(),
+        name="api-video-preview",
+    ),
     path(
         "<slug:video_id>/audio/",
         AudioExportView.as_view(),

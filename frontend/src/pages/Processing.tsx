@@ -27,7 +27,9 @@ type Job = {
   message: string;
   cuts: { saved: number; quality: number; passed: boolean }[];
 };
+type Preview = Pick<Job, 'video' | 'title' | 'status' | 'message'> & { key: string };
 type Snapshot = {
+  previews?: { enabled: boolean; jobs: Preview[] };
   devices: Device[];
   jobs: Job[];
   plan: Plan;
@@ -324,14 +326,14 @@ function Planner({
             </div>
             <WindowBar plan={p} />
             <small>
-              Days refer to the window start. Running trials can finish after closing. Downloads
-              keep their own schedule.
+              Days refer to the window start. Running trials and previews can finish after closing.
+              Downloads keep their own schedule.
             </small>
           </>
         ) : (
           <small>
-            Manually queued trials can start at any time. Disabling the window releases waiting
-            trials unless the queue is paused.
+            Queued trials and previews can start at any time. Disabling the window releases waiting
+            jobs unless paused.
           </small>
         )}
       </section>
@@ -390,7 +392,7 @@ function Planner({
         </small>
       </details>
       <div className="mp-row">
-        <small>{p.devices.length ? 'Only trials you queue will run.' : 'Choose a device.'}</small>
+        <small>{p.devices.length ? 'Only jobs you queue will run.' : 'Choose a device.'}</small>
         <button
           className="mp-main"
           disabled={
@@ -464,10 +466,10 @@ function Library({
   }
   return (
     <details className="mp-box">
-      <summary>Choose a video for a trial · {target}% target</summary>
+      <summary>Choose a library video · {target}% trial target</summary>
       <p>
-        Compare three short clips from a 1080p or smaller SDR H.264 video with AAC audio. Trial
-        files are temporary. Originals stay in place.
+        Trials compare three short clips from a 1080p or smaller SDR H.264 video with AAC audio.
+        Timeline previews only need a readable MP4 video. Originals stay in place.
       </p>
       <form
         className="mp-flex"
@@ -520,6 +522,14 @@ function Library({
                     Apply {name}…
                   </button>
                 )}
+                {data.previews?.enabled && (
+                  <button
+                    disabled={working || busy || !data.plan.devices.includes('cpu')}
+                    onClick={() => void submit({ action: 'preview-add', video: r.video })}
+                  >
+                    Queue previews
+                  </button>
+                )}
                 <button
                   disabled={busy || working}
                   onClick={() =>
@@ -539,6 +549,102 @@ function Library({
         );
       })}
     </details>
+  );
+}
+
+function Timeline({
+  data,
+  busy,
+  submit,
+}: {
+  data: Snapshot;
+  busy: boolean;
+  submit: (a: Action) => Promise<boolean>;
+}) {
+  const { enabled, jobs } = data.previews ?? { enabled: false, jobs: [] };
+  const waiting = jobs.filter(j => ['queued', 'running'].includes(j.status));
+  const finished = jobs.filter(j => !waiting.includes(j)).reverse();
+  const cpu = data.plan.devices.includes('cpu');
+  const row = (job: Preview) => (
+    <div className="mp-row mp-item" key={job.key}>
+      <div className="mp-title">
+        <b>{job.title}</b>
+        <small>
+          {job.message ||
+            (job.status === 'running'
+              ? 'Generating previews'
+              : !enabled || data.paused
+                ? 'Paused'
+                : !cpu
+                  ? 'CPU disabled'
+                  : data.open
+                    ? 'Queued'
+                    : 'Waiting for window')}
+        </small>
+      </div>
+      {job.status === 'queued' && (
+        <button
+          disabled={busy}
+          onClick={() => void submit({ action: 'preview-remove', key: job.key })}
+        >
+          Remove
+        </button>
+      )}
+      {['interrupted', 'failed'].includes(job.status) && enabled && (
+        <button
+          disabled={busy || !cpu}
+          onClick={() => void submit({ action: 'preview-add', video: job.video })}
+        >
+          Retry
+        </button>
+      )}
+    </div>
+  );
+  return (
+    <section className="mp-box">
+      <div className="mp-row">
+        <h2>Timeline previews</h2>
+        <label className="mp-flex">
+          <input
+            type="checkbox"
+            role="switch"
+            aria-label="Timeline previews"
+            checked={enabled}
+            disabled={busy}
+            onChange={event => void submit({ action: 'previews', enabled: event.target.checked })}
+          />
+          {enabled ? 'On' : 'Off'}
+        </label>
+      </div>
+      {enabled ? (
+        <>
+          <p>
+            Choose a library video below and select Queue previews. Hover or drag along the enhanced
+            player timeline to see thumbnails.
+          </p>
+          <small>
+            One CPU job at a time after trials ·{' '}
+            {data.plan.enabled
+              ? data.plan.start + ' to ' + data.plan.end + ' ' + data.zone
+              : 'Manual queue'}{' '}
+            · 256 MiB cache
+          </small>
+          {!cpu && <p>Enable CPU in the Overnight Planner to generate previews.</p>}
+        </>
+      ) : (
+        <small>
+          Turning this on lets you queue individual videos. Turning it off hides previews and pauses
+          new preview jobs.
+        </small>
+      )}
+      {waiting.map(row)}
+      {finished.length > 0 && (
+        <details>
+          <summary>Preview history · {finished.length}</summary>
+          {finished.map(row)}
+        </details>
+      )}
+    </section>
   );
 }
 
@@ -614,7 +720,7 @@ function Queue({
   return (
     <section className="mp-box">
       <div className="mp-row">
-        <h2>Job queue · {waiting.length}</h2>
+        <h2>Trial queue · {waiting.length}</h2>
         <button
           disabled={busy}
           onClick={() => void submit({ action: 'pause', paused: !data.paused })}
@@ -673,14 +779,15 @@ function Dashboard() {
     setNotice('');
     version.current++;
     try {
-      await request(url, body);
+      const result = await request<{ message?: string }>(url, body);
       if (body.action === 'save') setDraft(undefined);
       setNotice(
-        body.action === 'save'
-          ? 'Plan saved.'
-          : body.action === 'add'
-            ? 'Trial queued.'
-            : 'Queue updated.',
+        result.message ??
+          (body.action === 'save'
+            ? 'Plan saved.'
+            : body.action === 'add'
+              ? 'Trial queued.'
+              : 'Queue updated.'),
       );
       await load();
       return true;
@@ -740,8 +847,8 @@ function Dashboard() {
         <>
           <div className="mp-row">
             <b>
-              {data.paused ? 'Paused' : data.open ? 'Accepting trials' : 'Waiting for window'} ·{' '}
-              {p.parallel} parallel {p.parallel === 1 ? 'job' : 'jobs'}
+              {data.paused ? 'Paused' : data.open ? 'Accepting jobs' : 'Waiting for window'} ·{' '}
+              {p.parallel} parallel {p.parallel === 1 ? 'trial' : 'trials'}
             </b>
             <button onClick={() => switchTo(true)}>
               {p.enabled ? p.start + ' to ' + p.end + ' · ' + data.zone : 'Manual starts'} · Edit
@@ -749,6 +856,7 @@ function Dashboard() {
           </div>
           <DeviceList data={data} plan={p} />
           <Queue data={data} submit={submit} busy={busy} />
+          <Timeline data={data} submit={submit} busy={busy} />
           <Library data={data} target={target} submit={submit} busy={busy} />
         </>
       )}

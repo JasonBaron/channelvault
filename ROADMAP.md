@@ -16,8 +16,9 @@ Checked items describe the indicated branch or candidate. Test the channel polic
 
 ### Phase 2. Timeline previews
 
-- [ ] Add optional hover and scrub previews to the player. Generate JPEG tiles and WebVTT timing files in Media Processing with manual and overnight controls. Playback should never wait for FFmpeg.
-- [ ] Start with one low-priority worker. Reuse results by workspace, asset revision and recipe version. Publish complete sets atomically, enforce access on both files, and cap cache size. Test long recordings, fresh downloads, changed originals and two viewers opening the same item.
+- [x] Add optional hover and scrub previews to the player. Generate JPEG tiles and WebVTT timing files in Media Processing with manual and overnight controls. Playback should never wait for FFmpeg.
+- [x] Run one CPU job after eligible trials. Cache completed sets by local source revision and recipe, check access to both files and cap published sets at 256 MiB. See [Media Processing](docs/media-processing.md).
+- [ ] Verify long recordings, fresh downloads, changed originals and two concurrent viewers on the server. Add workspace isolation when multi-tenant storage lands.
 
 ### Phase 3. Safe indexing and a persistent catalog
 

@@ -1,4 +1,4 @@
-"""Single-host processing queue. The scheduler only starts approved trials."""
+"""Single-host processing queue. The scheduler only starts approved jobs."""
 
 import fcntl
 import json
@@ -266,11 +266,20 @@ def dispatch():
     with lock("runner", False) as acquired:
         if not acquired:
             return
+        from stats.src import previews
+
         with state(False) as data:
-            if not any(
+            trials_waiting = any(
                 j["status"] in ("running", "queued") for j in data["jobs"]
-            ):
-                return
+            )
+            preview_waiting = any(
+                j["status"] in ("running", "queued")
+                for j in data.get("previews", {}).get("jobs", [])
+            )
+        if not trials_waiting:
+            if preview_waiting:
+                previews.dispatch()
+            return
         ids = [d["id"] for d in trials.devices()]
         with state() as data:
             for job in data["jobs"]:
@@ -285,3 +294,5 @@ def dispatch():
         if batch:
             with ThreadPoolExecutor(max_workers=len(batch)) as pool:
                 list(pool.map(execute, batch))
+        elif preview_waiting:
+            previews.dispatch()

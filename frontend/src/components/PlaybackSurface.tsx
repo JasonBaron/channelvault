@@ -21,16 +21,16 @@ class PlayerBoundary extends Component<{ children: ReactNode; fallback: ReactNod
   }
 }
 
-type Props = ComponentPropsWithRef<'video'> & { chapters?: VideoChapter[] };
+type Props = ComponentPropsWithRef<'video'> & { chapters?: VideoChapter[]; preview?: string };
 
-export default function PlaybackSurface({ chapters, ...media }: Props) {
+export default function PlaybackSurface({ chapters, preview, ...media }: Props) {
   const native = <video {...media} controls />;
   if (localStorage.getItem('channelvault.player') === 'native') return native;
 
   return (
     <PlayerBoundary fallback={native}>
       <Suspense fallback={<p role="status">Loading player…</p>}>
-        <EnhancedPlayer chapters={chapters} {...media} />
+        <EnhancedPlayer chapters={chapters} preview={preview} {...media} />
       </Suspense>
     </PlayerBoundary>
   );

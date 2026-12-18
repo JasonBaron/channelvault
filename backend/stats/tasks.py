@@ -29,7 +29,7 @@ def audit_library(job):
 
 @shared_task(name="channelvault.processing", ignore_result=True)
 def process_media():
-    """Start a bounded wave of user-approved trials."""
+    """Start a bounded wave of user-approved media jobs."""
     from stats.src.processing import dispatch
 
     dispatch()

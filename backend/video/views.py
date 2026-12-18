@@ -18,6 +18,7 @@ from video.serializers import (
     VideoProgressUpdateSerializer,
     VideoSerializer,
 )
+from video.src import storyboard
 from video.src.index import YoutubeVideo
 from video.src.query_building import QueryBuilder
 
@@ -88,7 +89,15 @@ class VideoApiView(ApiBaseView):
             error = ErrorResponseSerializer({"error": "video not found"})
             return Response(error.data, status=404)
 
-        serializer = VideoDetailSerializer(self.response)
+        video = self.response.copy()
+        video.pop("preview_url", None)
+        channel = (video.get("channel") or {}).get("channel_id", "")
+        key = storyboard.available(video_id, channel)
+        if key:
+            video["preview_url"] = (
+                f"/api/video/{video_id}/preview/{key}/track.vtt"
+            )
+        serializer = VideoDetailSerializer(video)
         return Response(serializer.data)
 
     @extend_schema(

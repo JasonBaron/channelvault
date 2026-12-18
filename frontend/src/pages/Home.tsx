@@ -73,6 +73,7 @@ export type VideoType = {
   category: string[];
   channel: ChannelType;
   chapters?: VideoChapter[];
+  preview_url?: string;
   date_downloaded: number;
   description: string;
   comment_count?: number;
