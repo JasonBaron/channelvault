@@ -18,10 +18,26 @@ In Application settings, turn on automatic deletion only if you want to remove w
 
 On the sidebar preview, administrators can use Settings → Dashboard → Download history to review the latest overnight window or a time range. History records queue attempts separately from the current queue. A retry can produce another entry for the same video.
 
+## Audio and channel quality
+
+Keep your usual video preset in Settings → Application. For a sleep or music channel, open Channels → About → Channel downloads, choose **Audio only (AAC)** and save. Select **Use application settings** to remove the override. The global format sort still applies. Maximum quality, Up to 1080p, Compatibility and Custom are also available.
+
+Audio only selects a separate AAC audio track and keeps the existing MP4 library path. A missing compatible track produces a queue error. Changing a setting leaves existing files alone. Re-downloading a video with this preset can replace it with audio.
+
+To keep both, use **Download audio** on an existing video. Administrators can export the first audio track to their device without re-encoding. AAC and ALAC use M4A, and Opus uses Ogg. The export leaves the original in the library and creates no second library entry. This first version allows up to 256 MiB per export and 45 seconds of processing after probing. Those limits do not apply to queue downloads.
+
+## Storage analysis
+
+In Settings → Dashboard, select **Scan library**. An administrator can leave the page and come back to the latest scan. The worker reads MP4 files one level below the library root, compares sizes and hashes same-size candidates with SHA-256. The latest report lives in the cache. The scan never deletes, rewrites or links media.
+
+Duplicate data counts extra copies by logical file size. Hard-linked files and symlinks are excluded from duplicate comparisons. Shared filesystem blocks can reduce actual savings. Different encodes or metadata can prevent identical footage from matching. The report shows up to 20 duplicate groups and five paths per group.
+
+The lossless compression test samples up to 3 MiB from each of the five largest files using zlib in memory. Those sample results do not predict whole-file savings. A compressed archive would need unpacking before normal playback. No archive is created.
+
 ## Ideas for later
 
 - Include overnight results in existing Apprise notifications.
 - Generate timed transcripts when captions are missing. Keep the source, language and timestamps, and distinguish generated tags from creator tags. Keep transcoding optional.
-- Offer audio-only channel subscriptions, audio extraction and podcast feeds.
+- Offer podcast feeds and longer background audio exports.
 - Use provider and source ID together when adding other services. Keep artwork roles separate for avatars, banners and TV art.
 - Validate Plex library matching, browser extension compatibility and Jellyfin metadata. Evaluate [Unraid templates](https://github.com/tubearchivist/unraid-templates) separately from the application image.

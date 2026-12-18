@@ -1,3 +1,4 @@
+import ChannelFormat from '../components/ChannelFormat';
 import { useNavigate, useOutletContext, useParams } from 'react-router-dom';
 import ChannelOverview from '../components/ChannelOverview';
 import { useEffect, useState } from 'react';
@@ -46,7 +47,6 @@ const ChannelAbout = () => {
 
   const [channelResponse, setChannelResponse] = useState<ApiResponseType<ChannelResponseType>>();
 
-  const [downloadFormat, setDownloadFormat] = useState<string | null>(null);
   const [autoDeleteAfter, setAutoDeleteAfter] = useState<number | null>(null);
   const [indexPlaylists, setIndexPlaylists] = useState(false);
   const [enableSponsorblock, setEnableSponsorblock] = useState<boolean | null>(null);
@@ -65,7 +65,6 @@ const ChannelAbout = () => {
         const { data: channelResponseData } = channelResponse;
 
         setChannelResponse(channelResponse);
-        setDownloadFormat(channelResponseData?.channel_overwrites?.download_format ?? null);
         setAutoDeleteAfter(channelResponseData?.channel_overwrites?.autodelete_days ?? null);
         setIndexPlaylists(channelResponseData?.channel_overwrites?.index_playlists ?? false);
         setEnableSponsorblock(
@@ -249,7 +248,6 @@ const ChannelAbout = () => {
               {userConfig.show_help_text && (
                 <div className="help-text">
                   <ul>
-                    <li>Overwrite the download format over the format set globally.</li>
                     <li>Autodelete watched after x days overwrites the global setting.</li>
                     <li>
                       Indexing playlists indexes all playlists from that channel.
@@ -273,19 +271,12 @@ const ChannelAbout = () => {
                   </ul>
                 </div>
               )}
-              <div className="settings-box-wrapper">
-                <div>
-                  <p>Download Format</p>
-                </div>
-                <InputConfig
-                  type="text"
-                  name="download_format"
-                  value={downloadFormat}
-                  setValue={setDownloadFormat}
-                  oldValue={channel.channel_overwrites?.download_format ?? null}
-                  updateCallback={handleUpdateConfig}
-                />
-              </div>
+              <ChannelFormat
+                key={channel.channel_id}
+                channelId={channel.channel_id}
+                saved={channel.channel_overwrites?.download_format ?? null}
+                onSaved={() => setRefresh(true)}
+              />
               <div className="settings-box-wrapper">
                 <div>
                   <p>

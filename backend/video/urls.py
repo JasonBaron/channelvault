@@ -2,8 +2,14 @@
 
 from django.urls import path
 from video import views
+from video.audio import AudioExportView
 
 urlpatterns = [
+    path(
+        "<slug:video_id>/audio/",
+        AudioExportView.as_view(),
+        name="api-audio-export",
+    ),
     path("", views.VideoApiListView.as_view(), name="api-video-list"),
     path(
         "<slug:video_id>/",

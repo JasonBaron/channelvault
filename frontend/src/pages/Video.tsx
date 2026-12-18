@@ -1,3 +1,4 @@
+import ExportAudio from '../components/ExportAudio';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import loadVideoById, { VideoResponseType } from '../api/loader/loadVideoById';
 import { Fragment, useEffect, useState } from 'react';
@@ -246,6 +247,8 @@ const Video = () => {
             />
           )}
           <h1 id="video-title">{video.title}</h1>
+          {video.streams?.some(s => s.type === 'audio') &&
+            !video.streams.some(s => s.type === 'video') && <p>Audio only</p>}
         </div>
         <div className="info-box info-box-3">
           <ChannelOverview
@@ -349,6 +352,9 @@ const Video = () => {
               <a download="" href={`${getApiUrl()}${video.media_url}`}>
                 <Button label="Download File" id="download-item" />
               </a>
+              {isAdmin && (
+                <ExportAudio key={video.youtube_id} id={video.youtube_id} title={video.title} />
+              )}
             </div>
 
             <div className="button-box">

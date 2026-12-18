@@ -110,7 +110,9 @@ The workflow publishes a versioned image first. It moves the branch tag only aft
 
 The [browser extension](https://github.com/tubearchivist/browser-extension), [Plex integration](https://github.com/tubearchivist/tubearchivist-plex) and [Jellyfin plugin](https://github.com/tubearchivist/tubearchivist-jf-plugin) are separate Tube Archivist projects. Check compatibility with your build before relying on them.
 
-Future work includes clearer access and retry messages, better Plex matching, audio-only subscriptions, extraction, podcast feeds, generated captions and optional tagging. Storage tools should offer stream copying or remuxing to preserve the original streams. Re-encoding for smaller files can reduce quality.
+On the sidebar preview, you can choose audio only for a channel, export an audio track from a saved video, and scan for exact duplicates. The [library guide](docs/library.md) covers quality presets, export limits and the lossless compression sample test. Scans leave the library unchanged. Re-encoding for smaller files can reduce quality.
+
+Future work includes clearer access and retry messages, better Plex matching, podcast feeds, generated captions and optional tagging.
 
 ## Attribution and license
 

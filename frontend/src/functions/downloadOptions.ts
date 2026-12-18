@@ -30,11 +30,28 @@ export const presets = [
     hint: 'Prefer H.264 and AAC up to 1080p. If unavailable, other codecs up to 1080p can still download.',
   },
   {
+    name: 'Audio only (AAC)',
+    format: 'ba[ext=m4a][acodec^=mp4a]',
+    hint: 'Save the best available AAC audio without video. If no compatible track exists, the item needs attention. Re-downloading a video can replace it with audio.',
+  },
+  {
     name: 'Use yt-dlp defaults',
     format: null,
     hint: 'Let yt-dlp choose the format and sort order.',
   },
 ] as const;
+
+export const channelPresets = [
+  {
+    name: 'Use application settings',
+    format: null,
+    hint: 'Follow the current application format, including future changes.',
+  },
+  ...presets.filter(p => p.format !== null),
+];
+export function channelChoice(saved: string | null) {
+  return channelPresets.find(p => p.format === saved)?.name ?? 'Custom';
+}
 
 export function toMbps(kib: number) {
   return (kib * 8192) / 1_000_000;

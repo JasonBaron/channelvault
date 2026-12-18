@@ -2,8 +2,10 @@
 
 from django.urls import path
 from stats import views
+from stats.media_view import MediaAuditView
 
 urlpatterns = [
+    path("media-audit/", MediaAuditView.as_view(), name="api-media-audit"),
     path("history/", views.StatHistory.as_view(), name="api-stats-history"),
     path("activity/", views.StatActivity.as_view(), name="api-stats-activity"),
     path(

@@ -1,0 +1,85 @@
+.cv-channel-format,
+.cv-export,
+.cv-audit {
+  font:
+    14px/1.5 system-ui,
+    sans-serif;
+  color: var(--main-font);
+  overflow-wrap: anywhere;
+}
+.cv-channel-format {
+  border: 1px solid color-mix(in srgb, var(--main-font) 20%, transparent);
+  border-radius: 12px;
+  padding: 16px;
+  margin: 18px 0;
+  min-width: 0;
+}
+.cv-channel-format legend {
+  padding: 0 6px;
+  font-weight: 650;
+}
+.cv-channel-format :is(select, input) {
+  display: block;
+  width: 100%;
+  max-width: 36rem;
+  box-sizing: border-box;
+  border: 1px solid color-mix(in srgb, var(--main-font) 35%, transparent);
+  border-radius: 7px;
+  margin: 5px 0 10px;
+  padding: 9px;
+  background: var(--main-bg);
+  color: var(--main-font);
+  font: inherit;
+}
+.cv-channel-format p,
+.cv-audit p {
+  font: inherit;
+  margin: 8px 0;
+}
+.cv-channel-format button,
+.cv-export button {
+  border-radius: 7px;
+  padding: 9px 12px;
+}
+.cv-export small,
+.cv-channel-format small,
+.cv-audit code,
+.cv-audit-grid strong {
+  display: block;
+}
+.cv-export {
+  max-width: 20rem;
+}
+.cv-export small {
+  margin-top: 6px;
+}
+.cv-audit {
+  margin: 18px 0;
+}
+.cv-audit-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr));
+  gap: 14px;
+  margin: 16px 0;
+}
+.cv-audit-grid strong {
+  font-size: 22px;
+}
+.cv-audit details,
+.cv-audit-row {
+  border-top: 1px solid var(--dash-line);
+  padding: 12px 0 0;
+  margin-top: 12px;
+}
+.cv-audit summary {
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  color: var(--accent-font-light);
+}
+.cv-audit code {
+  color: var(--dash-dim);
+  margin-top: 4px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

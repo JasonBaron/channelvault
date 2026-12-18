@@ -109,7 +109,7 @@ export default function DownloadControls({ saved, onSaved }: Props) {
     <fieldset className="cv-download" disabled={saving || testing}>
       <div className="cv-fields">
         <div id="format">
-          <label htmlFor="cv-quality">Video quality</label>
+          <label htmlFor="cv-quality">Download format</label>
           <select
             id="cv-quality"
             value={input.preset}

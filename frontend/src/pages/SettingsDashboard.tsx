@@ -1,3 +1,4 @@
+import MediaAudit from '../components/MediaAudit';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import SettingsNavigation from '../components/SettingsNavigation';
@@ -188,6 +189,7 @@ function Overview() {
               <Ranking lists={[bySize, byCount, byDuration]} si={si} />
               <QueueSnapshot activity={activity} downloads={downloads} />
             </div>
+            {admin && <MediaAudit si={si} />}
             <div className="settings-item" id="watch">
               <h2>Watch progress by runtime</h2>
               {watch ? (
