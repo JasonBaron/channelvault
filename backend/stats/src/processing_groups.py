@@ -14,7 +14,12 @@ GROUPS = {
     "Talk": ("podcast", "podcasts", "interview", "interviews"),
     "Education": ("education", "science & technology", "tutorial"),
     "News": ("news", "news & politics"),
-    "Entertainment": ("entertainment", "film and animation", "comedy"),
+    "Entertainment": (
+        "entertainment",
+        "film and animation",
+        "film & animation",
+        "comedy",
+    ),
     "Music": ("music",),
     "Sports": ("sports",),
     "How-to": ("howto & style", "how-to", "howto"),

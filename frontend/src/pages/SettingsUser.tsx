@@ -1,3 +1,5 @@
+import TakeoutPreview from '../components/TakeoutPreview';
+import APIClient from '../functions/APIClient';
 import updateUserConfig, {
   ColourConstant,
   ColourVariants,
@@ -188,6 +190,16 @@ const SettingsUser = () => {
 
         {isAdmin && (
           <>
+            <TakeoutPreview
+              load={async () => {
+                const res = await APIClient<{ states: Record<string, string> }>(
+                  '/api/stats/takeout/',
+                  { cache: 'no-store' },
+                );
+                if (!res.data?.states) throw Error('Could not read the library.');
+                return res.data.states;
+              }}
+            />
             <div className="settings-group">
               <h2>User Management</h2>
               <p>

@@ -214,3 +214,9 @@
   color: var(--mp-focus);
   border-radius: 6px;
 }
+
+.mp .mp-issue {
+  border-left: 3px solid var(--highlight-error-light);
+  padding-left: 10px;
+  color: var(--main-font);
+}

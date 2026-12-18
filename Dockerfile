@@ -45,7 +45,10 @@ ENV VIRTUAL_ENV=/opt/venv \
 
 RUN python -m venv "$VIRTUAL_ENV" \
     && pip install --no-cache-dir --upgrade 'pip>=26.2.2' \
-    && pip install --no-cache-dir -r /requirements.txt
+    && for wait in 0 10 30; do \
+        sleep "$wait"; \
+        pip install --no-cache-dir -r /requirements.txt && exit 0; \
+    done; exit 1
 
 # build ffmpeg
 FROM python-base AS ffmpeg-builder
@@ -54,6 +57,15 @@ ARG TARGETPLATFORM
 
 COPY docker_assets/ffmpeg_download.py ffmpeg_download.py
 RUN python ffmpeg_download.py $TARGETPLATFORM
+
+# Dedicated HEVC trial encoder. Other features retain the full FFmpeg build.
+FROM python-base AS nvenc-builder
+ARG TARGETARCH
+COPY docker_assets/build_nvenc.sh /tmp/build_nvenc.sh
+RUN mkdir /out && if [ "$TARGETARCH" = amd64 ]; then \
+    apt-get update && apt-get install -y --no-install-recommends \
+      build-essential pkg-config nasm curl xz-utils ca-certificates \
+    && sh /tmp/build_nvenc.sh /out/ffmpeg-cv-nvenc; fi
 
 # build final image
 FROM python-base AS tubearchivist
@@ -69,6 +81,7 @@ COPY --from=denoland/deno:bin /deno /usr/local/bin/deno
 COPY --from=builder /opt/venv /opt/venv
 
 # copy ffmpeg
+COPY --from=nvenc-builder /out/ /usr/local/bin/
 COPY --from=ffmpeg-builder \
     ./ffmpeg/ffmpeg \
     ./ffprobe/ffprobe \

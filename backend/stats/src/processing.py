@@ -17,6 +17,7 @@ from common.src.env_settings import EnvironmentSettings as Env
 from django.db import close_old_connections
 from django.utils import timezone
 from django_celery_beat.models import IntervalSchedule, PeriodicTask
+from stats.src import hardware
 from stats.src import processing_trials as trials
 from stats.src.processing_groups import DEFAULTS, GROUPS
 from task.src.download_window import is_open
@@ -255,6 +256,8 @@ def execute(job):
             msg = "Sample exceeded its time limit."
         elif isinstance(exc, subprocess.CalledProcessError):
             msg = "FFmpeg failed. Check encoder access, driver and libvmaf."
+            if job["device"] != "cpu" and "hevc_nvenc" in exc.cmd:
+                msg = hardware.failure(exc)
         elif type(exc) is ValueError:
             msg = str(exc)[:140]
     finally:
@@ -280,7 +283,16 @@ def dispatch():
             if preview_waiting:
                 previews.dispatch()
             return
-        ids = [d["id"] for d in trials.devices()]
+        with state(False) as snapshot:
+            selected = snapshot["plan"]["devices"]
+            waiting = [j for j in snapshot["jobs"] if j["status"] == "queued"]
+            selected = [
+                uid
+                for uid in selected
+                if any(j["choice"] in ("auto", uid) for j in waiting)
+            ]
+            can_start = not snapshot["paused"] and open_now(snapshot["plan"])
+        ids = hardware.ready(selected) if can_start and selected else []
         with state() as data:
             for job in data["jobs"]:
                 if job["status"] == "running":

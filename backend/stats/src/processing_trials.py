@@ -30,38 +30,13 @@ FF = [
 MIB = 1024**2
 
 
-def devices():
-    found = [dict(id="cpu", name="CPU", load=None, memory=None)]
-    try:
-        lines = subprocess.check_output(
-            [
-                "nvidia-smi",
-                "--query-gpu=uuid,name,utilization.gpu,"
-                "memory.free,memory.total",
-                "--format=csv,noheader,nounits",
-            ],
-            timeout=3,
-            stderr=subprocess.DEVNULL,
-            text=True,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return found
-    for row in lines.splitlines():
-        fields = [x.strip() for x in row.split(",")]
-        if len(fields) != 5 or not re.fullmatch(
-            "GPU-[0-9a-fA-F-]+", fields[0]
-        ):
-            continue
-        uid, name, load, free, total = fields
-        found.append(
-            dict(
-                id=uid,
-                name=name,
-                load=int(load) if load.isdigit() else None,
-                memory=f"{free} / {total} MiB free",
-            )
-        )
-    return found
+def gpu_binary():
+    path = "/usr/local/bin/ffmpeg-cv-nvenc"
+    return (
+        path
+        if os.access(path, os.X_OK)
+        else shutil.which("ffmpeg") or "ffmpeg"
+    )
 
 
 def run(args, folder, device="cpu", limit=90):
@@ -87,7 +62,8 @@ def probe(path):
         *READ,
         "-show_entries",
         "stream=codec_type,codec_name,width,height,pix_fmt,"
-        "color_transfer,duration,nb_frames:format=duration",
+        "color_transfer,duration,nb_frames:"
+        "stream_disposition=attached_pic:format=duration",
         "-of",
         "json",
         path,
@@ -128,7 +104,13 @@ def describe(video, path=None):
 
 def eligible(meta):
     tracks = meta["streams"]
-    video = [x for x in tracks if x["codec_type"] == "video"]
+    # Embedded cover art is a video stream, but carries no moving picture.
+    video = [
+        x
+        for x in tracks
+        if x["codec_type"] == "video"
+        and x.get("disposition", {}).get("attached_pic", 0) == 0
+    ]
     audio = [x for x in tracks if x["codec_type"] == "audio"]
     require(
         len(video) == 1
@@ -192,7 +174,7 @@ def cut(path, folder, offset):
             "-t",
             10,
             "-map",
-            "0:v:0",
+            "0:V:0",
             "-map",
             "0:a:0",
             "-map_metadata",
@@ -242,7 +224,8 @@ def encode(clip, target, device):
     output = clip.parent / "output.mp4"
     run(
         [
-            *FF,
+            FF[0] if device == "cpu" else gpu_binary(),
+            *FF[1:],
             *READ,
             "-i",
             clip,

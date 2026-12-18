@@ -1,0 +1,13 @@
+# Optional overlay for a Linux host with the NVIDIA container runtime.
+services:
+  tubearchivist:
+    image: "${CHANNELVAULT_IMAGE:?Choose a ChannelVault image with NVENC support}"
+    environment:
+      NVIDIA_DRIVER_CAPABILITIES: compute,video,utility
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

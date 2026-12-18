@@ -4,8 +4,10 @@ from django.urls import path
 from stats import views
 from stats.media_view import MediaAuditView
 from stats.processing_view import ProcessingView
+from stats.takeout_view import TakeoutInventoryView
 
 urlpatterns = [
+    path("takeout/", TakeoutInventoryView.as_view(), name="api-takeout"),
     path("processing/", ProcessingView.as_view(), name="api-processing"),
     path("media-audit/", MediaAuditView.as_view(), name="api-media-audit"),
     path("history/", views.StatHistory.as_view(), name="api-stats-history"),

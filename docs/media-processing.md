@@ -33,3 +33,45 @@ Choose default profile suggestions under **Show types and default profiles**. A 
 The API and Celery workers must share the same local cache and media mounts. The first queued trial or preview registers a one-minute Celery Beat check in the existing scheduler. Manual actions also request immediate dispatch. Jobs use a single-host file lock. Interrupted work is marked for review on the next check. Preserve /cache/processing-v1.json alongside the database when backing up. The queue retains up to 150 entries and evicts finished entries first.
 
 Keep at least 2 GiB of cache space free. Temporary files are removed at the end of each cut. A hard stop may leave cv-cut- directories in the cache. Verify no worker is using them before cleanup. For failed trials check the worker log with the job ID. No caption generation, whole-file replacement or remote statistics are enabled by this feature.
+
+## NVIDIA trial encoders
+
+CPU processing works without GPUs. On Linux amd64 the image also builds
+a dedicated FFmpeg with NVENC 13.0 headers for HEVC trials. The standard
+FFmpeg still handles downloads, audio, previews and quality scoring.
+
+With the NVIDIA container runtime available, set CHANNELVAULT_IMAGE to
+your tested image. Validate the optional overlay before deploying.
+
+```sh
+docker compose -f docker-compose.yml -f compose.nvidia.yaml config --quiet
+```
+
+The example exposes all GPUs. For a subset replace `count: all` with
+`device_ids` listing the UUIDs from `nvidia-smi -L`. In Portainer merge the
+GPU reservation and driver capabilities into the existing application
+service. Preserve the existing environment, volumes and network settings.
+
+Under **Processing**, click **Test GPU encoders**. Each card encodes 24
+generated frames. Viewing the page only reads device information and cached
+results. Passing checks last 30 minutes and failures retry after two minutes
+when work is queued. Retest immediately after fixing access. If a card fails,
+jobs pinned to it wait. Automatic trials can use other selected devices.
+Keep CPU selected for timeline previews. No plan changes are applied by a test.
+
+For a longer diagnostic, run this from the repository on the Docker host
+with an idle encoder. It uses generated media and temporary storage only.
+
+```sh
+docker run --rm -i --network none --gpus all --read-only \
+  --tmpfs /cache:mode=1777 --tmpfs /tmp:mode=1777 --tmpfs /youtube:ro \
+  -e NVIDIA_DRIVER_CAPABILITIES=compute,video,utility \
+  --entrypoint /opt/venv/bin/python "$CHANNELVAULT_IMAGE" \
+  -B manage.py shell -c 'import sys; exec(sys.stdin.read())' < tools/check_nvenc.py
+```
+
+Set CV_CHECK_UUIDS in the container to a comma-separated list to require
+an exact device match. The diagnostic checks session counts, encoded streams,
+quality scoring and source integrity. It can miss very short sessions or
+overlap with unrelated encoder activity. Synthetic results do not predict
+savings on library media.

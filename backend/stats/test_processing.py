@@ -217,3 +217,27 @@ def test_interrupted_work(folder):
     q.dispatch()
     with q.state(False) as d:
         assert d["jobs"][0]["status"] == "interrupted"
+
+
+def test_trial_with_embedded_cover():
+    video = dict(
+        codec_type="video",
+        codec_name="h264",
+        pix_fmt="yuv420p",
+        width=1920,
+        height=1080,
+    )
+    cover = dict(
+        codec_type="video", codec_name="mjpeg", disposition={"attached_pic": 1}
+    )
+    audio = dict(codec_type="audio", codec_name="aac")
+    meta = dict(streams=[cover, video, audio], format=dict(duration="120"))
+    assert trials.eligible(meta) == 120
+    for tracks in (
+        [cover, audio],
+        [video, video, audio],
+        [video, audio, audio],
+        [dict(cover, disposition={}), video, audio],
+    ):
+        with pytest.raises(ValueError):
+            trials.eligible(dict(meta, streams=tracks))

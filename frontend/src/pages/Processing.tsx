@@ -6,7 +6,16 @@ import { reference } from './processingReference';
 import './Dashboard.css';
 import './Processing.css';
 
-type Device = { id: string; name: string; load: number | null; memory: string | null };
+type Device = {
+  status?: 'untested' | 'passed' | 'failed';
+  checked?: number;
+  detail?: string;
+  driver?: string;
+  id: string;
+  name: string;
+  load: number | null;
+  memory: string | null;
+};
 type Plan = {
   enabled: boolean;
   start: string;
@@ -29,6 +38,7 @@ type Job = {
 };
 type Preview = Pick<Job, 'video' | 'title' | 'status' | 'message'> & { key: string };
 type Snapshot = {
+  gpu_warning?: string;
   previews?: { enabled: boolean; jobs: Preview[] };
   devices: Device[];
   jobs: Job[];
@@ -64,7 +74,7 @@ async function request<T>(path: string, body?: Action) {
     throw Error(res.error?.error || 'Request failed. Check server logs.');
   return res.data;
 }
-function devicesFor(d: Snapshot) {
+function devicesFor(d: Snapshot): Device[] {
   return [
     ...d.devices,
     ...d.plan.devices
@@ -87,6 +97,7 @@ function DeviceList({
         const active = plan.devices.includes(d.id);
         const running = data.jobs.find(j => j.device === d.id && j.status === 'running');
         const online = data.devices.some(x => x.id === d.id);
+        const failed = d.status === 'failed';
         return (
           <section className="mp-box" key={d.id}>
             <div className="mp-row">
@@ -99,7 +110,7 @@ function DeviceList({
                   role="switch"
                   aria-label={'Use ' + d.name}
                   checked={active}
-                  disabled={!online && !active}
+                  disabled={(!online || failed) && !active}
                   onChange={() => {
                     const ids = active
                       ? plan.devices.filter(id => id !== d.id)
@@ -113,7 +124,17 @@ function DeviceList({
                 />
               ) : (
                 <small>
-                  {!online ? 'Offline' : running ? 'Running' : active ? 'Ready' : 'Off'}
+                  {!online
+                    ? 'Offline'
+                    : running
+                      ? 'Running'
+                      : failed
+                        ? 'Unavailable'
+                        : d.status === 'untested'
+                          ? 'Detected'
+                          : active
+                            ? 'Ready'
+                            : 'Off'}
                 </small>
               )}
             </div>
@@ -124,6 +145,16 @@ function DeviceList({
               {d.load !== null ? d.load + '% GPU · ' : ''}
               {d.memory || (d.id === 'cpu' ? 'Software HEVC · x265' : 'NVIDIA HEVC · NVENC')}
             </small>
+            {d.driver && (
+              <small>
+                Driver {d.driver} · {d.id.slice(-8)}
+              </small>
+            )}
+            {d.detail && (
+              <small className={failed ? 'mp-issue' : ''}>
+                {d.detail} {d.checked && ' · ' + new Date(d.checked * 1000).toLocaleTimeString()}
+              </small>
+            )}
             {running && <span>{running.title}</span>}
           </section>
         );
@@ -214,7 +245,9 @@ function WindowBar({ plan }: { plan: Plan }) {
 function Assignments({ data, plan }: { data: Snapshot; plan: Plan }) {
   const pending = data.jobs.filter(j => j.status === 'queued');
   if (!pending.length) return null;
-  const available = plan.devices.filter(id => data.devices.some(d => d.id === id));
+  const available = plan.devices.filter(id =>
+    data.devices.some(d => d.id === id && d.status !== 'failed'),
+  );
   const lanes = new Map(available.map(id => [id, [] as string[]]));
   const remaining = new Set(pending);
   let batch = 0;
@@ -425,6 +458,10 @@ function Library({
     [error, setError] = useState(''),
     [working, setWorking] = useState(false),
     [choice, setChoice] = useState('auto');
+  const encoders = data.devices.filter(
+    d => data.plan.devices.includes(d.id) && d.status !== 'failed',
+  );
+  const missingChoice = choice !== 'auto' && !encoders.some(d => d.id === choice);
   async function search() {
     setWorking(true);
     setError('');
@@ -490,13 +527,16 @@ function Library({
           Encoder
           <select value={choice} onChange={e => setChoice(e.target.value)}>
             <option value="auto">Automatic</option>
-            {data.devices
-              .filter(d => data.plan.devices.includes(d.id))
-              .map(d => (
-                <option key={d.id} value={d.id}>
-                  {d.name}
-                </option>
-              ))}
+            {missingChoice && (
+              <option disabled value={choice}>
+                Device unavailable
+              </option>
+            )}
+            {encoders.map(d => (
+              <option key={d.id} value={d.id}>
+                {d.name}
+              </option>
+            ))}
           </select>
         </label>
       </form>
@@ -531,7 +571,7 @@ function Library({
                   </button>
                 )}
                 <button
-                  disabled={busy || working}
+                  disabled={busy || working || !encoders.length || missingChoice}
                   onClick={() =>
                     void submit({
                       action: 'add',
@@ -663,7 +703,13 @@ function Queue({
     const id = j.device || j.choice;
     const d = data.devices.find(x => x.id === id);
     const blocked =
-      j.status === 'queued' && id !== 'auto' && (!d || !data.plan.devices.includes(id));
+      j.status === 'queued' &&
+      !data.devices.some(
+        device =>
+          data.plan.devices.includes(device.id) &&
+          (id === 'auto' || device.id === id) &&
+          device.status !== 'failed',
+      );
     return (
       <div className="mp-item" key={j.id}>
         <div className="mp-row">
@@ -776,7 +822,7 @@ function Dashboard() {
   }, []);
   async function submit(body: Action) {
     setBusy(true);
-    setNotice('');
+    setNotice(body.action === 'test-encoders' ? 'Testing GPU encoders…' : '');
     version.current++;
     try {
       const result = await request<{ message?: string }>(url, body);
@@ -826,6 +872,23 @@ function Dashboard() {
       </div>
       {error && <p role="alert">Refresh failed. {error}</p>}
       {notice && <div role="status">{notice}</div>}
+      <div className="mp-box">
+        <div className="mp-row">
+          <b>GPU detection</b>
+          <button disabled={busy} onClick={() => void submit({ action: 'test-encoders' })}>
+            Test GPU encoders
+          </button>
+        </div>
+        {data.gpu_warning && (
+          <small className="mp-issue" role="status">
+            {data.gpu_warning}
+          </small>
+        )}
+        <small>
+          Tests 24 generated frames per GPU. Choose devices in Overnight Planner. Your library stays
+          untouched.
+        </small>
+      </div>
       {planner ? (
         <fieldset disabled={busy}>
           <Planner

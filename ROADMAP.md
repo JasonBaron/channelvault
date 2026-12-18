@@ -90,6 +90,11 @@ See [Channel profiles and archive protection](docs/channel-policies.md) for setu
 
 ## Watch history and playback
 
+- [x] Preview [YouTube exports](docs/takeout.md) locally against saved and queued IDs. Preserve playlist positions, separate repeat plays and show ignored or unmatched entries.
+- [ ] Suggest channels from watch history, watch lists and playlist imports. Group by provider and channel ID. Rank by distinct videos, recency and repeat visits. Exclude followed and dismissed channels, explain each suggestion, and let the user review a channel profile before subscribing. Never auto-subscribe or queue the backlog.
+- [ ] Offer optional AI ranking and topic grouping for those suggestions. Start with local processing and a rules-only fallback. Make external AI opt-in and preview exactly what leaves the browser. Share only approved summaries, never raw history, credentials or export files.
+- [ ] After preview, let a user explicitly confirm a per-user import. Keep a record of applied changes and make repeat imports safe. Defer Plex and other media server sync until after this workflow is tested.
+
 - [ ] Import YouTube watch history from a user-provided export first. Match provider and video ID per user. Preview matches, duplicates and unknowns. Leave unmatched videos out of the download queue.
 - [ ] Let the user choose how a history entry affects watched status. A play event alone does not prove completion. Import resume position only when supplied. Preserve newer local progress and allow an import to be undone.
 - [ ] Offer manual or scheduled imports where a supported source is available. Review conflicts before syncing playback state with other servers. Imported activity must not trigger unexpected cleanup.

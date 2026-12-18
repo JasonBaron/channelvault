@@ -1,0 +1,68 @@
+.cv-takeout {
+  color: var(--main-font);
+  background: var(--highlight-bg);
+  padding: 22px;
+  border-radius: 14px;
+  display: grid;
+  gap: 12px;
+  overflow-wrap: anywhere;
+  font:
+    15px/1.5 system-ui,
+    sans-serif;
+}
+.cv-takeout :is(h2, h3, p, small, label, button, b, strong) {
+  margin: 0;
+  font-family: inherit;
+}
+.cv-takeout :is(small, strong, h3) {
+  display: block;
+  color: var(--accent-font-light);
+}
+.cv-takeout > small {
+  letter-spacing: 0.12em;
+  font-weight: 700;
+}
+.cv-takeout .cv-pills {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+  margin: 12px 0;
+}
+.cv-takeout .cv-pills :is(button, label) {
+  color: var(--main-font);
+  background: var(--main-bg);
+  border: 1px solid currentColor;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 14px;
+  padding: 9px 14px;
+  position: relative;
+}
+.cv-takeout .cv-pills :is(label, button[aria-pressed='true']) {
+  color: white;
+  background: var(--button-bg);
+  border-color: transparent;
+}
+.cv-takeout label:focus-within {
+  outline: 2px solid var(--accent-font-light);
+}
+.cv-takeout label input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+.cv-takeout .cv-match {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 0;
+  border-top: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+}
+.cv-takeout section {
+  min-width: 0;
+}

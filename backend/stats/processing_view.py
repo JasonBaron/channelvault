@@ -7,10 +7,9 @@ from drf_spectacular.utils import extend_schema
 from requests import RequestException
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
-from stats.src import previews
+from stats.src import hardware, previews
 from stats.src import processing as queue
 from stats.src.processing_groups import GROUPS, search
-from stats.src.processing_trials import devices
 from stats.tasks import process_media
 
 
@@ -37,7 +36,7 @@ class ProcessingView(ApiBaseView):
         return Response(
             {
                 **data,
-                "devices": devices(),
+                **hardware.inspect(),
                 "groups": list(GROUPS),
                 "profiles": {
                     k: v["name"] for k, v in book["profiles"].items()
@@ -50,6 +49,24 @@ class ProcessingView(ApiBaseView):
     @extend_schema(request=dict, responses={200: dict})
     def post(self, request):
         try:
+            if (
+                isinstance(request.data, dict)
+                and request.data.get("action") == "test-encoders"
+            ):
+                with queue.lock("runner", False) as acquired:
+                    if not acquired:
+                        raise ValueError(
+                            "Processing is busy. Try after the current batch."
+                        )
+                    results = hardware.inspect(force=True)
+                cards = results["devices"][1:]
+                passed = sum(d["status"] == "passed" for d in cards)
+                message = (
+                    f"HEVC check passed on {passed} of {len(cards)} GPUs."
+                    if cards
+                    else results["gpu_warning"]
+                )
+                return Response({"ok": True, "message": message})
             message = None
             if isinstance(request.data, dict) and request.data.get(
                 "action"
@@ -58,7 +75,7 @@ class ProcessingView(ApiBaseView):
             else:
                 queue.submit(
                     request.data,
-                    [d["id"] for d in devices()],
+                    [d["id"] for d in hardware.inspect()["devices"]],
                     read_book()["profiles"],
                 )
         except ValueError as e:

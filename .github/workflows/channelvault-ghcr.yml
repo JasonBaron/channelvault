@@ -2,7 +2,7 @@ name: Publish ChannelVault to GHCR
 
 on:
   push:
-    branches: [develop, codex/sidebar-layouts, codex/phase1-playback, codex/phase2-previews]
+    branches: [develop, codex/sidebar-layouts, codex/phase1-playback, codex/phase2-previews, codex/gpu-compatibility]
 
 permissions:
   contents: read
@@ -38,9 +38,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y gcc libldap2-dev libsasl2-dev libssl-dev
-          if [[ "$GITHUB_REF_NAME" == codex/phase2-previews ]]; then
-            sudo apt-get install -y ffmpeg
-          fi
+          sudo apt-get install -y ffmpeg
           python -m pip install -r requirements-dev.txt
           python -m pytest -q backend/appsettings/tests backend/task/tests/test_src/test_download_window.py backend/stats backend/download/tests
 
@@ -85,6 +83,11 @@ jobs:
               channel=phase2
               prefix=phase2
               scope=channelvault-phase2
+              ;;
+            refs/heads/codex/gpu-compatibility)
+              channel=gpu
+              prefix=gpu
+              scope=channelvault-gpu
               ;;
             *)
               echo "::error::Unexpected publish ref"
@@ -141,6 +144,7 @@ jobs:
           case "$GITHUB_REF_NAME" in
             codex/phase1-playback) parent_branch=codex/sidebar-layouts ;;
             codex/phase2-previews) parent_branch=codex/phase1-playback ;;
+            codex/gpu-compatibility) parent_branch=codex/phase2-previews ;;
           esac
           if [[ -z "$previous" && -n "$parent_branch" ]]; then
             parent=$(git rev-parse --verify HEAD^ 2>/dev/null) || parent=''
@@ -205,6 +209,7 @@ jobs:
             refs/heads/develop:develop|refs/heads/codex/sidebar-layouts:sidebar) ;;
             refs/heads/codex/phase1-playback:phase1) ;;
             refs/heads/codex/phase2-previews:phase2) ;;
+            refs/heads/codex/gpu-compatibility:gpu) ;;
             *) echo "::error::Unexpected image channel"; exit 1 ;;
           esac
           docker buildx imagetools create --prefer-index=false --tag "$IMAGE:$CHANNEL" "$IMAGE@$DIGEST"
