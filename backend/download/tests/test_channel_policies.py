@@ -1,0 +1,395 @@
+"""Policy integration with isolated SQLite, synthetic YouTube and ES records."""
+
+# flake8: noqa: E402
+import os
+from unittest.mock import MagicMock, patch
+
+import django
+import pytest
+
+os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
+django.setup()
+from channel import policy_api
+from channel.src import policies as p
+from channel.src import selection as s
+from django_celery_beat.models import PeriodicTask
+from download.src import yt_dlp_handler as worker
+from download.src.queue import PendingList
+from rest_framework.test import APIRequestFactory, force_authenticate
+from video.src.constants import VideoTypeEnum as Kind
+
+CID = "UC" + "a" * 22
+OTHER = "UC" + "b" * 22
+NOW = 1800000000
+pytestmark = pytest.mark.django_db
+
+
+def action(op, **kwargs):
+    return p.update(
+        dict(action=op, revision=p.read_book()["revision"], **kwargs)
+    )
+
+
+def assign(profile="gaming", cid=CID, **kw):
+    return action("assign", profile=profile, channel=cid, overrides=kw)
+
+
+def test_gaming_and_general():
+    book = assign()
+    rules = p.effective(book, CID)
+    assert (rules["days"], rules["retention"]["value"], rules["format"]) == (
+        30,
+        90,
+        p.HD,
+    )
+    assert book["retention"] == p.KEEP
+    default = dict(p.KEEP, mode="days", value=45)
+    book = action("default", retention=default)
+    assert book["retention"] == default
+    assert p.effective(book, CID)["retention"]["value"] == 90
+    assert p.effective(book, OTHER)["retention"] is None
+
+
+def test_reset_preserves_links_and_overrides():
+    assign(days=7)
+    assign(cid=OTHER)
+    rules = {**p.BUILTINS["gaming"]["rules"], "days": 60}
+    book = action("profile", id="gaming", name="Games", rules=rules)
+    assert p.effective(book, CID)["days"] == 7
+    assert p.effective(book, OTHER)["days"] == 60
+    book = action("reset", id="gaming")
+    assert p.effective(book, OTHER)["days"] == 30
+    assert p.effective(book, CID)["days"] == 7
+    assert not p.assigned(assign(""), CID)
+
+
+def test_custom_creation_reset_and_conflict():
+    book = action("profile", name="My show", rules=p.BASE)
+    key = book["saved"]
+    action("profile", id=key, name="New name", rules={**p.BASE, "limit": 3})
+    book = action("reset", id=key)
+    assert book["profiles"][key] == {"rules": p.BASE, "name": "My show"}
+    assign(key)
+    with pytest.raises(ValueError):
+        action("remove", id=key)
+    with pytest.raises(p.Conflict):
+        p.update({"action": "reset", "id": "gaming", "revision": 0})
+    assign("")
+    assert key not in action("remove", id=key)["profiles"]
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"days": -1},
+        {"limit": True},
+        {"members": 1},
+        {"retention": {}},
+        {"minimum": 40, "maximum": 10},
+        {"videos": False, "streams": False, "shorts": False},
+        {"schedule": {"mode": "window", "start": "22:00", "end": "22:00"}},
+    ],
+)
+def test_invalid_does_not_clobber(bad):
+    before = assign()
+    with pytest.raises(ValueError):
+        assign(**bad)
+    assert p.read_book()["revision"] == before["revision"]
+    assert p.read_book()["links"] == before["links"]
+
+
+def test_selection_repeat_scan():
+    rows = [
+        dict(
+            id=str(i),
+            timestamp=NOW - i * 100,
+            vid_type="videos" if i % 2 else "shorts",
+        )
+        for i in range(500)
+    ]
+    known = {
+        str(i): {"_state": "Saved" if i < 12 else "Queued"} for i in range(15)
+    }
+    rule = dict(p.BASE, limit=30)
+    selected, report = s.choose(rule, rows[::-1] + rows, known, NOW)
+    assert len(report) == 500
+    assert [v["id"] for v in selected] == list(map(str, range(15, 30)))
+    known.update({v["id"]: {"_state": "Queued"} for v in selected})
+    assert not s.choose(rule, rows, known, NOW)[0]
+
+
+def test_conditions():
+    rule = dict(
+        p.BASE,
+        days=30,
+        minimum=15,
+        include="ocean,rain",
+        exclude="trailer",
+        skip_watched=True,
+    )
+    valid = dict(
+        timestamp=NOW - 1800, title="Rain", duration=1200, vid_type="videos"
+    )
+    changes = [
+        {},
+        {"availability": "subscriber_only"},
+        {"title": "Ocean trailer"},
+        {"duration": 80},
+        {"timestamp": None},
+        {"timestamp": NOW - 86400 * 40},
+        {"live_status": "is_live"},
+        {"title": "Books"},
+        {},
+        {"availability": "private"},
+    ]
+    rows = [dict(valid, id=str(i)) | v for i, v in enumerate(changes)]
+    known = {"8": {"player": {"watched": True}, "_state": "Saved"}}
+    assert [r["id"] for r in s.choose(rule, rows, known, NOW)[0]] == ["0"]
+    rule["members"] = True
+    assert len(s.choose(rule, rows, known, NOW)[0]) == 2
+
+
+def test_grouped_channel_scan():
+    assign(limit=2, shorts=False)
+    items = [
+        dict(type="channel", url=CID, vid_type=k, limit=10)
+        for k in Kind.known()
+    ]
+    items.append(
+        dict(type="channel", url=OTHER, vid_type=Kind.VIDEOS, limit=4)
+    )
+    q = object.__new__(PendingList)
+    q.youtube_ids = items
+    q.all_pending = q.all_videos = q.all_ignored = []
+    q._group_policies()
+    assert len(q.youtube_ids) == 2 and OTHER not in q.policy_groups
+    rules, queries = q.policy_groups[CID]
+    with patch.object(s, "get_last_channel_videos", return_value=[]) as fetch:
+        s.discover(CID, queries, {}, rules, {})
+        assert [
+            call.kwargs["query_filter"] for call in fetch.call_args_list
+        ] == [Kind.VIDEOS, Kind.STREAMS]
+    assign(schedule={**p.BASE["schedule"], "mode": "manual"})
+    q.youtube_ids = items
+    q._group_policies()
+    assert q.youtube_ids == [items[-1]]
+
+
+def test_queue_and_daily_wake():
+    start = "01:00"
+    assign(schedule={"mode": "window", "start": start, "end": "06:00"})
+    assert PeriodicTask.objects.get(name=p.PREFIX + start).crontab.hour == "1"
+    obj = object.__new__(worker.VideoDownloader)
+    with patch.object(worker, "ElasticWrap") as api, patch.object(
+        p, "blocked", return_value=[CID]
+    ):
+        api.return_value.get.return_value = ({"hits": {"hits": []}}, 200)
+        assert obj._get_next(False) is False
+        query = api.return_value.get.call_args.kwargs["data"]["query"]["bool"]
+        assert {"terms": {"channel_id": [CID]}} in query["must_not"]
+        obj.policy_start = start
+        obj._get_next(False)
+        query = api.return_value.get.call_args.kwargs["data"]["query"]["bool"]
+        assert {"terms": {"channel_id": [CID]}} in query["must"]
+    assign("")
+    assert not PeriodicTask.objects.filter(name__startswith=p.PREFIX).exists()
+
+
+def test_no_overwrite_loss():
+    obj = object.__new__(worker.VideoDownloader)
+    obj.channel_overwrites = {
+        CID: {"download_format": "custom", "autodelete_days": 45}
+    }
+    opts = {}
+    obj._set_overwrites(opts, CID)
+    assert opts["format"] == "custom"
+    assign()
+    obj._set_overwrites(opts, CID)
+    assert opts["format"] == p.HD
+    assign("")
+    obj._set_overwrites(opts, CID)
+    assert opts["format"] == "custom"
+    assert obj.channel_overwrites[CID]["autodelete_days"] == 45
+
+
+def test_archive_survives_reset_detach_and_legacy_cleanup():
+    assign()
+    action("archive", channel=CID, archive=True)
+    action("reset", id="gaming")
+    assert p.archived(assign(""), CID)
+    rows = [
+        {
+            "channel": {"channel_id": cid},
+            "youtube_id": str(i),
+            "vid_type": "videos",
+        }
+        for i, cid in enumerate([CID, OTHER])
+    ]
+    with patch.object(worker, "IndexPaginate") as page, patch.object(
+        worker, "YoutubeVideo"
+    ) as video, patch.object(worker, "PendingList") as queue:
+        page.return_value.get_results.return_value = rows
+        worker.DownloadPostProcess._auto_delete_watched({})
+        video.assert_called_once_with("1")
+        assert [i["url"] for i in queue.call_args.kwargs["youtube_ids"]] == [
+            "1"
+        ]
+    assert not p.archived(action("archive", channel=CID, archive=False), CID)
+
+
+@pytest.mark.parametrize("mode", ["days", "watched", "count", "gb"])
+def test_retention_preview(mode):
+    rule = {"mode": mode, "value": 1, "protect": True}
+    data = [
+        {
+            "youtube_id": str(i),
+            "date_downloaded": NOW - i * 86400,
+            "media_size": 800000000,
+            "player": {"watched": i < 2, "watched_date": NOW - i * 86400},
+        }
+        for i in range(3)
+    ]
+    out = s.retention(data, rule, False, NOW)
+    # Protected files consume the budget even if they are oldest.
+    first = "Review" if mode == "gb" else "Keep"
+    assert [row["reason"] for row in out] == [first, "Review", "Unwatched"]
+    if mode == "gb":
+        rule["value"] = 2
+        assert [v["reason"] for v in s.retention(data, rule, False, NOW)] == [
+            "Keep",
+            "Review",
+            "Unwatched",
+        ]
+    assert all(
+        row["reason"] == "Archive protected"
+        for row in s.retention(data, rule, True, NOW)
+    )
+
+
+def test_access_and_update():
+    factory = APIRequestFactory()
+    api = policy_api.PolicyView.as_view()
+    for staff, code in [(False, 403), (True, 200)]:
+        req = factory.get("/")
+        force_authenticate(
+            req,
+            user=MagicMock(
+                is_staff=staff, is_authenticated=True, groups=MagicMock()
+            ),
+        )
+        req._force_auth_user.groups.filter.return_value.exists.return_value = (
+            False
+        )
+        assert api(req).status_code == code
+    req = factory.post(
+        "/",
+        dict(
+            action="assign",
+            channel=CID,
+            profile="gaming",
+            overrides={},
+            revision=0,
+        ),
+        format="json",
+    )
+    force_authenticate(req, user=MagicMock(is_staff=True))
+    with patch.object(policy_api, "get_channel"):
+        response = api(req)
+    assert response.status_code == 200
+    assert response.data["revision"] == 1
+
+
+def test_bulk_keeps_individual_settings():
+    assign(days=7)
+    action("archive", channel=CID, archive=True)
+    book = action("apply", channels=[CID, OTHER], profile="podcasts")
+    assert p.archived(book, CID)
+    assert p.effective(book, CID)["days"] == 7
+    assert p.effective(book, OTHER)["format"] == p.AAC
+    with pytest.raises(ValueError):
+        action("apply", channels=[CID, "invalid"], profile="archive")
+    assert p.read_book()["links"] == book["links"]
+
+
+def test_playlist_filter():
+    rules = dict(p.BASE, playlists="Ocean")
+    items = [dict(id=i, vid_type="videos") for i in ("first", "second")]
+    with patch.object(s, "IndexPaginate") as page, patch.object(
+        s, "get_last_channel_videos", return_value=items
+    ):
+        page.return_value.get_results.return_value = [
+            dict(
+                playlist_channel_id=CID,
+                playlist_id="PL1",
+                playlist_name="Ocean",
+                playlist_entries=[dict(youtube_id="first")],
+            )
+        ]
+        chosen, _ = s.discover(CID, [(Kind.VIDEOS, 10)], {}, rules, {})
+        assert [i["id"] for i in chosen] == ["first"]
+
+
+def test_channel_schedule_cannot_escape_global():
+    with patch.object(
+        p, "download_window", return_value={"start": "23:00", "end": "07:00"}
+    ):
+        with pytest.raises(ValueError, match="overlap"):
+            assign(
+                schedule={"mode": "window", "start": "07:00", "end": "23:00"}
+            )
+        assert not p.assigned(p.read_book(), CID)
+        assign(schedule={"mode": "window", "start": "22:00", "end": "03:00"})
+        assert p.assigned(p.read_book(), CID)
+
+
+def test_api_preview_does_not_save_or_enqueue():
+    with patch.object(
+        policy_api, "get_channel", return_value={"channel_tabs": ["videos"]}
+    ), patch.object(policy_api, "IndexPaginate") as page, patch.object(
+        policy_api, "AppConfig"
+    ) as config, patch.object(
+        s,
+        "get_last_channel_videos",
+        return_value=[dict(id="entry", vid_type="videos")],
+    ):
+        page.return_value.get_results.return_value = []
+        config.return_value.config = {"subscriptions": {"channel_size": 10}}
+        result = policy_api.preview(
+            p.read_book(), dict(action="preview", channel=CID, rules=p.BASE)
+        )
+        assert result[0]["reason"] == "New"
+        assert p.read_book()["revision"] == 0
+
+
+def test_missing_tab_does_not_look_like_empty_channel():
+    from channel.src.remote_query import (
+        ScanUnavailable,
+        get_last_channel_videos,
+    )
+
+    with patch("channel.src.remote_query.YtWrap") as wrap:
+        wrap.return_value.extract.return_value = None, "Failed"
+        args = (CID, {}, 10, Kind.VIDEOS)
+        assert get_last_channel_videos(*args) == []
+        with pytest.raises(ScanUnavailable):
+            get_last_channel_videos(*args, policy_scan=True)
+        wrap.return_value.extract.return_value = {"entries": []}, None
+        assert get_last_channel_videos(*args, policy_scan=True) == []
+
+
+def test_indexed_calendar_dates_count_towards_limit():
+    when = s.published({"upload_date": "20261218"}, {})
+    assert when > 0
+    rows = [
+        {"id": "older", "vid_type": "videos", "timestamp": when - 86400},
+        {"id": "saved", "vid_type": "videos"},
+    ]
+    known = {"saved": {"published": "2026-12-18", "_state": "Saved"}}
+    selected, report = s.choose(
+        dict(p.BASE, limit=1, days=30), rows, known, when
+    )
+    assert not selected
+    assert [row["reason"] for row in report] == [
+        "Saved",
+        "Outside newest limit",
+    ]

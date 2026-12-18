@@ -11,6 +11,7 @@ import shutil
 from datetime import datetime
 
 from appsettings.src.config import AppConfig
+from channel.src import policies
 from channel.src.index import YoutubeChannel
 from common.src.env_settings import EnvironmentSettings
 from common.src.es_connect import ElasticWrap, IndexPaginate
@@ -52,6 +53,8 @@ class DownloaderBase:
 class VideoDownloader(DownloaderBase):
     """handle the video download functionality"""
 
+    policy_start = None
+
     def __init__(self, task=False):
         super().__init__(task)
         self.obs = False
@@ -81,6 +84,8 @@ class VideoDownloader(DownloaderBase):
                     break
                 observed = observe_window(window, observed)
 
+            if self._window_closed(video_data["channel_id"]):
+                continue
             youtube_id = video_data["youtube_id"]
             channel_id = video_data["channel_id"]
             print(f"{youtube_id}: Downloading video")
@@ -110,10 +115,21 @@ class VideoDownloader(DownloaderBase):
             self._delete_from_pending(youtube_id)
             downloaded += 1
 
-        # post processing
-        DownloadPostProcess(self.task).run()
+        self._post_process(downloaded, failed)
 
         return downloaded, failed
+
+    def _window_closed(self, cid):
+        return getattr(self, "has_windows", False) and cid in policies.blocked(
+            policies.read_book()
+        )
+
+    def _post_process(self, downloaded, failed):
+        if self.policy_start:
+            if downloaded or failed:
+                DownloadPostProcess(self.task).run(cleanup=False)
+        else:
+            DownloadPostProcess(self.task).run()
 
     def _notify(self, video_data, message, progress=False):
         """send progress notification to task"""
@@ -130,6 +146,21 @@ class VideoDownloader(DownloaderBase):
         """get next item in queue"""
         must_list = [{"term": {"status": {"value": "pending"}}}]
         must_not_list = [{"exists": {"field": "message"}}]
+        book = policies.read_book()
+        gates = policies.windows(book)
+        self.has_windows = bool(gates)
+        closed = policies.blocked(book)
+        if closed:
+            must_not_list.append({"terms": {"channel_id": closed}})
+        if self.policy_start:
+            only = [
+                cid
+                for cid, gate in gates.items()
+                if gate["start"] == self.policy_start
+            ]
+            if not only:
+                return False
+            must_list.append({"terms": {"channel_id": only}})
         if auto_only:
             must_list.append({"term": {"auto_start": {"value": True}}})
 
@@ -221,6 +252,10 @@ class VideoDownloader(DownloaderBase):
 
     def _set_overwrites(self, obs: dict, channel_id: str) -> None:
         """add overwrites to obs"""
+        rules = policies.effective(policies.read_book(), channel_id)
+        if rules["format"]:
+            obs["format"] = rules["format"]
+            return
         overwrites = self.channel_overwrites.get(channel_id)
         if overwrites and overwrites.get("download_format"):
             obs["format"] = overwrites.get("download_format")
@@ -275,9 +310,20 @@ class VideoDownloader(DownloaderBase):
 
     def _reset_auto(self):
         """reset autostart to defaults after queue stop"""
+        if self.policy_start:
+            return
         path = "ta_download/_update_by_query"
+        query = {"term": {"auto_start": {"value": True}}}
+        closed = policies.blocked(policies.read_book())
+        if closed:
+            query = {
+                "bool": {
+                    "must": [query],
+                    "must_not": [{"terms": {"channel_id": closed}}],
+                }
+            }
         data = {
-            "query": {"term": {"auto_start": {"value": True}}},
+            "query": query,
             "script": {
                 "source": "ctx._source.auto_start = false",
                 "lang": "painless",
@@ -292,10 +338,11 @@ class VideoDownloader(DownloaderBase):
 class DownloadPostProcess(DownloaderBase):
     """handle task to run after download queue finishes"""
 
-    def run(self):
-        """run all functions"""
-        self.auto_delete_all()
-        self.auto_delete_overwrites()
+    def run(self, cleanup=True):
+        """Extra channel wakeups must not trigger library-wide deletions."""
+        if cleanup:
+            self.auto_delete_all()
+            self.auto_delete_overwrites()
         self.refresh_playlist()
         self.match_videos()
         self.get_comments()
@@ -356,16 +403,25 @@ class DownloadPostProcess(DownloaderBase):
         if not to_delete:
             return
 
+        removed = []
         for video in to_delete:
+            # Recheck protection before each removal.
+            cid = (video.get("channel") or {}).get("channel_id")
+            if not cid or policies.archived(policies.read_book(), cid):
+                continue
             youtube_id = video["youtube_id"]
             print(f"{youtube_id}: auto delete video")
             YoutubeVideo(youtube_id).delete_media_file()
+            removed.append(video)
+
+        if not removed:
+            return
 
         print("add deleted to ignore list")
 
         parsed_ids: list[ParsedURLType] = []
 
-        for video_item in to_delete:
+        for video_item in removed:
             vid_type = getattr(VideoTypeEnum, video_item["vid_type"].upper())
             parsed_ids.append(
                 {

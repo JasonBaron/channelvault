@@ -1,3 +1,4 @@
+import ChannelPolicies from '../components/ChannelPolicies';
 import ChannelFormat from '../components/ChannelFormat';
 import { useNavigate, useOutletContext, useParams } from 'react-router-dom';
 import ChannelOverview from '../components/ChannelOverview';
@@ -243,6 +244,7 @@ const ChannelAbout = () => {
 
         {isAdmin && (
           <div className="info-box">
+            <ChannelPolicies mode="channel" channelId={channel.channel_id} />
             <div className="info-box-item">
               <h2>Channel Customization</h2>
               {userConfig.show_help_text && (

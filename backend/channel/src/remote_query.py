@@ -91,11 +91,23 @@ class VideoQueryBuilder:
         return (vid_type, None)
 
 
+class ScanUnavailable(Exception):
+    """A failed tab must not silently change newest-N selection."""
+
+
+def checked_results(response, tab, policy_scan):
+    if not policy_scan:
+        return
+    if not response or response.get("entries") is None:
+        raise ScanUnavailable(f"Could not read {tab}. Try again later.")
+
+
 def get_last_channel_videos(
     channel_id: str,
     config: AppConfigType,
     limit: None | bool | int = None,
     query_filter: VideoTypeEnum | list[VideoTypeEnum] | None = None,
+    policy_scan: bool = False,
 ) -> list[dict]:
     """get a list of last videos from channel"""
 
@@ -117,10 +129,14 @@ def get_last_channel_videos(
         return last_videos
 
     for vid_type_enum, limit_amount in queries:
-        obs: dict[str, bool | str] = {
+        obs: dict = {
             "skip_download": True,
             "extract_flat": True,
         }
+        if policy_scan:
+            obs["extractor_args"] = {
+                "youtubetab": {"approximate_date": ["true"]}
+            }
         vid_type = vid_type_enum.value
 
         if limit is not None:
@@ -128,6 +144,7 @@ def get_last_channel_videos(
 
         url = f"https://www.youtube.com/channel/{channel_id}/{vid_type}"
         channel_query, _ = YtWrap(obs, config).extract(url)
+        checked_results(channel_query, vid_type, policy_scan)
         if not channel_query:
             continue
 

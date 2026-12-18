@@ -1,0 +1,224 @@
+.cvp-container {
+  margin: 18px 0;
+  min-width: 0;
+  color: var(--main-font);
+}
+.cvp-library {
+  margin: 8px 0 16px;
+  background: var(--highlight-bg);
+  border-radius: 10px;
+  padding: 12px 16px;
+}
+.cvp-container summary {
+  cursor: pointer;
+  color: var(--accent-font-light);
+  font:
+    600 14px/1.6 system-ui,
+    sans-serif;
+}
+.cvp {
+  --edge: color-mix(in srgb, var(--main-font) 22%, transparent);
+  color: var(--main-font);
+  background: var(--highlight-bg);
+  border: 1px solid var(--edge);
+  border-radius: 13px;
+  padding: clamp(12px, 2vw, 22px);
+  margin-top: 12px;
+  overflow-wrap: anywhere;
+  font:
+    14px/1.5 system-ui,
+    sans-serif;
+}
+.cvp * {
+  box-sizing: border-box;
+}
+.cvp fieldset {
+  border: none;
+  padding: 0;
+  min-width: 0;
+  margin: 0;
+}
+.cvp h3 {
+  font:
+    650 17px/1.4 system-ui,
+    sans-serif;
+  color: var(--accent-font-light);
+  margin: 0 0 12px;
+}
+.cvp p,
+.cvp small {
+  font:
+    13px/1.5 system-ui,
+    sans-serif;
+  color: color-mix(in srgb, var(--main-font) 80%, var(--highlight-bg));
+  margin: 6px 0 12px;
+}
+.cvp label {
+  display: block;
+  min-width: 0;
+  margin: 8px 0;
+  font:
+    550 14px/1.5 system-ui,
+    sans-serif;
+  color: var(--main-font);
+}
+.cvp label :is(input:not([type='checkbox']), select) {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+  padding: 9px 10px;
+  color: var(--main-font);
+  background: var(--main-bg);
+  font:
+    14px/1.5 system-ui,
+    sans-serif;
+  margin: 5px 0;
+  min-height: 40px;
+}
+.cvp .cvp-row,
+.cvp .cvp-tabs,
+.cvp .cvp-actions,
+.cvp .cvp-types,
+.cvp .cvp-result {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.cvp .cvp-row {
+  gap: 4px 16px;
+  align-items: end;
+}
+.cvp .cvp-row > label {
+  flex: 1 1 180px;
+}
+.cvp .cvp-check {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  cursor: pointer;
+}
+.cvp .cvp-check input {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  accent-color: var(--accent-font-dark);
+  margin: 0;
+  cursor: pointer;
+  appearance: auto;
+}
+.cvp .cvp-guard {
+  border-left: 3px solid var(--accent-font-dark);
+  padding: 4px 14px;
+  margin-bottom: 14px;
+  background: var(--main-bg);
+  border-radius: 0 9px 9px 0;
+}
+.cvp .cvp-guard input[role='switch'] {
+  appearance: none;
+  width: 40px;
+  height: 23px;
+  background: color-mix(in srgb, var(--main-font) 40%, var(--main-bg));
+  border-radius: 25px;
+  border: none;
+  padding: 3px;
+}
+.cvp .cvp-guard input[role='switch']:before {
+  content: '';
+  display: block;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: var(--main-bg);
+}
+.cvp .cvp-guard input[role='switch']:checked {
+  background: var(--accent-font-dark);
+}
+.cvp .cvp-guard input[role='switch']:checked:before {
+  transform: translateX(17px);
+}
+.cvp .cvp-types label {
+  padding: 6px 10px;
+  background: var(--main-bg);
+  border-radius: 7px;
+}
+.cvp .cvp-tabs {
+  border-bottom: 1px solid var(--edge);
+  margin: 12px 0;
+}
+.cvp .cvp-actions {
+  margin: 16px 0 12px;
+}
+.cvp button {
+  background: var(--main-bg);
+  color: var(--main-font);
+  font:
+    550 13px/1.4 system-ui,
+    sans-serif;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  padding: 9px 12px;
+  margin: 0;
+  cursor: pointer;
+  min-height: 38px;
+}
+.cvp .cvp-tabs button {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+}
+.cvp button[aria-pressed='true'] {
+  color: var(--accent-font-light);
+  border-color: var(--accent-font-dark);
+}
+.cvp button.cvp-save {
+  background: var(--accent-font-light);
+  color: var(--main-bg);
+}
+.cvp button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.cvp :is(button:hover, button:focus-visible, input:focus-visible, select:focus-visible) {
+  outline: 2px solid var(--accent-font-dark);
+  outline-offset: 2px;
+}
+.cvp .cvp-result {
+  justify-content: space-between;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--edge);
+}
+.cvp [role='alert'] {
+  color: var(--highlight-error-light);
+}
+.cvp [role='status'] {
+  color: var(--accent-font-light);
+}
+.cvp hr {
+  border: 0;
+  border-top: 1px solid var(--edge);
+  margin: 20px 0;
+}
+@media (max-width: 580px) {
+  .cvp .cvp-tabs {
+    gap: 0;
+  }
+  .cvp .cvp-tabs button {
+    padding-inline: 6px;
+  }
+  .cvp button {
+    min-height: 44px;
+  }
+  .cvp label :is(input, select) {
+    font-size: 16px;
+  }
+}
+.cvp-pick {
+  max-height: 240px;
+  overflow: auto;
+  padding: 3px;
+}

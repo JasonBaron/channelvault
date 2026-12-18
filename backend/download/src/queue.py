@@ -124,12 +124,15 @@ class PendingList(PendingIndex):
         self.to_skip = False
         self.missing_videos: list[dict] = []
         self.added = 0
+        self.channel_scan = False
 
     def parse_url_list(self, status="pending") -> int:
         """extract youtube ids from list"""
         self.get_download()
         self.get_indexed()
         self.get_channels()
+        if self.channel_scan:
+            self._group_policies()
         total = len(self.youtube_ids)
         for idx, entry in enumerate(self.youtube_ids, start=1):
             if self.task:
@@ -151,6 +154,34 @@ class PendingList(PendingIndex):
 
         return self.added
 
+    def _group_policies(self):
+        """Merge enabled tabs before counting the newest matches."""
+        from channel.src.policies import assigned, effective, read_book
+        from channel.src.selection import catalog
+
+        book = read_book()
+        self.policy_groups = {}
+        jobs = []
+        for entry in self.youtube_ids:
+            cid = entry["url"]
+            if not assigned(book, cid):
+                jobs.append(entry)
+                continue
+            rules = effective(book, cid)
+            if rules["schedule"]["mode"] == "manual":
+                continue
+            if cid not in self.policy_groups:
+                jobs.append(entry)
+                self.policy_groups[cid] = (rules, [])
+            self.policy_groups[cid][1].append(
+                (entry["vid_type"], entry["limit"])
+            )
+        self.youtube_ids = jobs
+        if self.policy_groups:
+            self.catalog = catalog(
+                self.all_videos, self.all_pending, self.all_ignored
+            )
+
     def _process_entry(self, entry: ParsedURLType, idx: int, total: int):
         """process single entry from url list"""
         if entry["type"] == "video":
@@ -164,7 +195,10 @@ class PendingList(PendingIndex):
                 )
 
         elif entry["type"] == "channel":
-            self._parse_channel(entry)
+            if self.channel_scan and entry["url"] in self.policy_groups:
+                self._policy_channel(entry["url"])
+            else:
+                self._parse_channel(entry)
         elif entry["type"] == "playlist":
             self._parse_playlist(entry["url"], entry.get("limit"))
         else:
@@ -193,6 +227,45 @@ class PendingList(PendingIndex):
             self.missing_videos.append(to_add)
 
         return to_add
+
+    def _policy_channel(self, cid):
+        from channel.src.remote_query import ScanUnavailable
+        from channel.src.selection import discover
+
+        rules, queries = self.policy_groups[cid]
+        try:
+            results, report = discover(
+                cid,
+                queries,
+                self.config,
+                rules,
+                self.catalog,
+                lambda: bool(self.task and self.task.is_stopped()),
+            )
+        except ScanUnavailable as exc:
+            print(f"{cid}: skipping incomplete channel scan. {exc}")
+            return
+        print(f"{cid}: policy chose {len(results)} of {len(report)}")
+        if not results:
+            return
+        handler = YoutubeChannel(cid)
+        handler.build_json(upload=False)
+        if not handler.json_data:
+            return
+        for idx, item in enumerate(results, 1):
+            if self.task and self.task.is_stopped():
+                return
+            value = self._parse_channel_video(
+                item, VideoTypeEnum(item["vid_type"]), handler.json_data
+            )
+            if value and value["channel_id"] == cid:
+                self.missing_videos.append(value)
+                self._notify_add(
+                    "channel",
+                    handler.json_data["channel_name"],
+                    idx,
+                    len(results),
+                )
 
     def _parse_channel(self, entry) -> None:
         """parse channel"""

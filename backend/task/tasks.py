@@ -122,7 +122,7 @@ def update_subscribed(self):
     max_retries=3,
     default_retry_delay=10,
 )
-def download_pending(self, auto_only=False):
+def download_pending(self, auto_only=False, policy_start=None):
     """download latest pending videos"""
     manager = TaskManager()
     if manager.is_pending(self):
@@ -133,6 +133,7 @@ def download_pending(self, auto_only=False):
     manager.init(self)
     try:
         downloader = VideoDownloader(task=self)
+        downloader.policy_start = policy_start
         downloaded, failed = downloader.run_queue(auto_only=auto_only)
 
         if failed and not self.is_stopped():

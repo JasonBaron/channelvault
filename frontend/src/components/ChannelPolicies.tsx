@@ -1,0 +1,878 @@
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import APIClient from '../functions/APIClient';
+import useIsAdmin from '../functions/useIsAdmin';
+import Routes from '../configuration/routes/RouteList';
+import { channelPresets } from '../functions/downloadOptions';
+import './ChannelPolicies.css';
+
+type Retention = { mode: string; value: number; protect: boolean };
+type Rules = {
+  days: number;
+  limit: number;
+  videos: boolean;
+  shorts: boolean;
+  streams: boolean;
+  members: boolean;
+  include: string;
+  playlists: string;
+  exclude: string;
+  skip_watched: boolean;
+  minimum: number;
+  maximum: number;
+  format: string;
+  retention: Retention | null;
+  schedule: { mode: string; start: string; end: string };
+};
+type Profile = { name: string; rules: Rules };
+type Binding = { profile?: string; overrides?: Partial<Rules>; archive?: boolean };
+type Book = {
+  revision: number;
+  profiles: Record<string, Profile>;
+  links: Record<string, Binding>;
+  originals: Record<string, Profile>;
+  retention: Retention;
+  base: Rules;
+  zone: string;
+  window: { start: string; end: string } | null;
+  saved?: string;
+};
+type Row = { id: string; title: string; reason: string; size?: number };
+type Channel = { channel_id: string; channel_name: string };
+type Action = Record<string, unknown>;
+const endpoint = '/api/channel/policies/';
+const labels: Record<string, string> = {
+  forever: 'Keep all',
+  days: 'Days since download',
+  watched: 'Days since watched',
+  count: 'Newest saved videos',
+  gb: 'Storage budget (GB)',
+};
+const forever: Retention = { mode: 'forever', value: 0, protect: true };
+function describe(r: Retention) {
+  return r.mode === 'forever' ? 'Keep all' : labels[r.mode] + ' · ' + r.value;
+}
+async function request<T>(body?: Action, query = ''): Promise<T> {
+  const res = await APIClient<T>(endpoint + query, body ? { method: 'POST', body } : {});
+  if (res.status !== 200 || !res.data || res.error)
+    throw Error(res.error?.error || 'Request failed. Reload and retry.');
+  return res.data;
+}
+function message(err: unknown) {
+  return (err as { message?: string })?.message || 'Could not complete the request.';
+}
+function Count({
+  label,
+  value,
+  set,
+  min = 0,
+}: {
+  label: string;
+  value: number;
+  set: (n: number) => void;
+  min?: number;
+}) {
+  return (
+    <label>
+      {label}
+      <input
+        type="number"
+        value={Number.isNaN(value) ? '' : value}
+        required
+        min={min}
+        max={100000}
+        onChange={e => set(e.target.valueAsNumber)}
+      />
+    </label>
+  );
+}
+function RetentionFields({
+  value,
+  onChange,
+  defaultRule,
+}: {
+  value: Retention | null;
+  onChange: (r: Retention | null) => void;
+  defaultRule?: Retention;
+}) {
+  return (
+    <>
+      <div className="cvp-row">
+        <label>
+          Keep
+          <select
+            value={value?.mode ?? ''}
+            onChange={e => {
+              const mode = e.target.value;
+              onChange(mode ? { mode, value: mode === 'forever' ? 0 : 30, protect: true } : null);
+            }}
+          >
+            {defaultRule && <option value="">General default · {describe(defaultRule)}</option>}
+            {Object.entries(labels).map(([k, v]) => (
+              <option key={k} value={k}>
+                {v}
+              </option>
+            ))}
+          </select>
+        </label>
+        {value && value.mode !== 'forever' && (
+          <Count
+            min={1}
+            label={labels[value.mode]}
+            value={value.value}
+            set={n => onChange({ ...value, value: n })}
+          />
+        )}
+      </div>
+      {value && !['forever', 'watched'].includes(value.mode) && (
+        <label className="cvp-check">
+          <input
+            type="checkbox"
+            checked={value.protect}
+            onChange={e => onChange({ ...value, protect: e.target.checked })}
+          />
+          Protect unwatched videos
+        </label>
+      )}
+      <p>
+        Review only. The existing automatic watched cleanup runs separately unless archive
+        protection is on.
+      </p>
+    </>
+  );
+}
+const formats = [
+  ...channelPresets,
+  { name: 'Up to 720p', format: 'bv[height<=720]+ba/b[height<=720]' },
+];
+function Fields({
+  rules: r,
+  change,
+  book,
+}: {
+  rules: Rules;
+  change: (v: Partial<Rules>) => void;
+  book: Book;
+}) {
+  const [tab, setTab] = useState('Downloads');
+  const [manual, setManual] = useState(false);
+  const custom = manual || !formats.some(f => (f.format ?? '') === r.format);
+  const s = r.schedule;
+  return (
+    <>
+      <div className="cvp-tabs">
+        {['Downloads', 'Retention', 'Schedule'].map(t => (
+          <button type="button" key={t} aria-pressed={tab === t} onClick={() => setTab(t)}>
+            {t}
+          </button>
+        ))}
+      </div>
+      {tab === 'Downloads' && (
+        <>
+          <div className="cvp-types">
+            {(['videos', 'shorts', 'streams', 'members'] as const).map((key, i) => (
+              <label key={key} className="cvp-check">
+                <input
+                  type="checkbox"
+                  checked={r[key]}
+                  onChange={e => change({ [key]: e.target.checked })}
+                />
+                {['Videos', 'Shorts', 'Replays', 'Include members-only'][i]}
+              </label>
+            ))}
+          </div>
+          {r.members && (
+            <p>
+              Requires authorized access. Membership is an additional filter across the selected
+              types.
+            </p>
+          )}
+          <div className="cvp-row">
+            <Count label="Published within (days)" value={r.days} set={n => change({ days: n })} />
+            <Count label="Newest uploads" value={r.limit} set={n => change({ limit: n })} />
+          </div>
+          <p>
+            Zero means no limit within the scanned pages. Saved, queued and ignored matches count
+            toward the limit.
+          </p>
+          <label>
+            Quality and audio
+            <select
+              value={custom ? 'custom' : r.format}
+              onChange={e => {
+                const v = e.target.value;
+                setManual(v === 'custom');
+                if (v !== 'custom') change({ format: v });
+              }}
+            >
+              {formats.map(f => (
+                <option key={f.name} value={f.format ?? ''}>
+                  {f.format === null ? 'Existing channel or application format' : f.name}
+                </option>
+              ))}
+              <option value="custom">Custom</option>
+            </select>
+          </label>
+          {custom && (
+            <label>
+              yt-dlp format
+              <input
+                type="text"
+                value={r.format}
+                maxLength={1024}
+                onChange={e => change({ format: e.target.value })}
+              />
+            </label>
+          )}
+          {r.format && (
+            <p>
+              This takes priority over the existing format, including re-downloads. Audio only can
+              replace video on a re-download.
+            </p>
+          )}
+          <label className="cvp-check">
+            <input
+              type="checkbox"
+              checked={r.skip_watched}
+              onChange={e => change({ skip_watched: e.target.checked })}
+            />
+            Skip locally watched videos before counting
+          </label>
+          <details
+            open={!!(r.playlists || r.include || r.exclude || r.minimum || r.maximum) || undefined}
+          >
+            <summary>Playlists, keywords and duration</summary>
+            <label>
+              Only these indexed playlists
+              <input
+                type="text"
+                maxLength={1024}
+                placeholder="Exact playlist names or IDs, separated by commas"
+                value={r.playlists}
+                onChange={e => change({ playlists: e.target.value })}
+              />
+            </label>
+            <p>
+              Leave blank for all uploads. A playlist must be indexed for this channel. This filter
+              leaves separate playlist subscriptions alone.
+            </p>
+            <div className="cvp-row">
+              <label>
+                Include any title words
+                <input
+                  type="text"
+                  placeholder="rain, ocean"
+                  maxLength={1024}
+                  value={r.include}
+                  onChange={e => change({ include: e.target.value })}
+                />
+              </label>
+              <label>
+                Exclude title words
+                <input
+                  type="text"
+                  placeholder="trailer, teaser"
+                  maxLength={1024}
+                  value={r.exclude}
+                  onChange={e => change({ exclude: e.target.value })}
+                />
+              </label>
+            </div>
+            <div className="cvp-row">
+              <Count label="Minimum minutes" value={r.minimum} set={n => change({ minimum: n })} />
+              <Count label="Maximum minutes" value={r.maximum} set={n => change({ maximum: n })} />
+            </div>
+            <p>Separate phrases with commas. Zero removes a duration limit.</p>
+          </details>
+        </>
+      )}
+      {tab === 'Retention' && (
+        <RetentionFields
+          value={r.retention}
+          onChange={retention => change({ retention })}
+          defaultRule={book.retention}
+        />
+      )}
+      {tab === 'Schedule' && (
+        <>
+          <label>
+            When to download
+            <select
+              value={s.mode}
+              onChange={e => change({ schedule: { ...s, mode: e.target.value } })}
+            >
+              <option value="global">Use application schedule</option>
+              <option value="manual">Manual imports only</option>
+              <option value="window">Daily channel window</option>
+            </select>
+          </label>
+          {s.mode === 'manual' && (
+            <p>
+              Skip subscription scans for this channel. Existing queue entries and direct requests
+              keep their normal schedule.
+            </p>
+          )}
+          {s.mode === 'window' && (
+            <div className="cvp-row">
+              {(['start', 'end'] as const).map(k => (
+                <label key={k}>
+                  {k === 'start' ? 'Start' : 'End'}
+                  <input
+                    type="time"
+                    required
+                    value={s[k]}
+                    onChange={e => change({ schedule: { ...s, [k]: e.target.value } })}
+                  />
+                </label>
+              ))}
+            </div>
+          )}
+          <p>
+            {book.zone} ·{' '}
+            {book.window
+              ? 'Global window ' + book.window.start + ' to ' + book.window.end
+              : 'No global daily window'}
+            . Channel windows apply to queued and manual starts. Both windows must be open. Current
+            files can finish.
+          </p>
+        </>
+      )}
+    </>
+  );
+}
+function Report({ rows }: { rows: Row[] }) {
+  const [filter, setFilter] = useState('');
+  const [limit, setLimit] = useState(12);
+  const counts = new Map<string, number>();
+  rows.forEach(r => counts.set(r.reason, (counts.get(r.reason) || 0) + 1));
+  const list = rows.filter(r => !filter || r.reason === filter);
+  return (
+    <div className="cvp-report">
+      <h3>{rows.length} titles checked</h3>
+      <div className="cvp-tabs">
+        {[['', rows.length], ...counts.entries()].map(([text, n]) => (
+          <button
+            type="button"
+            key={text}
+            aria-pressed={filter === text}
+            onClick={() => {
+              setFilter(String(text));
+              setLimit(12);
+            }}
+          >
+            {text || 'All'} · {n}
+          </button>
+        ))}
+      </div>
+      {list.slice(0, limit).map(r => (
+        <div className="cvp-result" key={r.id}>
+          <span>{r.title}</span>
+          <small>{r.reason}</small>
+        </div>
+      ))}
+      {list.length > limit && (
+        <button type="button" onClick={() => setLimit(limit + 30)}>
+          More titles
+        </button>
+      )}
+    </div>
+  );
+}
+type Save = (action: Action) => Promise<Book | undefined>;
+function Protection({ book, id, save }: { book: Book; id: string; save: Save }) {
+  const on = !!book.links[id]?.archive;
+  return (
+    <div className="cvp-guard">
+      <label className="cvp-check">
+        <input
+          type="checkbox"
+          role="switch"
+          checked={on}
+          onChange={() => {
+            if (
+              !on ||
+              window.confirm(
+                'Remove archive protection? Existing watched cleanup can permanently delete eligible videos on the next run.',
+              )
+            )
+              void save({ action: 'archive', channel: id, archive: !on });
+          }}
+        />
+        Always archive this channel
+      </label>
+      <p>
+        {on
+          ? 'Protected from automatic cleanup and retention review.'
+          : 'Turn on to keep saved files regardless of cleanup rules.'}{' '}
+        This saves immediately. No backfill. Manual deletion remains available.
+      </p>
+    </div>
+  );
+}
+function ChannelEditor({ id, book, save }: { id: string; book: Book; save: Save }) {
+  const link = book.links[id] || {};
+  const [profile, setProfile] = useState(link.profile || '');
+  const [overrides, setOverrides] = useState<Partial<Rules>>(link.overrides || {});
+  const [preview, setPreview] = useState<Row[]>();
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const source = book.profiles[profile]?.rules ?? book.base;
+  const rules = { ...source, ...overrides };
+  const dirty =
+    profile !== (link.profile || '') ||
+    JSON.stringify(overrides) !== JSON.stringify(link.overrides || {});
+  function choose(key: string) {
+    setProfile(key);
+    setOverrides({});
+    setPreview(undefined);
+    setError('');
+  }
+  function change(values: Partial<Rules>) {
+    const next = { ...overrides, ...values };
+    for (const k of Object.keys(values) as (keyof Rules)[])
+      if (JSON.stringify(next[k]) === JSON.stringify(source[k])) delete next[k];
+    setOverrides(next);
+    setPreview(undefined);
+    setError('');
+  }
+  async function inspect(action: string) {
+    setPreview(undefined);
+    setError('');
+    setBusy(true);
+    try {
+      const result = await request<{ rows: Row[] }>({ action, channel: id, rules });
+      setPreview(result.rows);
+    } catch (err) {
+      setError(message(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      <Protection
+        id={id}
+        book={book}
+        save={async action => {
+          const result = await save(action);
+          if (result) setPreview(undefined);
+          return result;
+        }}
+      />
+      <fieldset disabled={busy}>
+        <label>
+          Reusable profile
+          <select value={profile} onChange={e => choose(e.target.value)}>
+            <option value="">No profile · existing settings</option>
+            {Object.entries(book.profiles).map(([k, p]) => (
+              <option key={k} value={k}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <p>
+          {Object.keys(overrides).length} channel overrides ·{' '}
+          {describe(rules.retention ?? book.retention)}. Switching profiles clears these overrides
+          on save. Original channel settings below are preserved.
+        </p>
+        <Fields key={profile} rules={rules} change={change} book={book} />
+        <div className="cvp-actions">
+          <button type="button" onClick={() => choose(profile)}>
+            Reset overrides
+          </button>
+          <button type="button" onClick={() => choose('')}>
+            Detach profile
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setProfile(link.profile || '');
+              setOverrides(link.overrides || {});
+              setPreview(undefined);
+            }}
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="cvp-save"
+            disabled={!dirty}
+            onClick={async () => {
+              const result = await save({ action: 'assign', channel: id, profile, overrides });
+              if (result) setPreview(undefined);
+            }}
+          >
+            Save channel policy
+          </button>
+        </div>
+        <div className="cvp-actions">
+          <button type="button" onClick={() => inspect('preview')}>
+            Preview uploads
+          </button>
+          <button type="button" onClick={() => inspect('retention')}>
+            Review saved videos
+          </button>
+          <Link to={Routes.SettingsApplication + '#channel-profiles'}>Manage profiles</Link>
+        </div>
+        <p>
+          Preview contacts YouTube. Results depend on visible tabs, scan depth and estimated upload
+          dates. Previews never queue or delete files.
+        </p>
+        {busy && <p role="status">Checking titles…</p>}
+        {error && <p role="alert">{error}</p>}
+        {preview && <Report rows={preview} />}
+      </fieldset>
+    </>
+  );
+}
+function ApplyProfile({ book, profile, save }: { book: Book; profile: string; save: Save }) {
+  const [channels, setChannels] = useState<Channel[]>([]);
+  const [query, setQuery] = useState('');
+  const [ids, setIds] = useState<string[]>([]);
+  const [error, setError] = useState('');
+  async function load() {
+    setError('');
+    try {
+      setChannels((await request<{ channels: Channel[] }>(undefined, '?channels=1')).channels);
+    } catch (err) {
+      setError(message(err));
+    }
+  }
+  async function apply() {
+    if (
+      !window.confirm(
+        'Apply ' +
+          book.profiles[profile].name +
+          ' to ' +
+          ids.length +
+          ' selected channels? This replaces their profile links. Overrides and archive protection stay in place.',
+      )
+    )
+      return;
+    if (await save({ action: 'apply', profile, channels: ids })) setIds([]);
+  }
+  const matches = channels.filter(c => c.channel_name.toLowerCase().includes(query.toLowerCase()));
+  return (
+    <details
+      onToggle={e => {
+        if (e.currentTarget.open && !channels.length) void load();
+      }}
+    >
+      <summary>Assign to multiple channels</summary>
+      <label>
+        Filter channels
+        <input type="search" value={query} onChange={e => setQuery(e.target.value)} />
+      </label>
+      {error && <p role="alert">{error}</p>}
+      <div className="cvp-pick">
+        {matches.map(c => {
+          const link = book.links[c.channel_id];
+          return (
+            <label className="cvp-check" key={c.channel_id}>
+              <input
+                type="checkbox"
+                checked={ids.includes(c.channel_id)}
+                onChange={e =>
+                  setIds(
+                    e.target.checked
+                      ? [...ids, c.channel_id]
+                      : ids.filter(id => id !== c.channel_id),
+                  )
+                }
+              />
+              {c.channel_name} · {book.profiles[link?.profile ?? '']?.name ?? 'No profile'}{' '}
+              {link?.archive ? ' · Protected' : ''}
+            </label>
+          );
+        })}
+      </div>
+      <p>Individual overrides stay in place. Up to 100 channels per save.</p>
+      {ids.length > 0 && (
+        <p>
+          Selected ·{' '}
+          {channels
+            .filter(c => ids.includes(c.channel_id))
+            .map(c => c.channel_name)
+            .join(', ')}
+        </p>
+      )}
+      <button type="button" disabled={!ids.length || ids.length > 100} onClick={apply}>
+        Apply {book.profiles[profile].name} to {ids.length} channels
+      </button>
+    </details>
+  );
+}
+function Manager({ book, save }: { book: Book; save: Save }) {
+  const [key, setKey] = useState('gaming');
+  const [draft, setDraft] = useState<Profile>(book.profiles.gaming);
+  const [general, setGeneral] = useState(book.retention);
+  const used = key ? Object.values(book.links).filter(link => link.profile === key).length : 0;
+  const dirty = JSON.stringify(draft) !== JSON.stringify(book.profiles[key]);
+  const custom = !!book.originals[key];
+  function select(id: string, copy = false) {
+    if (dirty && !window.confirm('Discard your unsaved profile edits?')) return;
+    setKey(id);
+    setDraft(id ? book.profiles[id] : { name: '', rules: copy ? draft.rules : book.base });
+  }
+  async function commit(action: string) {
+    if (action === 'remove' && !window.confirm('Delete this unused custom profile?')) return;
+    if (
+      (used > 0 || action === 'reset') &&
+      !window.confirm(
+        (action === 'reset' ? 'Restore original values' : 'Update profile') +
+          ' for ' +
+          used +
+          ' linked channels? Their individual overrides will stay in place.',
+      )
+    )
+      return;
+    const result = await save({ action, id: key || null, ...draft });
+    if (result) {
+      const next = result.saved || (action === 'remove' ? 'gaming' : key);
+      setKey(next);
+      setDraft(result.profiles[next]);
+    }
+  }
+  return (
+    <>
+      <h3>General default retention</h3>
+      <p>
+        Applies to channels and profiles that inherit the default. An archive override always wins.
+      </p>
+      <RetentionFields value={general} onChange={v => setGeneral(v ?? forever)} />
+      <div className="cvp-actions">
+        <button type="button" onClick={() => setGeneral(forever)}>
+          Reset to keep all
+        </button>
+        <button
+          type="button"
+          className="cvp-save"
+          disabled={JSON.stringify(general) === JSON.stringify(book.retention)}
+          onClick={() => save({ action: 'default', retention: general })}
+        >
+          Save default
+        </button>
+      </div>
+      <hr />
+      <h3>Reusable channel profiles</h3>
+      <div className="cvp-row">
+        <label>
+          Profile
+          <select value={key} onChange={e => select(e.target.value)}>
+            {!key && <option value="">New profile</option>}
+            {Object.entries(book.profiles).map(([k, p]) => (
+              <option key={k} value={k}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="cvp-actions">
+          <button type="button" onClick={() => select('')}>
+            New
+          </button>
+          <button type="button" onClick={() => select('', true)}>
+            Duplicate
+          </button>
+        </div>
+      </div>
+      <label>
+        Profile name
+        <input
+          type="text"
+          maxLength={60}
+          value={draft.name}
+          onChange={e => setDraft({ ...draft, name: e.target.value })}
+        />
+      </label>
+      <p>
+        {used} linked channels. Edits apply to linked channels except where an individual value is
+        overridden.
+      </p>
+      <Fields
+        key={key}
+        book={book}
+        rules={draft.rules}
+        change={patch => setDraft({ ...draft, rules: { ...draft.rules, ...patch } })}
+      />
+      <div className="cvp-actions">
+        {key && (
+          <button type="button" onClick={() => commit('reset')}>
+            Reset to original
+          </button>
+        )}
+        {custom && (
+          <button type="button" disabled={!!used} onClick={() => commit('remove')}>
+            Delete unused profile
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => {
+            const id = key || 'gaming';
+            setKey(id);
+            setDraft(book.profiles[id]);
+          }}
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          className="cvp-save"
+          disabled={!dirty || !draft.name.trim()}
+          onClick={() => commit('profile')}
+        >
+          {key ? 'Save profile' : 'Create profile'}
+        </button>
+      </div>
+      <p>
+        Assign a profile from Channels → About. Reset restores the original built-in or the values
+        used when you created a custom profile.
+      </p>
+      {key && !dirty && <ApplyProfile key={'apply-' + key} book={book} profile={key} save={save} />}
+    </>
+  );
+}
+function Library({ book, save, channels }: { book: Book; save: Save; channels: Channel[] }) {
+  const [id, setId] = useState('');
+  const [query, setQuery] = useState('');
+  const displayed = channels.filter(c =>
+    c.channel_name.toLowerCase().includes(query.toLowerCase()),
+  );
+  const selected = displayed.find(c => c.channel_id === id);
+  return (
+    <>
+      <div className="cvp-row">
+        <label>
+          Find a channel
+          <input
+            type="search"
+            placeholder="Channel name"
+            value={query}
+            onChange={e => {
+              setQuery(e.target.value);
+              setId('');
+            }}
+          />
+        </label>
+        <label>
+          Channel
+          <select value={id} onChange={e => setId(e.target.value)}>
+            <option value="">Choose a channel ({displayed.length})</option>
+            {displayed.map(c => (
+              <option key={c.channel_id} value={c.channel_id}>
+                {book.links[c.channel_id]?.archive ? 'Protected · ' : ''}
+                {c.channel_name}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      {selected && (
+        <>
+          <Protection id={id} book={book} save={save} />
+          <Link to={Routes.ChannelAbout(id)}>Edit policy for {selected.channel_name}</Link>
+        </>
+      )}
+    </>
+  );
+}
+type Mode = { mode: 'library' | 'settings' | 'channel'; channelId?: string };
+function Editor({ mode, channelId }: Mode) {
+  const [book, setBook] = useState<Book>();
+  const [channels, setChannels] = useState<Channel[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  useEffect(() => {
+    let alive = true;
+    Promise.all([
+      request<Book>(),
+      mode === 'library'
+        ? request<{ channels: Channel[] }>(undefined, '?channels=1')
+        : Promise.resolve({ channels: [] }),
+    ])
+      .then(([value, items]) => {
+        if (alive) {
+          setBook(value);
+          setChannels(items.channels);
+        }
+      })
+      .catch(err => {
+        if (alive) setError(message(err));
+      });
+    return () => {
+      alive = false;
+    };
+  }, [mode]);
+  async function save(body: Action) {
+    if (busy || !book) return;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const result = await request<Book>({ ...body, revision: book.revision });
+      if (result.revision !== book.revision + 1)
+        throw Error('Save was not verified. Reload to check settings.');
+      const updated = { ...book, ...result };
+      setBook(updated);
+      setNotice(
+        body.action === 'archive'
+          ? body.archive
+            ? 'Archive protection enabled.'
+            : 'Archive protection removed.'
+          : 'Saved.',
+      );
+      return updated;
+    } catch (err) {
+      setError(message(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="cvp">
+      {book ? (
+        <fieldset disabled={busy}>
+          {mode === 'library' ? (
+            <Library channels={channels} book={book} save={save} />
+          ) : mode === 'settings' ? (
+            <Manager book={book} save={save} />
+          ) : (
+            <ChannelEditor id={channelId!} book={book} save={save} />
+          )}
+        </fieldset>
+      ) : (
+        !error && <p>Loading policies…</p>
+      )}
+      {error && <p role="alert">{error}</p>}
+      <div role="status">{busy ? 'Saving…' : notice}</div>
+    </div>
+  );
+}
+export default function ChannelPolicies(props: Mode) {
+  const admin = useIsAdmin();
+  const [open, setOpen] = useState(false);
+  if (!admin) return null;
+  if (props.mode === 'channel')
+    return (
+      <div className="cvp-container">
+        <h2>Channel policy</h2>
+        <Editor key={props.channelId} {...props} />
+      </div>
+    );
+  if (props.mode === 'settings')
+    return (
+      <div className="info-box-item cvp-container" id="channel-profiles">
+        <h2>Channel profiles</h2>
+        <Editor {...props} />
+      </div>
+    );
+  return (
+    <details className="cvp-container cvp-library" onToggle={e => setOpen(e.currentTarget.open)}>
+      <summary>Channel archive protection</summary>
+      {open && <Editor {...props} />}
+    </details>
+  );
+}

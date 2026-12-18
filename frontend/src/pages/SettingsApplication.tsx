@@ -1,3 +1,4 @@
+import ChannelPolicies from '../components/ChannelPolicies';
 import WatchedCleanup from '../components/WatchedCleanup';
 import DownloadControls from '../components/DownloadControls';
 import { useEffect, useState } from 'react';
@@ -277,6 +278,7 @@ const SettingsApplication = () => {
                 />
               </div>
             </div>
+            <ChannelPolicies mode="settings" />
             <div className="info-box-item">
               <h2 id="downloads">Downloads</h2>
               <DownloadControls

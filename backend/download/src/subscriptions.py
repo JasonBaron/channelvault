@@ -45,6 +45,7 @@ class ChannelSubscription:
             auto_start=self.config["subscriptions"].get("auto_start", False),
             flat=self.config["subscriptions"].get("extract_flat", False),
         )
+        pending_handler.channel_scan = True
         added = pending_handler.parse_url_list()
 
         return added

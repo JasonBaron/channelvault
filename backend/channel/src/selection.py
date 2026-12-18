@@ -1,0 +1,241 @@
+"""One selector for subscription discovery and the read-only preview."""
+
+from datetime import datetime
+from time import time
+from zoneinfo import ZoneInfo
+
+from channel.src.remote_query import get_last_channel_videos
+from common.src.env_settings import EnvironmentSettings
+from common.src.es_connect import IndexPaginate
+
+
+def timestamp(value):
+    try:
+        return int(float(value))
+    except (TypeError, ValueError, OverflowError):
+        return 0
+
+
+def date_timestamp(value, pattern):
+    try:
+        date = datetime.strptime(value, pattern)
+        return int(
+            date.replace(tzinfo=ZoneInfo(EnvironmentSettings.TZ)).timestamp()
+        )
+    except (ValueError, TypeError):
+        return 0
+
+
+def published(entry, local):
+    # Older indexed videos can have a calendar date instead of epoch seconds.
+    known = local.get("published")
+    return (
+        timestamp(known)
+        or date_timestamp(known, "%Y-%m-%d")
+        or date_timestamp(entry.get("upload_date"), "%Y%m%d")
+        or timestamp(entry.get("timestamp"))
+    )
+
+
+def match_title(title, words):
+    return any(
+        s.strip().casefold() in title.casefold()
+        for s in words.split(",")
+        if s.strip()
+    )
+
+
+def reason(p, item, local, when, now):
+    if item.get("live_status") in ("is_live", "is_upcoming") or when > now:
+        return "Upcoming or live"
+    access = item.get("availability")
+    if access in ("private", "needs_auth"):
+        return "Access required"
+    if access in ("subscriber_only", "premium_only") and not p["members"]:
+        return "Members only"
+    if p["skip_watched"] and (local.get("player") or {}).get("watched"):
+        return "Already watched"
+    if p["days"] and not when:
+        return "Unknown upload date"
+    if p["days"] and now - when > p["days"] * 86400:
+        return "Outside date range"
+    return content_reason(p, item, local)
+
+
+def content_reason(p, item, local):
+    title = item.get("title") or local.get("title") or ""
+    if p["include"] and not match_title(title, p["include"]):
+        return "Missing keyword"
+    if match_title(title, p["exclude"]):
+        return "Excluded keyword"
+    seconds = timestamp(
+        item.get("duration") or (local.get("player") or {}).get("duration")
+    )
+    if (p["minimum"] or p["maximum"]) and not seconds:
+        return "Unknown duration"
+    if (
+        seconds < p["minimum"] * 60
+        or p["maximum"]
+        and seconds > p["maximum"] * 60
+    ):
+        return "Outside duration range"
+    return ""
+
+
+def choose(p, items, known, now=None):
+    now = int(time()) if now is None else now
+    rows = []
+    seen = set()
+    for entry in items:
+        key = entry.get("id")
+        if not key or key in seen or not p.get(entry["vid_type"]):
+            continue
+        seen.add(key)
+        local = known.get(key, {})
+        when = published(entry, local)
+        rows.append((when, entry, local))
+    rows.sort(key=lambda entry: -entry[0])
+    chosen = []
+    report = []
+    slots = 0
+    for when, item, local in rows:
+        status = reason(p, item, local, when, now)
+        if not status and p["limit"] and slots >= p["limit"]:
+            status = "Outside newest limit"
+        if not status:
+            slots += 1
+            status = local.get("_state", "New")
+            if status == "New":
+                chosen.append(item)
+        report.append(
+            {
+                "id": item["id"],
+                "title": item.get("title") or item["id"],
+                "reason": status,
+                "date": when,
+            }
+        )
+    return chosen, report
+
+
+def discover(channel, queries, config, rules, known, stopped=lambda: False):
+    items = []
+    for kind, depth in queries:
+        if stopped():
+            return [], []
+        if not rules[kind.value]:
+            continue
+        items.extend(
+            get_last_channel_videos(
+                channel,
+                config,
+                limit=depth,
+                query_filter=kind,
+                policy_scan=True,
+            )
+        )
+    if rules["playlists"]:
+        ids = playlist_members(channel, rules["playlists"])
+        items = [item for item in items if item.get("id") in ids]
+    return choose(rules, items, known)
+
+
+def playlist_members(channel, names):
+    """Match a channel's indexed playlists by exact name or source ID."""
+    wanted = {
+        word.strip().casefold() for word in names.split(",") if word.strip()
+    }
+    lists = IndexPaginate(
+        "ta_playlist",
+        {
+            "query": {"match": {"playlist_channel_id": channel}},
+            "_source": [
+                "playlist_id",
+                "playlist_channel_id",
+                "playlist_name",
+                "playlist_entries",
+            ],
+        },
+    ).get_results()
+    return {
+        entry["youtube_id"]
+        for row in lists
+        if row.get("playlist_channel_id") == channel
+        and (
+            row["playlist_id"].casefold() in wanted
+            or row["playlist_name"].casefold() in wanted
+        )
+        for entry in row.get("playlist_entries", [])
+        if entry.get("youtube_id")
+    }
+
+
+def catalog(saved, pending, ignored):
+    return {
+        row["youtube_id"]: {**row, "_state": state}
+        for state, rows in (
+            ("Ignored", ignored),
+            ("Queued", pending),
+            ("Saved", saved),
+        )
+        for row in rows
+    }
+
+
+def protected(v, rule):
+    player = v.get("player") or {}
+    if v.get("pinned") or v.get("favorite") or player.get("progress"):
+        return "Protected"
+    if rule["protect"] and not player.get("watched"):
+        return "Unwatched"
+    return ""
+
+
+def retention(rows, rule, archive, now=None):
+    """Review only. No calls here can delete a file or modify a queue."""
+    now = int(time()) if now is None else now
+    mode, n = rule["mode"], rule["value"]
+    ordered = sorted(
+        rows,
+        key=lambda v: (-timestamp(v.get("date_downloaded")), v["youtube_id"]),
+    )
+    report = []
+    space = sum(
+        timestamp(v.get("media_size")) for v in ordered if protected(v, rule)
+    )
+    for i, v in enumerate(ordered):
+        player = v.get("player") or {}
+        date = timestamp(v.get("date_downloaded"))
+        size = timestamp(v.get("media_size"))
+        watched = timestamp(player.get("watched_date"))
+        if archive:
+            status = "Archive protected"
+        elif mode == "forever":
+            status = "Keep"
+        elif protection := protected(v, rule):
+            status = protection
+        elif mode == "watched" and not (player.get("watched") and watched):
+            status = "No watch date"
+        elif mode == "days" and not date or mode == "gb" and not size:
+            status = "Missing metadata"
+        elif (
+            (mode == "days" and now - date >= n * 86400)
+            or (mode == "watched" and now - watched >= n * 86400)
+            or (mode == "count" and i >= n)
+            or (mode == "gb" and space + size > n * 10**9)
+        ):
+            status = "Review"
+        else:
+            status = "Keep"
+        if status != "Review" and not protected(v, rule):
+            space += size
+        report.append(
+            {
+                "id": v["youtube_id"],
+                "title": v.get("title", ""),
+                "reason": status,
+                "size": size,
+                "date": date,
+            }
+        )
+    return report

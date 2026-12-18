@@ -1,9 +1,11 @@
 """all channel API urls"""
 
 from channel import views
+from channel.policy_api import PolicyView
 from django.urls import path
 
 urlpatterns = [
+    path("policies/", PolicyView.as_view(), name="channel-policies"),
     path(
         "",
         views.ChannelApiListView.as_view(),

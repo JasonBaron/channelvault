@@ -1,0 +1,133 @@
+"""Administrator profile editing and preview."""
+
+from appsettings.src.config import AppConfig
+from channel.src.policies import (
+    BASE,
+    KEEP,
+    Conflict,
+    archived,
+    check_channel,
+    effective,
+    read_book,
+    require,
+    update,
+    validate,
+)
+from channel.src.remote_query import ScanUnavailable, VideoQueryBuilder
+from channel.src.selection import catalog, discover, retention
+from common.src.es_connect import ElasticWrap, IndexPaginate
+from common.src.helper import get_channels
+from common.views_base import AdminOnly, ApiBaseView
+from django.utils import timezone
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+from task.src.download_window import download_window
+from video.src.constants import VideoTypeEnum
+
+
+def get_channel(cid):
+
+    check_channel(cid)
+    doc, code = ElasticWrap(f"ta_channel/_doc/{cid}").get()
+    require(
+        code == 200 and doc.get("_source", {}).get("channel_id") == cid,
+        "Channel unavailable. Reload and try again.",
+    )
+    return doc["_source"]
+
+
+def preview(book, data):
+    cid = data.get("channel")
+    doc = get_channel(cid)
+    rules = validate(data.get("rules", effective(book, cid)))
+    saved = IndexPaginate(
+        "ta_video",
+        {
+            "query": {"term": {"channel.channel_id": cid}},
+            "_source": [
+                "youtube_id",
+                "title",
+                "player",
+                "media_size",
+                "date_downloaded",
+                "published",
+                "pinned",
+                "favorite",
+            ],
+        },
+    ).get_results()
+    if data["action"] == "retention":
+        rule = rules["retention"] or book["retention"] or KEEP
+        return retention(saved, rule, archived(book, cid))
+    queue = IndexPaginate(
+        "ta_download",
+        {
+            "query": {"term": {"channel_id": cid}},
+            "_source": ["youtube_id", "published", "status", "title"],
+        },
+    ).get_results()
+    known = catalog(
+        saved,
+        [v for v in queue if v["status"] == "pending"],
+        [v for v in queue if v["status"] == "ignore"],
+    )
+    config = AppConfig().config
+    tabs = [
+        VideoTypeEnum(x)
+        for x in doc["channel_tabs"]
+        if x in VideoTypeEnum.values_known()
+    ]
+    queries = VideoQueryBuilder(
+        config, doc.get("channel_overwrites")
+    ).build_queries(tabs)
+    _, report = discover(cid, queries, config, rules, known)
+    return report
+
+
+class PolicyView(ApiBaseView):
+    """Manage policy settings and preview subscription scans."""
+
+    permission_classes = [IsAuthenticated, AdminOnly]
+
+    def get(self, request):
+        if request.query_params.get("channels") == "1":
+            channels = get_channels(False, ["channel_id", "channel_name"])
+            return Response({"channels": channels})
+        return Response(
+            {
+                **read_book(),
+                "base": BASE,
+                "window": download_window(),
+                "zone": str(timezone.get_default_timezone()),
+            }
+        )
+
+    def post(self, request):
+        try:
+            data = request.data
+            require(isinstance(data, dict))
+            if data.get("action") in ("preview", "retention"):
+                return Response({"rows": preview(read_book(), data)})
+            if data.get("action") == "apply":
+                ids = data.get("channels")
+                require(isinstance(ids, list) and 0 < len(ids) <= 100)
+                available = {
+                    c["channel_id"]
+                    for c in get_channels(False, ["channel_id"])
+                }
+                require(
+                    all(isinstance(c, str) and c in available for c in ids),
+                    "Reload the channel list.",
+                )
+            if data.get("action") in ("archive", "assign"):
+                get_channel(data.get("channel"))
+            return Response(update(data))
+        except ScanUnavailable as exc:
+            return Response({"error": str(exc)}, status=502)
+        except Conflict:
+            return Response(
+                {"error": "Settings changed elsewhere. Reload before saving."},
+                status=409,
+            )
+        except ValueError as exc:
+            return Response({"error": str(exc)}, status=400)
