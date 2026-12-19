@@ -1,3 +1,4 @@
+import { ExperimentalActions } from '../components/Experiments';
 import { useEffect, useState } from 'react';
 import loadBackupList, { BackupListType } from '../api/loader/loadBackupList';
 import SettingsNavigation from '../components/SettingsNavigation';
@@ -69,6 +70,7 @@ const SettingsActions = () => {
         <div className="title-bar">
           <h1>Actions</h1>
         </div>
+        <ExperimentalActions />
         <div className="settings-group">
           <h2>Manual media files import.</h2>
           <p>

@@ -1,5 +1,6 @@
 """Admin-only media processing controls."""
 
+from appsettings import features
 from channel.src.policies import Conflict, read_book
 from common.views_base import AdminOnly, ApiBaseView
 from django.utils import timezone
@@ -27,15 +28,18 @@ class ProcessingView(ApiBaseView):
                 return Response(
                     {"error": "Library search unavailable."}, status=503
                 )
+        trials_enabled = features.enabled(features.TRIALS)
         with queue.state(False) as data:
             plan = data["plan"]
             data["jobs"] = [
                 {k: v for k, v in job.items() if k != "fingerprint"}
                 for job in data["jobs"]
+                if trials_enabled
             ]
         return Response(
             {
                 **data,
+                "trials_enabled": trials_enabled,
                 **hardware.inspect(),
                 "groups": list(GROUPS),
                 "profiles": {
@@ -43,34 +47,29 @@ class ProcessingView(ApiBaseView):
                 },
                 "zone": str(timezone.get_default_timezone()),
                 "open": queue.open_now(plan),
-            }
+            },
+            headers={"Cache-Control": "private, no-store"},
         )
 
     @extend_schema(request=dict, responses={200: dict})
     def post(self, request):
+        action = (
+            request.data.get("action")
+            if isinstance(request.data, dict)
+            else None
+        )
+        if action in (
+            "add",
+            "hold",
+            "resume",
+            "cancel",
+        ) and not features.enabled(features.TRIALS):
+            return Response({"error": "Trials are disabled."}, status=404)
         try:
-            if (
-                isinstance(request.data, dict)
-                and request.data.get("action") == "test-encoders"
-            ):
-                with queue.lock("runner", False) as acquired:
-                    if not acquired:
-                        raise ValueError(
-                            "Processing is busy. Try after the current batch."
-                        )
-                    results = hardware.inspect(force=True)
-                cards = results["devices"][1:]
-                passed = sum(d["status"] == "passed" for d in cards)
-                message = (
-                    f"HEVC check passed on {passed} of {len(cards)} GPUs."
-                    if cards
-                    else results["gpu_warning"]
-                )
-                return Response({"ok": True, "message": message})
+            if action == "test-encoders":
+                return check_encoders()
             message = None
-            if isinstance(request.data, dict) and request.data.get(
-                "action"
-            ) in ("previews", "preview-add", "preview-remove"):
+            if action in ("previews", "preview-add", "preview-remove"):
                 message = previews.submit(request.data)
             else:
                 queue.submit(
@@ -92,3 +91,20 @@ class ProcessingView(ApiBaseView):
         except Exception:
             queue.LOG.exception("Immediate dispatch failed. Beat will retry.")
         return Response({"ok": True, "message": message})
+
+
+def check_encoders():
+    with queue.lock("runner", False) as acquired:
+        if not acquired:
+            raise ValueError(
+                "Processing is busy. Try after the current batch."
+            )
+        results = hardware.inspect(force=True)
+    cards = results["devices"][1:]
+    passed = sum(d["status"] == "passed" for d in cards)
+    message = (
+        f"HEVC check passed on {passed} of {len(cards)} GPUs."
+        if cards
+        else results["gpu_warning"]
+    )
+    return Response({"ok": True, "message": message})

@@ -6,17 +6,18 @@ import os
 import shutil
 import subprocess
 from datetime import datetime
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import django
 import pytest
 
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
 django.setup()
+from appsettings import features
 from channel.src.policies import BUILTINS, Conflict
 from common.src.env_settings import EnvironmentSettings as Env
 from django_celery_beat.models import PeriodicTask
-from rest_framework.test import APIRequestFactory
+from rest_framework.test import APIRequestFactory, force_authenticate
 from stats.processing_view import ProcessingView
 from stats.src import processing as q
 from stats.src import processing_trials as trials
@@ -84,6 +85,7 @@ def test_capacity():
 
 @pytest.mark.django_db
 def test_schedule(folder):
+    enable_trials()
     with patch.object(
         trials, "describe", return_value=dict(video="v", fingerprint=[1])
     ):
@@ -186,6 +188,7 @@ def test_admin_api(folder):
         cmd = dict(action="save", plan=q.defaults()["plan"], revision=0)
         assert post(cmd).status_code == 200
         assert post(cmd).status_code == 409
+        enable_trials()
         assert post(dict(action="add", video="../etc")).status_code == 400
         assert post(dict(action="pause", paused="false")).status_code == 400
         assert post(dict(action="pause", paused=True)).status_code == 200
@@ -207,7 +210,51 @@ def test_hold_and_missing_gpu(folder):
         q.control(d, dict(action="cancel", id=row["id"]))
 
 
+def enable_trials():
+    marker = features.marker(features.TRIALS)
+    marker.parent.mkdir(exist_ok=True)
+    marker.touch()
+    return marker
+
+
+def test_hidden_trials(folder):
+    view = ProcessingView.as_view()
+    client = APIRequestFactory()
+    admin = Mock(is_authenticated=True, is_staff=True)
+    with q.state() as data:
+        q.add(data, dict(video="a", fingerprint=[1]), 25, "auto")
+        data["previews"] = {"enabled": True, "jobs": [{"status": "queued"}]}
+    with patch(
+        "stats.processing_view.read_book", return_value={"profiles": {}}
+    ), patch.object(q.hardware, "inspect", return_value={"devices": []}):
+        marker = enable_trials()
+        assert not features.enabled(features.TAKEOUT)
+        for expected in (True, False):
+            request = client.get("/")
+            force_authenticate(request, user=admin)
+            response = view(request)
+            assert response.data["trials_enabled"] is expected
+            assert bool(response.data["jobs"]) is expected
+            assert response.data["previews"]["enabled"]
+            marker.unlink(missing_ok=True)
+    for action in ("add", "hold", "resume", "cancel"):
+        request = client.post("/", {"action": action}, format="json")
+        force_authenticate(request, user=admin)
+        assert view(request).status_code == 404
+        with pytest.raises(ValueError, match="disabled"):
+            q.submit({"action": action}, ["cpu"], BUILTINS)
+    with patch("stats.src.previews.dispatch") as preview, patch.object(
+        q, "execute"
+    ) as run:
+        q.dispatch()
+        preview.assert_called_once()
+        run.assert_not_called()
+    with q.state(False) as data:
+        assert data["jobs"][0]["status"] == "queued"
+
+
 def test_interrupted_work(folder):
+    enable_trials()
     with q.state() as d:
         q.add(d, dict(video="a", fingerprint=[1]), 25, "auto")
         q.allocate(d, ["cpu"])

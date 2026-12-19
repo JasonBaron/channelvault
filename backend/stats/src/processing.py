@@ -12,6 +12,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from uuid import uuid4
 
+from appsettings import features
 from channel.src.policies import Conflict, require
 from common.src.env_settings import EnvironmentSettings as Env
 from django.db import close_old_connections
@@ -202,6 +203,8 @@ def wake():
 def submit(cmd, hardware, profiles):
     require(isinstance(cmd, dict) and isinstance(cmd.get("action"), str))
     action = cmd["action"]
+    if action not in ("pause", "save"):
+        require(features.enabled(features.TRIALS), "Trials are disabled.")
     if action == "add":
         entry = trials.describe(cmd.get("video"))
         wake()
@@ -265,6 +268,10 @@ def execute(job):
     mark(job, status=status, message=msg, finished=int(time.time()))
 
 
+def pending(jobs):
+    return any(j["status"] in ("running", "queued") for j in jobs)
+
+
 def dispatch():
     with lock("runner", False) as acquired:
         if not acquired:
@@ -272,13 +279,10 @@ def dispatch():
         from stats.src import previews
 
         with state(False) as data:
-            trials_waiting = any(
-                j["status"] in ("running", "queued") for j in data["jobs"]
+            trials_waiting = features.enabled(features.TRIALS) and pending(
+                data["jobs"]
             )
-            preview_waiting = any(
-                j["status"] in ("running", "queued")
-                for j in data.get("previews", {}).get("jobs", [])
-            )
+            preview_waiting = pending(data.get("previews", {}).get("jobs", []))
         if not trials_waiting:
             if preview_waiting:
                 previews.dispatch()
@@ -302,7 +306,11 @@ def dispatch():
                     )
             if data["paused"] or not open_now(data["plan"]):
                 return
-            batch = allocate(data, ids)
+            batch = (
+                allocate(data, ids)
+                if features.enabled(features.TRIALS)
+                else []
+            )
         if batch:
             with ThreadPoolExecutor(max_workers=len(batch)) as pool:
                 list(pool.map(execute, batch))

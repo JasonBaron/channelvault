@@ -1,9 +1,11 @@
 """all app settings API urls"""
 
 from appsettings import views, views_mb
+from appsettings.features import FeatureFlagsView
 from django.urls import path
 
 urlpatterns = [
+    path("features/", FeatureFlagsView.as_view(), name="api-features"),
     path(
         "speed-test/",
         views.SpeedTestView.as_view(),

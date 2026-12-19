@@ -2,6 +2,12 @@
 
 This is a working record of trials and proposed behavior. ChannelVault does not yet re-encode downloads automatically, send community statistics or submit media to Scriberr.
 
+## Optional video trials
+
+Under **Settings > Application > Experimental features**, an administrator can enable **Video compression trials** for all admins. This is off by default. The **Processing** page then offers temporary HEVC samples. These are lossy tests. They never replace library files. Reference results do not measure savings in your library.
+
+Disabling trials hides the controls and stops new batches. An active batch can finish. Waiting jobs and results are kept. Enabling trials again lets queued jobs run under the saved schedule. Timeline previews have a separate switch. Both experimental settings persist in the mounted cache under `/cache/features`.
+
 ## Run a local comparison
 
 Use [the comparison script](../tools/compare_hevc.py) on a local Docker host with Python 3.10 or newer and a trusted ChannelVault Linux image already installed. It uses the image of the running `tubearchivist` container. Set `--app NAME` or `--image LOCAL_IMAGE` to change that. No changes to the running service or its GPU allocation are needed. Use a host path on the same machine as the Docker daemon. Windows users need a Linux environment.

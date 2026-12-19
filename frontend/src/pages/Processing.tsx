@@ -38,6 +38,7 @@ type Job = {
 };
 type Preview = Pick<Job, 'video' | 'title' | 'status' | 'message'> & { key: string };
 type Snapshot = {
+  trials_enabled?: boolean;
   gpu_warning?: string;
   previews?: { enabled: boolean; jobs: Preview[] };
   devices: Device[];
@@ -69,7 +70,7 @@ type Target = (typeof targets)[number];
 const message = (e: unknown) =>
   (e as { message?: string })?.message || 'Request failed. Try again.';
 async function request<T>(path: string, body?: Action) {
-  const res = await APIClient<T>(path, body ? { method: 'POST', body } : {});
+  const res = await APIClient<T>(path, body ? { method: 'POST', body } : { cache: 'no-store' });
   if (res.status !== 200 || !res.data)
     throw Error(res.error?.error || 'Request failed. Check server logs.');
   return res.data;
@@ -359,39 +360,45 @@ function Planner({
             </div>
             <WindowBar plan={p} />
             <small>
-              Days refer to the window start. Running trials and previews can finish after closing.
-              Downloads keep their own schedule.
+              Days refer to the window start. Active jobs can finish after closing. Downloads keep
+              their own schedule.
             </small>
           </>
         ) : (
           <small>
-            Queued trials and previews can start at any time. Disabling the window releases waiting
-            jobs unless paused.
+            Queued jobs can start at any time. Disabling the window releases waiting jobs unless
+            paused.
           </small>
         )}
       </section>
       <div className="mp-row">
         <h2>Hardware</h2>
-        <label>
-          Parallel jobs
-          <select
-            value={p.parallel}
-            onChange={e => edit({ ...p, parallel: Number(e.target.value) })}
-          >
-            {[1, 2, 3]
-              .filter(i => i <= Math.max(1, p.devices.length))
-              .map(i => (
-                <option key={i}>{i}</option>
-              ))}
-          </select>
-        </label>
+        {data.trials_enabled && (
+          <label>
+            Parallel jobs
+            <select
+              value={p.parallel}
+              onChange={e => edit({ ...p, parallel: Number(e.target.value) })}
+            >
+              {[1, 2, 3]
+                .filter(i => i <= Math.max(1, p.devices.length))
+                .map(i => (
+                  <option key={i}>{i}</option>
+                ))}
+            </select>
+          </label>
+        )}
       </div>
       <DeviceList data={data} plan={p} edit={edit} />
-      <Assignments data={data} plan={p} />
-      <small>
-        One trial per device. Automatic assignments use selection order. NVIDIA visibility alone
-        does not guarantee driver compatibility.
-      </small>
+      {data.trials_enabled && (
+        <>
+          <Assignments data={data} plan={p} />
+          <small>
+            One trial per device. Automatic assignments use selection order. NVIDIA visibility alone
+            does not guarantee driver compatibility.
+          </small>
+        </>
+      )}
       <details className="mp-box">
         <summary>Show types and default profiles</summary>
         <p>
@@ -503,10 +510,16 @@ function Library({
   }
   return (
     <details className="mp-box">
-      <summary>Choose a library video · {target}% trial target</summary>
+      <summary>
+        Choose a library video{data.trials_enabled && <> · {target}% trial target</>}
+      </summary>
       <p>
-        Trials compare three short clips from a 1080p or smaller SDR H.264 video with AAC audio.
-        Timeline previews only need a readable MP4 video. Originals stay in place.
+        {data.trials_enabled &&
+          'Trials re-encode three temporary clips with quality loss. Choose a 1080p or smaller SDR H.264 video with AAC audio. '}
+        {data.previews?.enabled
+          ? 'Queue timeline previews for MP4 videos.'
+          : 'Search by video or channel to review profile suggestions.'}{' '}
+        Originals stay in place.
       </p>
       <form
         className="mp-flex"
@@ -523,22 +536,24 @@ function Library({
           onChange={e => setTerm(e.target.value)}
         />
         <button disabled={working}>{term ? 'Search' : 'Show recent'}</button>
-        <label>
-          Encoder
-          <select value={choice} onChange={e => setChoice(e.target.value)}>
-            <option value="auto">Automatic</option>
-            {missingChoice && (
-              <option disabled value={choice}>
-                Device unavailable
-              </option>
-            )}
-            {encoders.map(d => (
-              <option key={d.id} value={d.id}>
-                {d.name}
-              </option>
-            ))}
-          </select>
-        </label>
+        {data.trials_enabled && (
+          <label>
+            Encoder
+            <select value={choice} onChange={e => setChoice(e.target.value)}>
+              <option value="auto">Automatic</option>
+              {missingChoice && (
+                <option disabled value={choice}>
+                  Device unavailable
+                </option>
+              )}
+              {encoders.map(d => (
+                <option key={d.id} value={d.id}>
+                  {d.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
       </form>
       {error && <p role="alert">{error}</p>}
       {result && !result.rows.length && <p>No matching videos.</p>}
@@ -570,19 +585,21 @@ function Library({
                     Queue previews
                   </button>
                 )}
-                <button
-                  disabled={busy || working || !encoders.length || missingChoice}
-                  onClick={() =>
-                    void submit({
-                      action: 'add',
-                      video: r.video,
-                      target: Number(target),
-                      device: choice,
-                    })
-                  }
-                >
-                  Queue trial
-                </button>
+                {data.trials_enabled && (
+                  <button
+                    disabled={busy || working || !encoders.length || missingChoice}
+                    onClick={() =>
+                      void submit({
+                        action: 'add',
+                        video: r.video,
+                        target: Number(target),
+                        device: choice,
+                      })
+                    }
+                  >
+                    Queue trial
+                  </button>
+                )}
               </>
             )}
           </div>
@@ -663,7 +680,7 @@ function Timeline({
             player timeline to see thumbnails.
           </p>
           <small>
-            One CPU job at a time after trials ·{' '}
+            One CPU job at a time ·{' '}
             {data.plan.enabled
               ? data.plan.start + ' to ' + data.plan.end + ' ' + data.zone
               : 'Manual queue'}{' '}
@@ -910,20 +927,36 @@ function Dashboard() {
         <>
           <div className="mp-row">
             <b>
-              {data.paused ? 'Paused' : data.open ? 'Accepting jobs' : 'Waiting for window'} ·{' '}
-              {p.parallel} parallel {p.parallel === 1 ? 'trial' : 'trials'}
+              {data.paused ? 'Paused' : data.open ? 'Accepting jobs' : 'Waiting for window'}
+              {data.trials_enabled && (
+                <>
+                  {' '}
+                  · {p.parallel} parallel {p.parallel === 1 ? 'trial' : 'trials'}
+                </>
+              )}
             </b>
             <button onClick={() => switchTo(true)}>
               {p.enabled ? p.start + ' to ' + p.end + ' · ' + data.zone : 'Manual starts'} · Edit
             </button>
           </div>
           <DeviceList data={data} plan={p} />
-          <Queue data={data} submit={submit} busy={busy} />
+          {data.trials_enabled ? (
+            <Queue data={data} submit={submit} busy={busy} />
+          ) : (
+            (data.paused || data.previews?.enabled) && (
+              <button
+                disabled={busy}
+                onClick={() => void submit({ action: 'pause', paused: !data.paused })}
+              >
+                {data.paused ? 'Resume queue' : 'Pause new starts'}
+              </button>
+            )
+          )}
           <Timeline data={data} submit={submit} busy={busy} />
           <Library data={data} target={target} submit={submit} busy={busy} />
         </>
       )}
-      <Reference target={target} set={setTarget} />
+      {data.trials_enabled && <Reference target={target} set={setTarget} />}
       <small>
         Original files protected · Archive channels excluded · Refreshes every 10 seconds
       </small>

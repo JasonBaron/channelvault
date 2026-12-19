@@ -70,31 +70,13 @@ function Results({ report, si }: { report: Report; si: boolean }) {
       )}
       {report.largest.length > 0 && (
         <details>
-          <summary>Largest files and lossless compression test</summary>
-          <p>
-            We tested up to 3 MiB from each of the five largest files with zlib. These results
-            describe only the samples. Compressing an archive can prevent direct playback.
-          </p>
-          {report.largest.map(f => {
-            const change =
-              f.sample && f.compressed !== undefined
-                ? (100 * (f.sample - f.compressed)) / f.sample
-                : null;
-            return (
-              <div key={f.path} className="cv-audit-row">
-                <strong>{size(f.size)}</strong> ·{' '}
-                {change === null
-                  ? 'Sample unavailable'
-                  : Math.abs(change) < 0.05
-                    ? 'Sample size unchanged'
-                    : 'Sample ' +
-                      Math.abs(change).toFixed(1) +
-                      '% ' +
-                      (change > 0 ? 'smaller' : 'larger')}
-                <code>{f.path}</code>
-              </div>
-            );
-          })}
+          <summary>Largest files</summary>
+          {report.largest.map(f => (
+            <div key={f.path} className="cv-audit-row">
+              <strong>{size(f.size)}</strong>
+              <code>{f.path}</code>
+            </div>
+          ))}
         </details>
       )}
     </>

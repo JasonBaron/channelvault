@@ -12,54 +12,75 @@ function Result({ report: r }: { report: Report }) {
       <h3>{r.name}</h3>
       <p>
         {r.rows.length.toLocaleString()} {r.history ? 'unique videos' : 'playlist positions'} ·{' '}
-        {r.repeated} {r.history ? 'repeat plays' : 'repeated entries'} · {r.skipped} skipped
+        {r.repeated.toLocaleString()} {r.history ? 'repeat plays' : 'repeated entries'} ·{' '}
+        {r.skipped.toLocaleString()} skipped
       </p>
-      <div className="cv-pills">
-        {['', ...Object.keys(r.counts)].map(key => (
-          <button
-            key={key}
-            type="button"
-            aria-pressed={filter === key}
-            onClick={() => {
-              setFilter(key);
-              setPage(0);
-            }}
-          >
-            {key || 'All'} {key ? r.counts[key] : r.rows.length}
-          </button>
+      <div className="cv-counts">
+        {Object.entries(r.counts).map(([key, count]) => (
+          <div key={key}>
+            <b>
+              {key === 'Saved'
+                ? 'In library · Unwatched'
+                : key === 'Missing'
+                  ? 'Outside library and queue'
+                  : key === 'Watched'
+                    ? 'Already marked watched'
+                    : key}
+            </b>
+            <span>{count.toLocaleString()}</span>
+          </div>
         ))}
       </div>
-      {shown.slice(page * 20, page * 20 + 20).map(row => (
-        <div className="cv-match" key={row.position}>
-          <div>
-            <b>
-              {r.history ? '' : row.position + '. '}
-              {row.title || row.id}
-            </b>
-            <small>
-              {row.title ? row.id + ' · ' : ''}
-              {row.date ? row.date.slice(0, 10) : ''}
-              {row.count > 1 ? ' · ' + row.count + ' plays' : ''}
-            </small>
-          </div>
-          <strong>{row.status}</strong>
-        </div>
-      ))}
-      {shown.length > 20 && (
+      <details>
+        <summary>Review individual videos</summary>
         <div className="cv-pills">
-          <button type="button" disabled={!page} onClick={() => setPage(page - 1)}>
-            Previous
-          </button>
-          Page {page + 1} of {Math.ceil(shown.length / 20)}
-          <button
-            type="button"
-            disabled={(page + 1) * 20 >= shown.length}
-            onClick={() => setPage(page + 1)}
-          >
-            Next
-          </button>
+          {['', ...Object.keys(r.counts)].map(key => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={filter === key}
+              onClick={() => {
+                setFilter(key);
+                setPage(0);
+              }}
+            >
+              {key === 'Missing' ? 'Outside library' : key || 'All'}{' '}
+              {(key ? r.counts[key] : r.rows.length).toLocaleString()}
+            </button>
+          ))}
         </div>
-      )}
+        {shown.slice(page * 20, page * 20 + 20).map(row => (
+          <div className="cv-match" key={row.position}>
+            <div>
+              <b>
+                {r.history ? '' : row.position + '. '}
+                {row.title || row.id}
+              </b>
+              <small>
+                {row.title ? row.id + ' · ' : ''}
+                {row.date ? row.date.slice(0, 10) : ''}
+                {row.count > 1 ? ' · ' + row.count + ' plays' : ''}
+              </small>
+            </div>
+            <strong>{row.status === 'Missing' ? 'Outside library' : row.status}</strong>
+          </div>
+        ))}
+        {shown.length > 20 && (
+          <div className="cv-pills">
+            <button type="button" disabled={!page} onClick={() => setPage(page - 1)}>
+              Previous
+            </button>
+            Page {page + 1} of {Math.ceil(shown.length / 20)}
+            <button
+              type="button"
+              disabled={(page + 1) * 20 >= shown.length}
+              onClick={() => setPage(page + 1)}
+            >
+              Next
+            </button>
+          </div>
+        )}
+      </details>
     </section>
   );
 }
@@ -106,15 +127,9 @@ export default function TakeoutPreview({ load }: { load: () => Promise<Record<st
   }
   return (
     <div className="settings-group cv-takeout">
-      <small>YOUTUBE · PREVIEW ONLY</small>
-      <h2>Watch history &amp; playlists</h2>
       <p>
-        Select an extracted watch-history.json or watch-history.html and individual playlist CSV
-        files. JSON includes more detail.
-      </p>
-      <p>
-        Files stay in this browser. A play may be partial. Nothing is marked watched, queued,
-        deleted or added to playlists.
+        Choose watch-history.json, watch-history.html or playlist CSV files. Files stay in your
+        browser. No changes are made.
       </p>
       <div className="cv-pills">
         <label>
@@ -143,12 +158,6 @@ export default function TakeoutPreview({ load }: { load: () => Promise<Record<st
           {s}
         </p>
       ))}
-      {reports.length > 0 && (
-        <p>
-          Watched and Saved are in your library. Missing means the ID was absent from both the
-          library and queue. Skipped entries could not be matched by ID.
-        </p>
-      )}
       {reports.map((r, i) => (
         <Result key={batch + '-' + i} report={r} />
       ))}

@@ -1,3 +1,4 @@
+import { ExperimentalSettings } from '../components/Experiments';
 import ChannelPolicies from '../components/ChannelPolicies';
 import WatchedCleanup from '../components/WatchedCleanup';
 import DownloadControls from '../components/DownloadControls';
@@ -797,6 +798,7 @@ const SettingsApplication = () => {
             </div>
           </div>
         )}
+        <ExperimentalSettings />
       </div>
 
       <PaginationDummy />

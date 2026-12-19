@@ -1,5 +1,6 @@
 """The browser compares exports locally. No upload or write route."""
 
+from appsettings.features import TAKEOUT, enabled
 from common.views_base import AdminOnly, ApiBaseView
 from drf_spectacular.utils import extend_schema
 from requests import RequestException
@@ -13,6 +14,8 @@ class TakeoutInventoryView(ApiBaseView):
 
     @extend_schema(responses={200: dict})
     def get(self, request):
+        if not enabled(TAKEOUT):
+            return Response({"error": "Preview disabled."}, status=404)
         try:
             states = inventory()
         except (RequestException, KeyError, ValueError, TypeError):
