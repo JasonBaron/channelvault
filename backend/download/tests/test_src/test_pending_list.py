@@ -2,6 +2,8 @@
 
 from datetime import datetime, timezone
 
+import pytest
+from common.src.env_settings import EnvironmentSettings
 from download.src.queue import PendingList
 
 
@@ -23,7 +25,11 @@ def test_returns_timestamp_if_present():
     assert result == 1508457600
 
 
-def test_returns_iso_date_if_upload_date_present():
+@pytest.mark.parametrize(
+    "zone, utc_hour", [("UTC", 0), ("America/New_York", 4)]
+)
+def test_returns_iso_date_if_upload_date_present(monkeypatch, zone, utc_hour):
+    monkeypatch.setattr(EnvironmentSettings, "TZ", zone)
     video_data = {"upload_date": "20171020"}
     result = PendingList._extract_published(video_data)
 
@@ -31,7 +37,7 @@ def test_returns_iso_date_if_upload_date_present():
     assert dt.year == 2017
     assert dt.month == 10
     assert dt.day == 20
-    assert dt.hour == 0
+    assert dt.hour == utc_hour
     assert dt.minute == 0
     assert dt.second == 0
 

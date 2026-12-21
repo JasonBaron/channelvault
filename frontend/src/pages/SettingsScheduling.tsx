@@ -1,3 +1,4 @@
+import SubscriptionSchedule from '../components/SubscriptionSchedule';
 import '../components/DownloadSchedule.css';
 import DownloadSchedule from '../components/DownloadSchedule';
 import Notifications from '../components/Notifications';
@@ -52,7 +53,6 @@ const SettingsScheduling = () => {
   const [appriseNotification, setAppriseNotification] =
     useState<ApiResponseType<AppriseNotificationType>>();
 
-  const [updateSubscribed, setUpdateSubscribed] = useState<string | undefined>();
   const [checkReindex, setCheckReindex] = useState<string | undefined>();
   const [checkReindexDays, setCheckReindexDays] = useState<number | undefined>();
   const [thumbnailCheck, setThumbnailCheck] = useState<string | undefined>();
@@ -61,7 +61,6 @@ const SettingsScheduling = () => {
   const [notificationUrl, setNotificationUrl] = useState<string | undefined>();
   const [notificationTask, setNotificationTask] = useState<AppriseTaskNameType | string>('');
   const [checkReindexError, setCheckReindexError] = useState<string | null>(null);
-  const [updateSubscribedError, setUpdateSubscribedError] = useState<string | null>(null);
   const [thumnailCheckError, setThumnailCheckError] = useState<string | null>(null);
   const [zipBackupError, setZipBackupError] = useState<string | null>(null);
   const [testNotificationMessage, setTestNotificationMessage] = useState<{
@@ -80,14 +79,9 @@ const SettingsScheduling = () => {
         setScheduleResponse(scheduleResponse);
         setAppriseNotification(appriseNotificationResponse);
 
-        const {
-          checkReindexSchedule,
-          runBackup,
-          thumbnailCheckSchedule,
-          updateSubscribedSchedule,
-        } = getGroupedSchedule(scheduleResponse);
+        const { checkReindexSchedule, runBackup, thumbnailCheckSchedule } =
+          getGroupedSchedule(scheduleResponse);
 
-        setUpdateSubscribed(updateSubscribedSchedule?.schedule || '');
         setCheckReindex(checkReindexSchedule?.schedule || '');
         setCheckReindexDays(checkReindexSchedule?.config?.days || 0);
         setThumbnailCheck(thumbnailCheckSchedule?.schedule || '');
@@ -157,62 +151,13 @@ const SettingsScheduling = () => {
             <p>Each task can start at most once per hour.</p>
           </details>
         </div>
-        <div className="settings-group">
-          <h2>Rescan Subscriptions</h2>
-          <div className="settings-item">
-            <p>
-              Current rescan schedule:{' '}
-              <span className="settings-current">
-                {!updateSubscribedSchedule && 'False'}
-                {updateSubscribedSchedule && (
-                  <>
-                    {updateSubscribedSchedule?.schedule}{' '}
-                    <Button
-                      label="Delete"
-                      data-schedule="update_subscribed"
-                      onClick={async () => {
-                        await deleteTaskSchedule('update_subscribed');
-
-                        setRefresh(true);
-                      }}
-                      className="danger-button"
-                    />
-                  </>
-                )}
-              </span>
-            </p>
-            <p>Periodically rescan your subscriptions:</p>
-
-            <input
-              type="text"
-              value={updateSubscribed}
-              onChange={e => {
-                setUpdateSubscribed(e.currentTarget.value);
-              }}
-            />
-            <Button
-              label="Save"
-              onClick={async () => {
-                try {
-                  await createTaskSchedule('update_subscribed', {
-                    schedule: updateSubscribed,
-                  });
-                  setUpdateSubscribedError('');
-                } catch (error) {
-                  const apiError = error as ApiError;
-                  if (apiError.status && apiError.message) {
-                    setUpdateSubscribedError(`Error ${apiError.status}: ${apiError.message}`);
-                  } else {
-                    setUpdateSubscribedError('An unexpected error occurred.');
-                  }
-                }
-                setUpdateSubscribed('');
-                setRefresh(true);
-              }}
-            />
-            {updateSubscribedError && <p className="danger-zone">{updateSubscribedError}</p>}
-          </div>
-        </div>
+        {scheduleResponse?.data && (
+          <SubscriptionSchedule
+            key={updateSubscribedSchedule?.schedule ?? 'manual'}
+            current={updateSubscribedSchedule}
+            refresh={() => setRefresh(true)}
+          />
+        )}
         <div className="settings-group">
           <h2>Refresh Metadata</h2>
           <div className="settings-item">

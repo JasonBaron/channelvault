@@ -23,6 +23,7 @@ from common.src.helper import (
 )
 from common.src.ta_redis import RedisQueue
 from common.src.urlparser import ParsedURLType
+from download.src import channel_order
 from download.src.history import Attempt, failure_reason, observe_window
 from download.src.queue import PendingList
 from download.src.yt_dlp_base import YtWrap
@@ -54,6 +55,7 @@ class VideoDownloader(DownloaderBase):
     """handle the video download functionality"""
 
     policy_start = None
+    rotating = False
 
     def __init__(self, task=False):
         super().__init__(task)
@@ -91,6 +93,8 @@ class VideoDownloader(DownloaderBase):
             print(f"{youtube_id}: Downloading video")
             self._notify(video_data, "Validate download format")
 
+            if self.rotating:
+                channel_order.started(channel_id, youtube_id)
             with Attempt(video_data, observed) as attempt:
                 self.failure = "Download failed"
                 success = self._dl_single_vid(youtube_id, channel_id)
@@ -172,6 +176,10 @@ class VideoDownloader(DownloaderBase):
                 {"timestamp": {"order": "asc"}},
             ],
         }
+        order = book.get("queue_order", policies.DEFAULT_QUEUE)
+        self.rotating = order["enabled"]
+        if self.rotating:
+            return channel_order.next_item(data["query"], order)
         path = "ta_download/_search"
         response, _ = ElasticWrap(path).get(data=data)
         if not response["hits"]["hits"]:

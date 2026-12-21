@@ -1,3 +1,4 @@
+import ChannelOrder from '../components/ChannelOrder';
 import useIsAdmin from '../functions/useIsAdmin';
 import LayoutPicker from '../components/LayoutPicker';
 import VaultIcon from '../components/VaultIcon';
@@ -257,6 +258,7 @@ const Download = () => {
             {admin && <Link to={Routes.SettingsScheduling}>Edit schedule</Link>}
           </div>
         )}
+        {admin && <ChannelOrder />}
         <div id="downloadControl" className="cv-actions">
           <button
             type="button"

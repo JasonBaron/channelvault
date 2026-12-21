@@ -3,6 +3,7 @@
 from appsettings.src.config import AppConfig
 from channel.src.policies import (
     BASE,
+    DEFAULT_QUEUE,
     KEEP,
     Conflict,
     archived,
@@ -23,6 +24,7 @@ from common.src.es_connect import ElasticWrap, IndexPaginate
 from common.src.helper import get_channels
 from common.views_base import AdminOnly, ApiBaseView
 from django.utils import timezone
+from download.src.channel_order import overview
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from task.src.download_window import download_window
@@ -89,6 +91,18 @@ class PolicyView(ApiBaseView):
     permission_classes = [IsAuthenticated, AdminOnly]
 
     def get(self, request):
+        if request.query_params.get("queue") == "1":
+            book = read_book()
+            order = book.get("queue_order", DEFAULT_QUEUE)
+            channels = get_channels(False, ["channel_id", "channel_name"])
+            return Response(
+                {
+                    "revision": book["revision"],
+                    "order": order,
+                    "channels": overview(channels, order),
+                },
+                headers={"Cache-Control": "private, no-store"},
+            )
         if request.query_params.get("channels") == "1":
             channels = get_channels(False, ["channel_id", "channel_name"])
             return Response({"channels": channels})

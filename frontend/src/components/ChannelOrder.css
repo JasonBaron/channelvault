@@ -1,0 +1,57 @@
+.cv-order {
+  background: var(--highlight-bg);
+  padding: 14px 16px;
+  margin: 12px 0;
+  border: 1px solid color-mix(in srgb, var(--main-font) 18%, transparent);
+  border-radius: 10px;
+}
+.cv-order summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--main-font);
+}
+.cv-order .cv-order-toggle {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+}
+.cv-order .cv-order-toggle input {
+  accent-color: var(--accent-font-dark);
+  width: 18px;
+  height: 18px;
+}
+.cv-order-list {
+  max-height: min(50vh, 420px);
+  overflow: auto;
+  margin: 12px 0;
+}
+.cv-order-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(118px, 0.32fr) minmax(170px, 0.44fr);
+  align-items: center;
+  gap: 10px;
+  padding: 12px 6px;
+  border-top: 1px solid color-mix(in srgb, var(--main-font) 18%, transparent);
+}
+.cv-order-row strong {
+  overflow-wrap: anywhere;
+}
+.cv-order-row small {
+  display: block;
+  margin-top: 4px;
+}
+.cv-order-row select {
+  min-width: 0;
+}
+.cv-order .button-box {
+  display: flex;
+  margin-top: 14px;
+}
+@media (max-width: 740px) {
+  .cv-order-row {
+    grid-template-columns: 2fr 3fr;
+  }
+  .cv-order-row > div {
+    grid-column: 1/-1;
+  }
+}

@@ -1,5 +1,6 @@
 """all download API views"""
 
+from channel.src.policies import read_book
 from common.serializers import (
     AsyncTaskResponseSerializer,
     ErrorResponseSerializer,
@@ -17,6 +18,7 @@ from download.serializers import (
     DownloadListSerializer,
     DownloadQueueItemUpdateSerializer,
 )
+from download.src.channel_order import remember_request
 from download.src.queue_interact import PendingInteract
 from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework.response import Response
@@ -277,6 +279,8 @@ class DownloadApiView(ApiBaseView):
         print(f"{video_id}: change status to {item_status}")
         PendingInteract(video_id, item_status).update_status()
         if item_status == "priority":
+            if read_book().get("queue_order", {}).get("enabled"):
+                remember_request(video_id)
             download_pending.delay(auto_only=True)
 
         return Response(data_serializer.data)

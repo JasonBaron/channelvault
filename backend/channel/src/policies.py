@@ -218,9 +218,31 @@ def change_link(book, data):
         del book["links"][channel]
 
 
+DEFAULT_QUEUE = {"enabled": False, "default": "newest", "channels": {}}
+
+
+def validate_order(order):
+    directions = ("newest", "oldest")
+    require(isinstance(order, dict) and set(order) == set(DEFAULT_QUEUE))
+    require(type(order["enabled"]) is bool and order["default"] in directions)
+    require(isinstance(order["channels"], dict))
+    for cid, prefs in order["channels"].items():
+        check_channel(cid)
+        require(
+            isinstance(prefs, dict) and prefs.keys() <= {"priority", "order"}
+        )
+        require(prefs.get("order", order["default"]) in directions)
+        priority = prefs.get("priority", 2)
+        require(type(priority) is int and priority in (1, 2, 3))
+    return order
+
+
 def change(book, data):
     action = data.get("action")
     key = data.get("id")
+    if action == "queue_order":
+        book["queue_order"] = validate_order(data.get("queue_order"))
+        return None
     if action == "profile":
         return save_profile(book, data)
     if action in ("reset", "remove"):
