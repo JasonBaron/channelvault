@@ -1,0 +1,69 @@
+name: ChannelVault security
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [develop, codex/portainer-trial]
+  pull_request:
+    branches: [develop]
+  schedule:
+    - cron: '37 11 * * 2'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cv-security-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  codeql:
+    if: github.repository == 'JasonBaron/channelvault'
+    name: CodeQL (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [actions, javascript-typescript, python]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          queries: security-extended
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
+        with:
+          category: /language:${{ matrix.language }}
+
+  compose:
+    if: github.repository == 'JasonBaron/channelvault'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Validate the isolated Portainer service
+        run: |
+          set -euo pipefail
+          export CV_REVISION="${GITHUB_SHA:0:12}"
+          docker compose -f compose.portainer.yaml config --format json > "$RUNNER_TEMP/compose.json"
+          jq -e --arg tag "channelvault-local:trial-$CV_REVISION" '
+            (.services | keys == ["channelvault-check"]) and
+            (.services["channelvault-check"] |
+              .image == $tag and .pull_policy == "never" and
+              .network_mode == "none" and .read_only == true and
+              .user == "65534:65534" and .cap_drop == ["ALL"] and
+              .security_opt == ["no-new-privileges:true"] and
+              ((.ports // []) | length == 0) and
+              ((.volumes // []) | length == 0) and
+              (.privileged != true) and (.build == null) and (.devices == null))
+          ' "$RUNNER_TEMP/compose.json"
