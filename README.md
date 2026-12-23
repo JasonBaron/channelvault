@@ -49,6 +49,7 @@ vi compose.yaml
 | --- | --- |
 | `TA_HOST` | The address you open in a browser, including the scheme and any nonstandard port, such as `http://media.local:8000`. |
 | `TA_USERNAME`, `TA_PASSWORD` | Initial administrator credentials. |
+| `CHANNELVAULT_SECRET_KEY_FILE` or `CHANNELVAULT_SECRET_KEY` | Optional for ChannelVault builds. Use one source for a private, randomly generated Django signing key of at least 50 characters. |
 | `TZ` | Your scheduling time zone, such as `America/New_York`. |
 | `ES_URL`, `ELASTIC_PASSWORD` | Elasticsearch address and password. The sample uses `http://archivist-es:9200`. |
 | `REDIS_CON` | Redis address. The sample uses `redis://archivist-redis:6379`. |
@@ -59,6 +60,10 @@ docker compose config --quiet &&
 docker compose up -d &&
 docker compose ps
 ```
+
+ChannelVault creates `.channelvault-signing-key` in the persistent cache on first start unless you supply a key. Keep this owner-only file private and back it up with the database. If your cache does not support hard links or Unix permissions, set `CHANNELVAULT_SECRET_KEY_FILE` to a mounted secret. All workers must share the same key. A missing or invalid configured secret stops startup.
+
+Upgrading from the password-derived key signs users out once and invalidates outstanding password reset links. Existing passwords still work.
 
 Open your configured address once the app is healthy. You can also build the application locally with the [Dockerfile](Dockerfile).
 

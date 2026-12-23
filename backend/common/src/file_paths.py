@@ -3,6 +3,7 @@
 import os
 import re
 from pathlib import Path
+from string import ascii_lowercase, digits
 
 
 def media_id(value: str) -> str:
@@ -23,13 +24,40 @@ def child_path(root, *parts: str) -> Path:
             r"[A-Za-z0-9_@+-][A-Za-z0-9_.@+-]{0,254}", part
         ):
             raise ValueError("Invalid file name")
-        candidate = candidate / part
-        if candidate.is_symlink():
-            raise ValueError("Linked files are not supported here")
-    real = os.path.realpath(candidate)
-    if not real.startswith(os.path.join(str(base), "")) or real == str(base):
+        # Only single validated components can be appended to this root.
+        name = os.path.basename(part)
+        if name != part:
+            raise ValueError("Invalid file name")
+        candidate = candidate / name
+
+    normalized = os.path.normpath(candidate)
+    prefix = os.path.join(str(base), "")
+    if not normalized.startswith(prefix) or normalized == str(base):
         raise ValueError("Invalid file path")
-    return Path(real)
+    path = Path(normalized)
+    # Paths may not cross links, including links within the same mount.
+    current = base
+    for name in path.relative_to(base).parts:
+        current = current / name
+        if current.is_symlink():
+            raise ValueError("Linked files are not supported here")
+    if path.resolve() != path:
+        raise ValueError("Invalid file path")
+    return path
+
+
+# Fixed names preserve the existing case-insensitive thumbnail buckets.
+_BUCKETS = {name: name for name in ascii_lowercase + digits + "_-"}
+
+
+def thumbnail_parts(value):
+    video = media_id(value)
+    return "videos", _BUCKETS[video[0].lower()], f"{video}.jpg"
+
+
+def video_thumbnail(root, value):
+    """Only access the cache entry for the supplied video ID."""
+    return child_path(root, *thumbnail_parts(value))
 
 
 def video_path(root, channel, video):

@@ -47,16 +47,12 @@ class CsrfLoggingSessionAuthentication(SessionAuthentication):
     def enforce_csrf(self, request):
         try:
             super().enforce_csrf(request)
-        except exceptions.PermissionDenied as err:
+        except exceptions.PermissionDenied:
             if settings.DEBUG:
                 DRF_LOGGER.warning(
-                    "CSRF validation failed for path %r: %r. "
-                    "Set TA_HOST to the browser origin; trusted origins: %r",
-                    request.path,
-                    str(err.detail),
-                    settings.CSRF_TRUSTED_ORIGINS,
+                    "CSRF validation failed. Check the browser origin, "
+                    "TA_HOST and session cookies."
                 )
-
             raise
 
 

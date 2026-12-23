@@ -12,21 +12,54 @@ SAMPLE_SECONDS = 3
 SAMPLE_COUNT = 2
 
 
+_MESSAGES = {
+    "timeout": "Cloudflare timed out.",
+    "tls": "The TLS connection to Cloudflare failed.",
+    "connection": "The server could not maintain a connection to Cloudflare.",
+    "compressed": "Cloudflare returned compressed data.",
+    "type": "Cloudflare did not return binary data.",
+    "transfer": "The Cloudflare transfer failed.",
+}
+
+
 class SpeedTestFailure(requests.RequestException):
-    """Only include local diagnostics suitable for the UI and logs."""
+    """Format only known failures and numeric measurements for display."""
+
+    def __init__(self, code, number=None, sample=None):
+        self.code = code
+        self.number = number
+        self.sample = sample
+        super().__init__(self.public_message)
+
+    @property
+    def public_message(self):
+        reason = _MESSAGES.get(self.code, _MESSAGES["transfer"])
+        if self.code == "http" and type(self.number) is int:
+            reason = f"Cloudflare returned HTTP {self.number}."
+        if self.code == "short" and type(self.number) is int:
+            reason = (
+                f"Incomplete response ({self.number:,} of "
+                f"{SAMPLE_BYTES:,} bytes)."
+            )
+        if type(self.sample) is not int:
+            return reason
+        prefix = f"Sample {self.sample} of {SAMPLE_COUNT}"
+        if self.code == "slow":
+            return f"{prefix} was too slow."
+        return f"{prefix} failed. {reason}"
 
 
-def _reason(exc):
+def _failure(exc, sample):
     """Never include upstream text, request URLs or proxy credentials."""
     if isinstance(exc, SpeedTestFailure):
-        return str(exc)
+        return SpeedTestFailure(exc.code, exc.number, sample)
     if isinstance(exc, requests.Timeout):
-        return "Cloudflare timed out."
+        return SpeedTestFailure("timeout", sample=sample)
     if isinstance(exc, requests.exceptions.SSLError):
-        return "The TLS connection to Cloudflare failed."
+        return SpeedTestFailure("tls", sample=sample)
     if isinstance(exc, requests.ConnectionError):
-        return "The server could not maintain a connection to Cloudflare."
-    return "The Cloudflare transfer failed."
+        return SpeedTestFailure("connection", sample=sample)
+    return SpeedTestFailure("transfer", sample=sample)
 
 
 def _sample(session: requests.Session) -> tuple[int, float]:
@@ -40,14 +73,12 @@ def _sample(session: requests.Session) -> tuple[int, float]:
         allow_redirects=False,
     ) as response:
         if response.status_code != 200:
-            raise SpeedTestFailure(
-                f"Cloudflare returned HTTP {response.status_code}."
-            )
+            raise SpeedTestFailure("http", response.status_code)
         if response.headers.get("Content-Encoding", "identity") != "identity":
-            raise SpeedTestFailure("Cloudflare returned compressed data.")
+            raise SpeedTestFailure("compressed")
         media = response.headers.get("Content-Type", "").split(";")[0]
         if media and media.strip().lower() != "application/octet-stream":
-            raise SpeedTestFailure("Cloudflare did not return binary data.")
+            raise SpeedTestFailure("type")
 
         chunks = response.iter_content(chunk_size=CHUNK_BYTES)
         warmup = len(next(chunks, b""))
@@ -65,10 +96,7 @@ def _sample(session: requests.Session) -> tuple[int, float]:
         or elapsed <= 0
         or (size + warmup != SAMPLE_BYTES and elapsed < SAMPLE_SECONDS)
     ):
-        raise SpeedTestFailure(
-            "Incomplete response "
-            f"({size + warmup:,} of {SAMPLE_BYTES:,} bytes)."
-        )
+        raise SpeedTestFailure("short", size + warmup)
     return size, elapsed
 
 
@@ -82,14 +110,10 @@ def measure_download() -> dict:
             try:
                 size, elapsed = _sample(session)
             except requests.RequestException as exc:
-                raise SpeedTestFailure(
-                    f"Sample {index} of {SAMPLE_COUNT} failed. {_reason(exc)}"
-                ) from exc
+                raise _failure(exc, index) from exc
             rate = round(size * 8 / elapsed / 1_000_000, 3)
             if rate <= 0:
-                raise SpeedTestFailure(
-                    f"Sample {index} of {SAMPLE_COUNT} was too slow."
-                )
+                raise SpeedTestFailure("slow", sample=index)
             total_bytes += size
             total_seconds += elapsed
             samples.append(rate)

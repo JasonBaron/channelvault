@@ -6,7 +6,7 @@ from typing import Literal
 
 from common.serializers import ErrorResponseSerializer
 from common.src.env_settings import EnvironmentSettings
-from common.src.file_paths import child_path, video_path
+from common.src.file_paths import child_path, video_path, video_thumbnail
 from common.src.streaming import RangedFileResponse
 from common.views_base import StaticAuthBaseView
 from django.http import HttpResponse
@@ -132,9 +132,7 @@ class VideoThumbView(StaticAuthBaseView):
     def get_thumb_path(self, video_id: str) -> Path:
         """get path"""
         self.validate_video_id(video_id)
-        return Path(
-            ThumbManager(item_id=video_id).vid_thumb_path(absolute=True)
-        )
+        return video_thumbnail(ThumbManager.CACHE_DIR, video_id)
 
     @extend_schema(
         operation_id="media_video_thumbnail",

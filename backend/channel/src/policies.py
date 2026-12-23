@@ -3,6 +3,7 @@
 import json
 import re
 from copy import deepcopy
+from typing import LiteralString
 from uuid import uuid4
 
 from channel.models import PolicyBook
@@ -90,9 +91,17 @@ def read_book():
     }
 
 
-def require(condition, message="Invalid policy."):
+class InputError(ValueError):
+    """Validation feedback authored by the application for display."""
+
+    def __init__(self, message: LiteralString):
+        super().__init__(message)
+        self.public_message = message
+
+
+def require(condition, message: LiteralString = "Invalid policy."):
     if not condition:
-        raise ValueError(message)
+        raise InputError(message)
 
 
 def validate_retention(value):
@@ -285,7 +294,7 @@ def change(book, data):
         validate_retention(data.get("retention"))
         book["retention"] = data["retention"]
     else:
-        raise ValueError("Unknown operation.")
+        raise InputError("Unknown operation.")
     return None
 
 

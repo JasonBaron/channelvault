@@ -6,6 +6,7 @@ from channel.src.policies import (
     DEFAULT_QUEUE,
     KEEP,
     Conflict,
+    InputError,
     archived,
     check_channel,
     effective,
@@ -135,12 +136,17 @@ class PolicyView(ApiBaseView):
             if data.get("action") in ("archive", "assign"):
                 get_channel(data.get("channel"))
             return Response(update(data))
-        except ScanUnavailable as exc:
-            return Response({"error": str(exc)}, status=502)
+        except ScanUnavailable:
+            return Response(
+                {"error": "Could not read channel uploads. Try again later."},
+                status=502,
+            )
         except Conflict:
             return Response(
                 {"error": "Settings changed elsewhere. Reload before saving."},
                 status=409,
             )
-        except ValueError as exc:
-            return Response({"error": str(exc)}, status=400)
+        except InputError as exc:
+            return Response({"error": exc.public_message}, status=400)
+        except ValueError:
+            return Response({"error": "Invalid channel settings."}, status=400)

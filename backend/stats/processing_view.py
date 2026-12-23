@@ -1,7 +1,7 @@
 """Admin-only media processing controls."""
 
 from appsettings import features
-from channel.src.policies import Conflict, read_book
+from channel.src.policies import Conflict, InputError, read_book
 from common.views_base import AdminOnly, ApiBaseView
 from django.utils import timezone
 from drf_spectacular.utils import extend_schema
@@ -77,8 +77,12 @@ class ProcessingView(ApiBaseView):
                     [d["id"] for d in hardware.inspect()["devices"]],
                     read_book()["profiles"],
                 )
-        except ValueError as e:
-            return Response({"error": str(e)}, status=400)
+        except InputError as exc:
+            return Response({"error": exc.public_message}, status=400)
+        except ValueError:
+            return Response(
+                {"error": "Invalid processing request."}, status=400
+            )
         except Conflict:
             return Response(
                 {"error": "Plan changed elsewhere. Reload before saving."},
@@ -86,17 +90,21 @@ class ProcessingView(ApiBaseView):
             )
         except (RequestException, OSError):
             return Response({"error": "Library unavailable."}, status=503)
-        try:
-            process_media.apply_async(expires=55, retry=False)
-        except Exception:
-            queue.LOG.exception("Immediate dispatch failed. Beat will retry.")
+        _dispatch()
         return Response({"ok": True, "message": message})
+
+
+def _dispatch():
+    try:
+        process_media.apply_async(expires=55, retry=False)
+    except Exception:
+        queue.LOG.exception("Immediate dispatch failed. Beat will retry.")
 
 
 def check_encoders():
     with queue.lock("runner", False) as acquired:
         if not acquired:
-            raise ValueError(
+            raise InputError(
                 "Processing is busy. Try after the current batch."
             )
         results = hardware.inspect(force=True)

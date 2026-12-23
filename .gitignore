@@ -33,3 +33,4 @@ htmlcov/
 # Local logs and macOS metadata
 *.log
 .DS_Store
+**/.channelvault-signing-key

@@ -39,7 +39,7 @@ class Notifications:
 
             if not apobj.add(url):
                 success = False
-                message = f"Invalid notification URL format: {url}"
+                message = "Invalid notification URL format."
                 return success, message
 
             title = f"[TA] {self.task_name} process ended with SUCCESS"
@@ -59,10 +59,11 @@ class Notifications:
             )
             return success, message
 
-        except Exception as err:  # pylint: disable=broad-exception-caught
-            success = False
-            message = f"Notification error: {str(err)}"
-            return success, message
+        except Exception:  # pylint: disable=broad-exception-caught
+            return (
+                False,
+                "Could not send the notification. Check the destination.",
+            )
 
     def _build_message(
         self, task_id: str, task_title: str

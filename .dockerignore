@@ -32,3 +32,4 @@ testing.sh
 **/.env.*
 frontend/dist
 **/__pycache__
+**/.channelvault-signing-key

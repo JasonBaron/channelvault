@@ -13,7 +13,13 @@ from urllib.parse import urlsplit, urlunsplit
 import requests
 from common.src.env_settings import EnvironmentSettings
 from common.src.es_connect import ElasticWrap, IndexPaginate
-from common.src.file_paths import child_path, indexed_video, media_id
+from common.src.file_paths import (
+    child_path,
+    indexed_video,
+    media_id,
+    thumbnail_parts,
+    video_thumbnail,
+)
 from common.src.helper import is_missing
 from mutagen.mp4 import MP4, MP4Cover
 from PIL import Image, ImageFile, UnidentifiedImageError
@@ -163,12 +169,12 @@ class ThumbManager(ThumbManagerBase):
 
     def download_video_thumb(self, url, skip_existing=False):
         """pass url for video thumbnail"""
-        thumb_path = self.vid_thumb_path(absolute=True)
+        thumb_path = video_thumbnail(self.CACHE_DIR, self.item_id)
 
-        if skip_existing and os.path.exists(thumb_path):
+        if skip_existing and thumb_path.is_file():
             return
 
-        os.makedirs(os.path.dirname(thumb_path), exist_ok=True)
+        thumb_path.parent.mkdir(parents=True, exist_ok=True)
         img_raw = self.download_raw(url)
         width, height = img_raw.size
 
@@ -181,16 +187,13 @@ class ThumbManager(ThumbManagerBase):
 
     def vid_thumb_path(self, absolute=False, create_folder=False):
         """build expected path for video thumbnail from youtube_id"""
-        video = media_id(self.item_id)
-        folder = video[0].lower()
-        name = f"{video}.jpg"
         if absolute or create_folder:
-            path = child_path(self.CACHE_DIR, "videos", folder, name)
+            path = video_thumbnail(self.CACHE_DIR, self.item_id)
             if create_folder:
                 path.parent.mkdir(parents=True, exist_ok=True)
             if absolute:
                 return str(path)
-        return os.path.join("videos", folder, name)
+        return os.path.join(*thumbnail_parts(self.item_id))
 
     def channel_art_path(
         self,

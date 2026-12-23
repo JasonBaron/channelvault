@@ -111,7 +111,9 @@ COPY --chmod=755 \
 
 COPY --from=node-builder ./frontend/dist /app/static
 
-RUN python /app/manage.py collectstatic --noinput -c
+# Use a throwaway signing key for static assets. Keep runtime keys out of layers.
+RUN CHANNELVAULT_SECRET_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(48))')" \
+    python /app/manage.py collectstatic --noinput -c
 
 # volumes
 VOLUME ["/cache", "/youtube"]

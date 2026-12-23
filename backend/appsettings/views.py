@@ -525,7 +525,7 @@ class SpeedTestView(ApiBaseView):
             sample = measure_download()
         except RequestException as exc:
             reason = (
-                str(exc)
+                exc.public_message
                 if isinstance(exc, SpeedTestFailure)
                 else "Could not complete the speed test."
             )

@@ -10,13 +10,13 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/3.2/ref/settings/
 """
 
-import hashlib
 from os import environ, path
 from pathlib import Path
 
 from common.src.env_settings import EnvironmentSettings
 from common.src.helper import ta_host_parser
 from common.src.ta_redis import RedisArchivist
+from config.signing import signing_key
 from corsheaders.defaults import default_headers
 
 try:
@@ -34,8 +34,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/3.2/howto/deployment/checklist/
 
-PW_HASH = hashlib.sha256(EnvironmentSettings.TA_PASSWORD.encode())
-SECRET_KEY = PW_HASH.hexdigest()
+SECRET_KEY = signing_key(EnvironmentSettings.CACHE_DIR)
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = bool(environ.get("DJANGO_DEBUG"))

@@ -5,8 +5,8 @@ Functionality:
 """
 
 import urllib.parse
-from pathlib import Path
 
+from common.src.file_paths import video_thumbnail
 from common.src.helper import date_parser, get_duration_str
 from common.src.ta_redis import RedisArchivist
 from download.src.thumbnails import ThumbManager
@@ -15,9 +15,7 @@ from download.src.thumbnails import ThumbManager
 def _has_thumbnail(video_id):
     """Ignore unavailable or invalid artwork without losing search results."""
     try:
-        return Path(
-            ThumbManager(video_id).vid_thumb_path(absolute=True)
-        ).is_file()
+        return video_thumbnail(ThumbManager.CACHE_DIR, video_id).is_file()
     except (ValueError, OSError):
         return False
 
