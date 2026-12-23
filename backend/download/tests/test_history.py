@@ -191,3 +191,16 @@ def test_idempotent_finish_and_pagination():
     assert data["summary"]["media_size"] == 270
     assert not DownloadWindow.objects.exists()
     assert report(period=90).data["series"][-1]["count"] == 27
+
+
+def test_verification_leaves_video_pending(worker):
+    from download.src.verification import VerificationRequired
+
+    worker.yt.download.side_effect = VerificationRequired("sensitive details")
+    with pytest.raises(VerificationRequired):
+        worker.run_queue()
+    worker._handle_error.assert_not_called()
+    worker._delete_from_pending.assert_not_called()
+    assert (
+        DownloadAttempt.objects.get().reason == "YouTube verification required"
+    )

@@ -48,6 +48,7 @@ type Download = {
 
 export type DownloadResponseType = {
   data?: Download[];
+  verification?: { retry_at: number | null } | null;
   window?: { start: string; end: string; zone: string; open: boolean } | null;
   config?: ConfigType;
   paginate?: PaginationType;
@@ -88,7 +89,18 @@ const Download = () => {
 
   const downloadList = downloadResponseData?.data;
   const windowInfo = downloadResponseData?.window;
+  const verification = downloadResponseData?.verification;
   const paused = windowInfo?.open === false;
+  const retryAt = verification?.retry_at;
+  const retryTime =
+    retryAt && windowInfo
+      ? new Date(retryAt * 1000).toLocaleTimeString(undefined, {
+          hour: 'numeric',
+          minute: '2-digit',
+          timeZone: windowInfo.zone,
+          timeZoneName: 'short',
+        })
+      : null;
   const pagination = downloadResponseData?.paginate;
   const channelAggsList = downloadAggsResponseData?.buckets;
 
@@ -258,6 +270,17 @@ const Download = () => {
             {admin && <Link to={Routes.SettingsScheduling}>Edit schedule</Link>}
           </div>
         )}
+        {verification && (
+          <div className="cv-window" role="status">
+            <div>
+              <h2>YouTube requested sign-in verification</h2>
+              Your videos are still queued.{' '}
+              {retryTime
+                ? `The queue will try again once at ${retryTime}. If verification is still required, downloads will wait for the next window.`
+                : 'Downloads will wait for the next window. Check your YouTube sign-in before then.'}
+            </div>
+          </div>
+        )}
         {admin && <ChannelOrder />}
         <div id="downloadControl" className="cv-actions">
           <button
@@ -276,15 +299,15 @@ const Download = () => {
             type="button"
             id="download-icon"
             aria-busy={downloadPending}
-            disabled={paused}
+            disabled={paused || !!verification}
             onClick={async () => {
-              if (paused) return;
+              if (paused || verification) return;
               setDownloadPending(!downloadPending);
               await updateTaskByName('download_pending');
             }}
           >
             <VaultIcon name="downloads" />
-            {paused ? 'Waiting for window' : 'Start download'}
+            {verification ? 'Queue paused' : paused ? 'Waiting for window' : 'Start download'}
           </button>
           <button
             type="button"

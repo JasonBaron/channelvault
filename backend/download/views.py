@@ -20,6 +20,7 @@ from download.serializers import (
 )
 from download.src.channel_order import remember_request
 from download.src.queue_interact import PendingInteract
+from download.src.verification import VerificationGate
 from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework.response import Response
 from task.src.download_window import download_window
@@ -89,7 +90,10 @@ class DownloadApiListView(ApiBaseView):
         self.data["query"] = {"bool": {"must": must_list}}
 
         self.get_document_list(request)
-        self.response["window"] = download_window()
+        window = download_window()
+        self.response["window"] = window
+        if window and window["open"]:
+            self.response["verification"] = VerificationGate(window).status()
         serializer = DownloadListSerializer(self.response)
 
         return Response(serializer.data)

@@ -13,13 +13,13 @@ from appsettings.src.index_setup import ElasticIndexWrap
 from appsettings.src.manual import ImportFolderScanner
 from appsettings.src.reindex import Reindex, ReindexManual, ReindexPopulate
 from celery import Task, shared_task
-from celery.exceptions import Retry
 from channel.src.index import YoutubeChannel
 from common.src.ta_redis import RedisArchivist
 from common.src.urlparser import ParsedURLType, Parser
 from download.src.queue import PendingList
 from download.src.subscriptions import SubscriptionHandler, SubscriptionScanner
 from download.src.thumbnails import ThumbValidator
+from download.src.verification import VerificationGate, VerificationRequired
 from download.src.yt_dlp_handler import VideoDownloader
 from task.src.notify import Notifications
 from task.src.task_config import TASK_CONFIG
@@ -122,7 +122,7 @@ def update_subscribed(self):
     max_retries=3,
     default_retry_delay=10,
 )
-def download_pending(self, auto_only=False, policy_start=None):
+def download_pending(self, auto_only=False, policy_start=None, resume=None):
     """download latest pending videos"""
     manager = TaskManager()
     if manager.is_pending(self):
@@ -130,7 +130,16 @@ def download_pending(self, auto_only=False, policy_start=None):
         self.send_progress(["Download Queue is already running."])
         return None
 
+    gate = VerificationGate.current()
+    if resume and not gate:
+        return "Scheduled verification retry cancelled."
+    if gate and not gate.admit(
+        self.request.id, resume, stopped=bool(resume and self.is_stopped())
+    ):
+        return "Queue waiting for YouTube verification."
+
     manager.init(self)
+    scope = {"auto_only": auto_only, "policy_start": policy_start}
     try:
         downloader = VideoDownloader(task=self)
         downloader.policy_start = policy_start
@@ -139,10 +148,28 @@ def download_pending(self, auto_only=False, policy_start=None):
         if failed and not self.is_stopped():
             print(f"[task][{self.name}] Videos failed, retry.")
             self.send_progress(["Videos failed, retry."])
-            raise self.retry()
+            raise self.retry(args=(), kwargs=scope)
 
-    except Retry as exc:
-        raise exc
+    except VerificationRequired:
+        current = VerificationGate.current()
+        if not gate or not current or gate.key != current.key:
+            raise
+        retry_at = current.pause(
+            self.request.id,
+            not self.is_stopped() and self.request.retries < self.max_retries,
+        )
+        if retry_at is None:
+            raise VerificationRequired(
+                "YouTube verification required. Waiting for the next window."
+            ) from None
+        note = "YouTube verification required. Queue paused for 30 minutes."
+        print(f"[task][{self.name}] {note}")
+        self.send_progress([note])
+        raise self.retry(
+            args=(),
+            kwargs={**scope, "resume": current.key},
+            countdown=retry_at - current.now,
+        )
 
     if downloaded:
         return f"downloaded {downloaded} video(s)."

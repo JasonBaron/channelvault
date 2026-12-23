@@ -11,3 +11,11 @@ Under **Downloads > Download order**, enable **Rotate channels** and choose a de
 Under **Schedule > Check subscriptions for new uploads**, choose a weekday and server time, twice weekly, daily, manual only, or a custom schedule. Save to change when subscriptions are checked. **Manual only** removes the automatic subscription check. You can still use **Rescan subscriptions** on Downloads. The existing queue, download window, and metadata refresh schedule are independent.
 
 A less frequent scan still checks the configured number of recent videos, shorts and streams. A busy channel can publish more than that between checks. Increase the scan depth before a manual rescan to catch missed uploads.
+
+## YouTube verification during a download window
+
+If YouTube asks for sign-in verification, ChannelVault leaves the video queued and pauses new download starts. Downloads shows the retry time. A queue that pauses at 5:14 AM can resume once at about 5:44 AM, following the current channel order. A different channel may get the next turn.
+
+If less than 30 minutes remain, the retry would land exactly at closing, or YouTube challenges the queue again, downloads wait for the next window. A stopped task or a changed window cancels its scheduled retry. If verification keeps happening, check your YouTube sign-in.
+
+This applies to the download queue during a daily window. It does not reschedule subscription checks, retry private videos, or change sign-in settings. The pause is stored in Redis and expires at the end of the window.

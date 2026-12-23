@@ -12,9 +12,10 @@ from os import path
 import yt_dlp
 from appsettings.src.config import AppConfig
 from common.src.env_settings import EnvironmentSettings
-from common.src.helper import deep_merge, rand_sleep
+from common.src.helper import deep_merge
 from common.src.ta_redis import RedisArchivist
 from django.conf import settings
+from download.src.verification import VerificationRequired
 from yt_dlp.networking.exceptions import RequestError
 
 
@@ -24,7 +25,7 @@ class YtWrap:
     BOT_MESSAGES = [
         "not a bot",
     ]
-    BOT_ERROR_LOG = "YouTube bot detection, abort!"
+    BOT_ERROR_LOG = "YouTube requires sign-in verification."
 
     OBS_BASE = {
         "default_search": "ytsearch",
@@ -98,14 +99,13 @@ class YtWrap:
             try:
                 ydl.download([url])
             except yt_dlp.utils.DownloadError as err:
-                print(f"{url}: failed to download with message {err}")
                 if "Temporary failure in name resolution" in str(err):
                     raise ConnectionError("lost the internet, abort!") from err
-                if any(m in str(err) for m in self.BOT_MESSAGES):
+                if any(m in str(err).lower() for m in self.BOT_MESSAGES):
                     print(self.BOT_ERROR_LOG)
-                    rand_sleep(self.config)
-                    raise ConnectionError(self.BOT_ERROR_LOG) from err
+                    raise VerificationRequired(self.BOT_ERROR_LOG) from None
 
+                print(f"{url}: failed to download with message {err}")
                 return False, str(err)
 
         self._validate_cookie()
@@ -143,20 +143,21 @@ class YtWrap:
                 print(f"cookie file is invalid: {err}")
                 return None, str(err)
             except yt_dlp.utils.ExtractorError as err:
+                if any(m in str(err).lower() for m in self.BOT_MESSAGES):
+                    raise VerificationRequired(self.BOT_ERROR_LOG) from None
                 print(f"{url}: failed to extract: {err}, continue...")
                 return None, str(err)
             except yt_dlp.utils.DownloadError as err:
                 if "This channel does not have a" in str(err):
                     return None, None
 
-                print(f"{url}: failed to get info from youtube: {err}")
                 if "Temporary failure in name resolution" in str(err):
                     raise ConnectionError("lost the internet, abort!") from err
-                if any(m in str(err) for m in self.BOT_MESSAGES):
+                if any(m in str(err).lower() for m in self.BOT_MESSAGES):
                     print(self.BOT_ERROR_LOG)
-                    rand_sleep(self.config)
-                    raise ConnectionError(self.BOT_ERROR_LOG) from err
+                    raise VerificationRequired(self.BOT_ERROR_LOG) from None
 
+                print(f"{url}: failed to get info from youtube: {err}")
                 return None, str(err)
 
         self._validate_cookie()

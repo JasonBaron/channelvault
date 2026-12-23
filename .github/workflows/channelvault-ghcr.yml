@@ -2,7 +2,7 @@ name: Publish ChannelVault to GHCR
 
 on:
   push:
-    branches: [develop, codex/sidebar-layouts, codex/phase1-playback, codex/phase2-previews, codex/gpu-compatibility, codex/feature-flags, codex/channel-rotation]
+    branches: [develop, codex/sidebar-layouts, codex/phase1-playback, codex/phase2-previews, codex/gpu-compatibility, codex/feature-flags, codex/channel-rotation, codex/youtube-verification]
 
 permissions:
   contents: read
@@ -94,6 +94,11 @@ jobs:
               prefix=flags
               scope=channelvault-flags
               ;;
+            refs/heads/codex/youtube-verification)
+              channel=verification
+              prefix=verification
+              scope=channelvault-verification
+              ;;
             refs/heads/codex/channel-rotation)
               channel=rotation
               prefix=rotation
@@ -154,7 +159,7 @@ jobs:
           case "$GITHUB_REF_NAME" in
             codex/phase1-playback) parent_branch=codex/sidebar-layouts ;;
             codex/phase2-previews) parent_branch=codex/phase1-playback ;;
-            codex/channel-rotation) parent_branch=develop ;;
+            codex/channel-rotation|codex/youtube-verification) parent_branch=develop ;;
             codex/feature-flags) parent_branch=codex/gpu-compatibility ;;
             codex/gpu-compatibility) parent_branch=codex/phase2-previews ;;
           esac
@@ -224,6 +229,7 @@ jobs:
             refs/heads/codex/gpu-compatibility:gpu) ;;
             refs/heads/codex/feature-flags:flags) ;;
             refs/heads/codex/channel-rotation:rotation) ;;
+            refs/heads/codex/youtube-verification:verification) ;;
             *) echo "::error::Unexpected image channel"; exit 1 ;;
           esac
           docker buildx imagetools create --prefer-index=false --tag "$IMAGE:$CHANNEL" "$IMAGE@$DIGEST"

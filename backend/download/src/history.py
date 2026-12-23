@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 from django.db import DatabaseError
 from django.utils import timezone
 from download.models import DownloadAttempt, DownloadWindow
+from download.src.verification import VerificationRequired
 from task.src.download_window import window_bounds
 
 LOGGER = logging.getLogger(__name__)
@@ -102,7 +103,9 @@ class Attempt:
     def __exit__(self, exc_type, exc, traceback):
         if isinstance(exc, Exception):
             reason = self.stage
-            if isinstance(exc, ConnectionError):
-                reason = "Connection or verification failed"
+            if isinstance(exc, VerificationRequired):
+                reason = "YouTube verification required"
+            elif isinstance(exc, ConnectionError):
+                reason = "Connection failed"
             self.finish(reason=reason)
         return False
