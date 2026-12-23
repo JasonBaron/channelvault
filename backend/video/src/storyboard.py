@@ -14,6 +14,7 @@ from pathlib import Path
 
 from channel.src.policies import require
 from common.src.env_settings import EnvironmentSettings as Env
+from common.src.file_paths import video_path
 from PIL import Image
 from stats.src import processing_trials as trials
 
@@ -68,8 +69,8 @@ def available(video, channel):
         settings = json.loads(state.read_text()).get("previews", {})
         if not settings.get("enabled"):
             return None
-        path = Path(Env.MEDIA_DIR) / channel / f"{video}.mp4"
-        if path.parent.is_symlink() or path.is_symlink() or not path.is_file():
+        path = video_path(Env.MEDIA_DIR, channel, video)
+        if not path.is_file():
             return None
         key = revision(video, path)
         if complete(root() / key):

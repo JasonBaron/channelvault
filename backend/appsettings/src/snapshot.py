@@ -283,6 +283,9 @@ class ElasticSnapshot:
 
     def restore_all(self, snapshot_name):
         """restore snapshot by name"""
+        restore = ElasticWrap(
+            f"_snapshot/{self.REPO}/{snapshot_name}/_restore"
+        )
         for index in self.all_indices:
             response, status_code = ElasticWrap(index).get()
             if status_code == 404:
@@ -291,9 +294,8 @@ class ElasticSnapshot:
             index_alias = list(response.keys())[0]
             _, _ = ElasticWrap(index_alias).delete()
 
-        path = f"_snapshot/{self.REPO}/{snapshot_name}/_restore"
         data = {"indices": "*,-.*"}
-        response, statuscode = ElasticWrap(path).post(data=data)
+        response, statuscode = restore.post(data=data)
         if statuscode == 200:
             print(f"snapshot: executing now: {response}")
             return response

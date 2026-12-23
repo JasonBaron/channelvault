@@ -4,12 +4,12 @@ functionality:
 - index and update in es
 """
 
-import os
 from datetime import datetime
 
 from channel.src.remote_query import get_last_channel_videos
 from common.src.env_settings import EnvironmentSettings
 from common.src.es_connect import ElasticWrap, IndexPaginate
+from common.src.file_paths import child_path, media_id
 from common.src.helper import rand_sleep
 from common.src.index_generic import YouTubeItem
 from download.src.thumbnails import ThumbManager
@@ -309,11 +309,9 @@ class ChannelDelete(YouTubeItem):
         folder_path = self._get_folder_path()
         print(f"{self.youtube_id}: delete all media files")
         try:
-            all_videos = os.listdir(folder_path)
-            for video in all_videos:
-                video_path = os.path.join(folder_path, video)
-                os.remove(video_path)
-            os.rmdir(folder_path)
+            for entry in folder_path.iterdir():
+                entry.unlink()
+            folder_path.rmdir()
         except FileNotFoundError:
             print(f"no videos found for {folder_path}")
 
@@ -327,11 +325,9 @@ class ChannelDelete(YouTubeItem):
 
     def _get_folder_path(self):
         """get folder where media files get stored"""
-        folder_path = os.path.join(
-            EnvironmentSettings.MEDIA_DIR,
-            self.json_data["channel_id"],
+        return child_path(
+            EnvironmentSettings.MEDIA_DIR, media_id(self.youtube_id)
         )
-        return folder_path
 
     def _delete_es_videos(self):
         """delete all channel documents from elasticsearch"""

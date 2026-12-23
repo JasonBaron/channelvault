@@ -5,6 +5,7 @@ import re
 
 from common.src.env_settings import EnvironmentSettings
 from common.src.es_connect import ElasticWrap
+from common.src.file_paths import media_id
 from common.src.index_generic import Pagination
 from common.src.search_processor import SearchProcess, process_aggs
 from django.conf import settings
@@ -80,7 +81,10 @@ class ApiBaseView(APIView):
 
     def get_document(self, document_id, progress_match=None):
         """get single document from es"""
-        path = f"{self.search_base}{document_id}"
+        try:
+            path = f"{self.search_base}{media_id(document_id)}"
+        except ValueError as exc:
+            raise exceptions.ValidationError("Invalid document ID") from exc
         response, status_code = ElasticWrap(path).get()
         try:
             self.response = SearchProcess(

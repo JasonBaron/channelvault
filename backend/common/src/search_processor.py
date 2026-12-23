@@ -12,6 +12,16 @@ from common.src.ta_redis import RedisArchivist
 from download.src.thumbnails import ThumbManager
 
 
+def _has_thumbnail(video_id):
+    """Ignore unavailable or invalid artwork without losing search results."""
+    try:
+        return Path(
+            ThumbManager(video_id).vid_thumb_path(absolute=True)
+        ).is_file()
+    except (ValueError, OSError):
+        return False
+
+
 class SearchProcess:
     """process search results"""
 
@@ -177,8 +187,7 @@ class SearchProcess:
         entries = playlist_dict.get("playlist_entries", [])
         if len(entries) > 0 and entries[0]["downloaded"]:
             first_vid_id = entries[0]["youtube_id"]
-            vid_path = ThumbManager(first_vid_id).vid_thumb_path(absolute=True)
-            if Path(vid_path).exists():
+            if _has_thumbnail(first_vid_id):
                 return f"/media/thumb/video/{first_vid_id}.jpg"
 
         return f"/media/thumb/playlist/{playlist_dict['playlist_id']}.jpg"
@@ -188,10 +197,7 @@ class SearchProcess:
         vid_thumb_url = None
         if download_dict.get("vid_thumb_url"):
             video_id = download_dict["youtube_id"]
-            vid_thumb_path = Path(
-                ThumbManager(item_id=video_id).vid_thumb_path(absolute=True)
-            )
-            if vid_thumb_path.exists():
+            if _has_thumbnail(video_id):
                 vid_thumb_url = f"/media/thumb/video/{video_id}.jpg"
 
         download_dict.update(

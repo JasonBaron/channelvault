@@ -14,6 +14,7 @@ from typing import TypedDict
 
 from common.src.env_settings import EnvironmentSettings
 from common.src.es_connect import ElasticWrap, IndexPaginate
+from common.src.file_paths import child_path, media_id
 from common.src.helper import rand_sleep
 from download.src.yt_dlp_base import YtWrap
 from yt_dlp.utils import orderedSet_from_options
@@ -104,6 +105,18 @@ class YoutubeSubtitle:
 
         return candidate_subtitles
 
+    def _subtitle_path(self, relative):
+        """Tie subtitle reads and removals to the selected video."""
+        channel = media_id(self.video.json_data["channel"]["channel_id"])
+        video = media_id(self.video.youtube_id)
+        prefix = f"{channel}/{video}."
+        if not relative.startswith(prefix) or not relative.endswith(".vtt"):
+            raise ValueError("Subtitle does not match the indexed video")
+        lang = media_id(relative.removeprefix(prefix).removesuffix(".vtt"))
+        return child_path(
+            EnvironmentSettings.MEDIA_DIR, channel, f"{video}.{lang}.vtt"
+        )
+
     def get_media_url(self, lang: str) -> str:
         """get media url"""
         video_media_url = self.video.json_data["media_url"]
@@ -124,10 +137,9 @@ class YoutubeSubtitle:
         print(
             f"{self.video.youtube_id}: downloading subtitles: {subtitle_list}"
         )
-        videos_base = EnvironmentSettings.MEDIA_DIR
         indexed = []
         for subtitle in relevant_subtitles:
-            dest_path = os.path.join(videos_base, subtitle["media_url"])
+            dest_path = self._subtitle_path(subtitle["media_url"])
             source = subtitle["source"]
             lang = subtitle.get("lang")
 
@@ -208,7 +220,6 @@ class YoutubeSubtitle:
     def delete(self, subtitles=False):
         """delete subtitles from index and filesystem"""
         youtube_id = self.video.youtube_id
-        videos_base = EnvironmentSettings.MEDIA_DIR
         # delete files
         if subtitles:
             files = [i["media_url"] for i in subtitles]
@@ -219,7 +230,7 @@ class YoutubeSubtitle:
             files = [i["media_url"] for i in self.video.json_data["subtitles"]]
 
         for file_name in files:
-            file_path = os.path.join(videos_base, file_name)
+            file_path = self._subtitle_path(file_name)
             try:
                 os.remove(file_path)
             except FileNotFoundError:

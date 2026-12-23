@@ -7,11 +7,61 @@ functionality:
 # pylint: disable=missing-timeout
 
 import json
+import re
 from typing import Any
+from urllib.parse import quote
 
 import requests
 import urllib3
 from common.src.env_settings import EnvironmentSettings
+
+# These are application routes, not arbitrary Elasticsearch URLs. Keep
+# maintenance endpoints separate from document and snapshot identifiers.
+_FIXED = frozenset(
+    {
+        "/",
+        "_aliases",
+        "_bulk",
+        "_nodes/_all/settings",
+        "_pit",
+        "_search",
+        "_reindex?refresh=true",
+        "_snapshot/ta_snapshot",
+        "_snapshot/ta_snapshot/*?sort=start_time&order=desc",
+        "_slm/policy/ta_daily",
+        "_slm/policy/ta_daily/_execute",
+        (
+            "_cluster/health?wait_for_status=yellow&timeout=60s"
+            "&wait_for_active_shards=1"
+        ),
+        "ta_video/_mget?_source=published,player.duration",
+    }
+)
+_INDEX = r"ta_[a-z0-9_]+"
+_ROUTES = (
+    rf"{_INDEX}(?:,{_INDEX})*/_(?:search/?|pit\?keep_alive=[1-9][0-9]*m)",
+    rf"{_INDEX}(?:/_(?:alias|count|mapping|refresh))?",
+    rf"{_INDEX}/_(?:doc|update)/[A-Za-z0-9_-]+/?(?:\?refresh=true)?",
+    (
+        rf"{_INDEX}/_(?:update|delete)_by_query"
+        r"(?:\?(?:refresh=true|wait_for_completion=true))?"
+    ),
+    r"ta_video/_update_by_query\?pipeline=watch_[A-Za-z0-9_-]+",
+    r"_ingest/pipeline/watch_[A-Za-z0-9_-]+",
+    r"_snapshot/ta_snapshot/[A-Za-z0-9_-][A-Za-z0-9_.-]*(?:/_restore)?",
+)
+
+
+def _endpoint(path: str) -> str:
+    """Keep the configured proxy prefix and reject unexpected routes."""
+    base = EnvironmentSettings.ES_URL.rstrip("/")
+    for route in _FIXED:
+        if path == route:
+            return base + "/" + route.lstrip("/")
+    for pattern in _ROUTES:
+        if re.fullmatch(pattern, path):
+            return base + "/" + quote(path, safe="/,?=")
+    raise ValueError("Unsupported Elasticsearch request path")
 
 
 class ElasticWrap:
@@ -20,7 +70,7 @@ class ElasticWrap:
     """
 
     def __init__(self, path: str):
-        self.url: str = f"{EnvironmentSettings.ES_URL}/{path}"
+        self.url: str = _endpoint(path)
         self.auth: tuple[str, str] = (
             EnvironmentSettings.ES_USER,
             EnvironmentSettings.ES_PASS,
@@ -48,7 +98,7 @@ class ElasticWrap:
         if data:
             kwargs["json"] = data
 
-        response = requests.get(self.url, **kwargs)
+        response = requests.get(self.url, allow_redirects=False, **kwargs)
 
         if print_error and not response.ok:
             print(response.text)
@@ -80,7 +130,7 @@ class ElasticWrap:
         if EnvironmentSettings.ES_DISABLE_VERIFY_SSL:
             kwargs["verify"] = False
 
-        response = requests.post(self.url, **kwargs)
+        response = requests.post(self.url, allow_redirects=False, **kwargs)
 
         if not response.ok:
             print(response.text)
@@ -94,8 +144,7 @@ class ElasticWrap:
     ) -> tuple[dict, Any]:
         """put data to es"""
 
-        if refresh:
-            self.url = f"{self.url}/?refresh=true"
+        url = f"{self.url}/?refresh=true" if refresh else self.url
 
         kwargs: dict[str, Any] = {
             "json": data,
@@ -105,7 +154,7 @@ class ElasticWrap:
         if EnvironmentSettings.ES_DISABLE_VERIFY_SSL:
             kwargs["verify"] = False
 
-        response = requests.put(self.url, **kwargs)
+        response = requests.put(url, allow_redirects=False, **kwargs)
 
         if not response.ok:
             print(response.text)
@@ -122,8 +171,7 @@ class ElasticWrap:
     ) -> tuple[dict, Any]:
         """delete document from es"""
 
-        if refresh:
-            self.url = f"{self.url}/?refresh=true"
+        url = f"{self.url}/?refresh=true" if refresh else self.url
 
         kwargs: dict[str, Any] = {"auth": self.auth}
 
@@ -133,7 +181,7 @@ class ElasticWrap:
         if EnvironmentSettings.ES_DISABLE_VERIFY_SSL:
             kwargs["verify"] = False
 
-        response = requests.delete(self.url, **kwargs)
+        response = requests.delete(url, allow_redirects=False, **kwargs)
 
         if print_error and not response.ok:
             print(response.text)

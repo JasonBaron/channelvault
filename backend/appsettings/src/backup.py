@@ -13,8 +13,32 @@ from datetime import datetime
 
 from common.src.env_settings import EnvironmentSettings
 from common.src.es_connect import ElasticWrap, IndexPaginate
+from common.src.file_paths import child_path
 from common.src.helper import get_mapping, ignore_filelist
 from task.models import CustomPeriodicTask
+
+MEMBER = re.compile(r"es_[A-Za-z0-9_-]+\.json")
+
+
+def _validate_bulk(stream, allowed):
+    """Read through the CRC and check action/document pairs before reset."""
+    count = 0
+    for raw in stream:
+        if not raw.strip():
+            continue
+        action = json.loads(raw.decode("utf-8"))
+        if not isinstance(action, dict) or set(action) != {"index"}:
+            raise ValueError("Expected backup index action")
+        meta = action["index"]
+        if not isinstance(meta, dict) or meta.get("_index") not in allowed:
+            raise ValueError("Unknown backup index")
+        source = next(stream, b"")
+        if not source.endswith(b"\n") or not isinstance(
+            json.loads(source.decode("utf-8")), dict
+        ):
+            raise ValueError("Expected backup document")
+        count += 1
+    return count
 
 
 class ElasticBackup:
@@ -32,6 +56,14 @@ class ElasticBackup:
         self.index_config = get_mapping()
         self.reason = reason
         self.task = task
+
+    def _archive_path(self, filename):
+        """Accept current and legacy backup names."""
+        if not isinstance(filename, str) or not re.fullmatch(
+            r"ta_backup-[0-9]{8}(?:-[A-Za-z0-9_]+)?\.zip", filename
+        ):
+            raise ValueError("Invalid backup filename")
+        return str(child_path(self.CACHE_DIR, "backup", filename))
 
     def backup_all_indexes(self):
         """backup all indexes, add reason to init"""
@@ -87,10 +119,10 @@ class ElasticBackup:
 
         to_backup = []
         for file in os.listdir(self.BACKUP_DIR):
-            if file.endswith(".json"):
-                to_backup.append(os.path.join(self.BACKUP_DIR, file))
+            if MEMBER.fullmatch(file):
+                to_backup.append(child_path(self.CACHE_DIR, "backup", file))
 
-        backup_file = os.path.join(self.BACKUP_DIR, file_name)
+        backup_file = self._archive_path(file_name)
 
         comp = zipfile.ZIP_DEFLATED
         with zipfile.ZipFile(backup_file, "w", compression=comp) as zip_f:
@@ -100,16 +132,6 @@ class ElasticBackup:
         # cleanup
         for backup_file in to_backup:
             os.remove(backup_file)
-
-    def post_bulk_restore(self, file_name):
-        """send bulk to es"""
-        with open(file_name, "r", encoding="utf-8") as f:
-            data = f.read()
-
-        if not data.strip():
-            return
-
-        _, _ = ElasticWrap("_bulk").post(data=data, ndjson=True)
 
     def get_all_backup_files(self):
         """build all available backup files for view"""
@@ -124,14 +146,18 @@ class ElasticBackup:
         backup_dicts = []
         for filename in all_available_backups:
             data = self.build_backup_file_data(filename)
-            backup_dicts.append(data)
+            if data:
+                backup_dicts.append(data)
 
         return backup_dicts
 
     def build_backup_file_data(self, filename):
         """build metadata of single backup file"""
-        file_path = os.path.join(self.BACKUP_DIR, filename)
-        if not os.path.exists(file_path):
+        try:
+            file_path = self._archive_path(filename)
+        except ValueError:
+            return False
+        if not os.path.isfile(file_path):
             return False
 
         file_split = filename.split("-")
@@ -154,38 +180,35 @@ class ElasticBackup:
 
         return data
 
-    def restore(self, filename):
-        """
-        restore from backup zip file
-        call reset from ElasticIndexWrap first to start blank
-        """
-        zip_content = self._unpack_zip_backup(filename)
-        zip_content.sort()
-        self._restore_json_files(zip_content)
-
-    def _unpack_zip_backup(self, filename):
-        """extract backup zip and return filelist"""
-        file_path = os.path.join(self.BACKUP_DIR, filename)
-
-        with zipfile.ZipFile(file_path, "r") as z:
-            zip_content = z.namelist()
-            z.extractall(self.BACKUP_DIR)
-
-        return zip_content
-
-    def _restore_json_files(self, zip_content):
-        """go through the unpacked files and restore"""
-        for idx, json_f in enumerate(zip_content):
-            self._notify_restore(idx, json_f, len(zip_content))
-            file_name = os.path.join(self.BACKUP_DIR, json_f)
-
-            if not json_f.startswith("es_") or not json_f.endswith(".json"):
-                os.remove(file_name)
-                continue
-
-            print("restoring: " + json_f)
-            self.post_bulk_restore(file_name)
-            os.remove(file_name)
+    def restore(self, filename, reset=None):
+        """Validate archive members before resetting. Never extract to disk."""
+        allowed = {"ta_" + item["index_name"] for item in self.index_config}
+        with zipfile.ZipFile(self._archive_path(filename)) as archive:
+            names = sorted(archive.namelist())
+            if (
+                not names
+                or len(names) != len(set(names))
+                or not all(MEMBER.fullmatch(name) for name in names)
+            ):
+                raise ValueError("Invalid backup contents")
+            records = 0
+            for name in names:
+                with archive.open(name) as stream:
+                    records += _validate_bulk(stream, allowed)
+            if not records:
+                raise ValueError("Backup contains no records")
+            if reset:
+                reset()
+            for idx, name in enumerate(names):
+                if self.task:
+                    self._notify_restore(idx, name, len(names))
+                data = archive.read(name).decode("utf-8")
+                if data.strip():
+                    result, status = ElasticWrap("_bulk").post(
+                        data=data, ndjson=True
+                    )
+                    if status != 200 or result.get("errors"):
+                        raise ValueError("Backup restore failed")
 
     def _notify_restore(self, idx, json_f, total_files):
         """notify restore progress"""
@@ -225,8 +248,11 @@ class ElasticBackup:
 
     def delete_file(self, filename):
         """delete backup file"""
-        file_path = os.path.join(self.BACKUP_DIR, filename)
-        if not os.path.exists(file_path):
+        try:
+            file_path = self._archive_path(filename)
+        except ValueError:
+            return False
+        if not os.path.isfile(file_path):
             print(f"backup file not found: {filename}")
             return False
 
@@ -273,6 +299,6 @@ class BackupCallback:
         """write nd-json file for es _bulk API to disk"""
         index = self.index_name.lstrip("ta_")
         file_name = f"es_{index}-{self.timestamp}-{self.counter}.json"
-        file_path = os.path.join(self.cache_dir, "backup", file_name)
+        file_path = child_path(self.cache_dir, "backup", file_name)
         with open(file_path, "a+", encoding="utf-8") as f:
             f.write(file_content)

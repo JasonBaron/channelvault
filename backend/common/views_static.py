@@ -6,6 +6,7 @@ from typing import Literal
 
 from common.serializers import ErrorResponseSerializer
 from common.src.env_settings import EnvironmentSettings
+from common.src.file_paths import child_path, video_path
 from common.src.streaming import RangedFileResponse
 from common.views_base import StaticAuthBaseView
 from django.http import HttpResponse
@@ -36,9 +37,7 @@ class MediaStreamView(StaticAuthBaseView):
         self.validate_channel_id(channel_id)
         self.validate_video_id(video_id)
 
-        return Path(
-            EnvironmentSettings.MEDIA_DIR, channel_id, f"{video_id}.mp4"
-        )
+        return video_path(EnvironmentSettings.MEDIA_DIR, channel_id, video_id)
 
     @extend_schema(
         operation_id="media_stream",
@@ -93,7 +92,7 @@ class SubtitleView(StaticAuthBaseView):
         self.validate_video_id(video_id)
         self.validate_subtitle_lang(lang)
 
-        return Path(
+        return child_path(
             EnvironmentSettings.MEDIA_DIR, channel_id, f"{video_id}.{lang}.vtt"
         )
 

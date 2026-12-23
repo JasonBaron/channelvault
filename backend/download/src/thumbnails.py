@@ -5,17 +5,56 @@ functionality:
 """
 
 import os
+import re
 from time import sleep
 from typing import Literal
+from urllib.parse import urlsplit, urlunsplit
 
 import requests
 from common.src.env_settings import EnvironmentSettings
 from common.src.es_connect import ElasticWrap, IndexPaginate
+from common.src.file_paths import child_path, indexed_video, media_id
 from common.src.helper import is_missing
 from mutagen.mp4 import MP4, MP4Cover
 from PIL import Image, ImageFile, UnidentifiedImageError
 
 ImageFile.LOAD_TRUNCATED_IMAGES = True
+
+
+# Never follow redirects or contact a host supplied by channel metadata.
+_THUMB_HOSTS = {
+    "i.ytimg.com",
+    "i1.ytimg.com",
+    "i2.ytimg.com",
+    "i3.ytimg.com",
+    "i4.ytimg.com",
+    "i9.ytimg.com",
+    "img.youtube.com",
+    "yt3.ggpht.com",
+    "yt3.googleusercontent.com",
+    "lh3.googleusercontent.com",
+    "yt4.ggpht.com",
+}
+
+
+def thumbnail_url(url):
+    """Rebuild trusted YouTube image URLs using HTTPS only."""
+    if (
+        not isinstance(url, str)
+        or not url
+        or re.search(r"[\x00-\x20\\\x7f]", url)
+    ):
+        return None
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return None
+    if parts.scheme not in ("https", "http") or not parts.path.startswith("/"):
+        return None
+    for host in _THUMB_HOSTS:
+        if parts.netloc.lower() == host:
+            return urlunsplit(("https", host, parts.path, parts.query, ""))
+    return None
 
 
 class ThumbManagerBase:
@@ -34,31 +73,33 @@ class ThumbManagerBase:
 
     def download_raw(self, url):
         """download thumbnail for video"""
+        url = thumbnail_url(url)
         if not url:
             return self.get_fallback()
 
         for i in range(3):
             try:
-                response = requests.get(url, stream=True, timeout=5)
-                if response.ok:
-                    try:
-                        img = Image.open(response.raw)
-                        if isinstance(img, Image.Image):
+                with requests.get(
+                    url, stream=True, timeout=5, allow_redirects=False
+                ) as response:
+                    if response.status_code == 200:
+                        try:
+                            img = Image.open(response.raw)
+                            img.load()
                             return img
+                        except (UnidentifiedImageError, OSError):
+                            return self.get_fallback()
+                    if (
+                        response.status_code == 404
+                        or 300 <= response.status_code < 400
+                    ):
                         return self.get_fallback()
-
-                    except (UnidentifiedImageError, OSError):
-                        print(f"failed to open thumbnail: {url}")
-                        return self.get_fallback()
-
-                if response.status_code == 404:
-                    return self.get_fallback()
 
             except (
                 requests.exceptions.RequestException,
                 requests.exceptions.ReadTimeout,
             ):
-                print(f"{self.item_id}: retry thumbnail download {url}")
+                print(f"{self.item_id}: retry thumbnail download")
                 sleep((i + 1) ** i)
 
         return self.get_fallback()
@@ -122,13 +163,12 @@ class ThumbManager(ThumbManagerBase):
 
     def download_video_thumb(self, url, skip_existing=False):
         """pass url for video thumbnail"""
-        folder_path = os.path.join(self.VIDEO_DIR, self.item_id[0].lower())
         thumb_path = self.vid_thumb_path(absolute=True)
 
         if skip_existing and os.path.exists(thumb_path):
             return
 
-        os.makedirs(folder_path, exist_ok=True)
+        os.makedirs(os.path.dirname(thumb_path), exist_ok=True)
         img_raw = self.download_raw(url)
         width, height = img_raw.size
 
@@ -141,17 +181,16 @@ class ThumbManager(ThumbManagerBase):
 
     def vid_thumb_path(self, absolute=False, create_folder=False):
         """build expected path for video thumbnail from youtube_id"""
-        folder_name = self.item_id[0].lower()
-        folder_path = os.path.join("videos", folder_name)
-        thumb_path = os.path.join(folder_path, f"{self.item_id}.jpg")
-        if absolute:
-            thumb_path = os.path.join(self.CACHE_DIR, thumb_path)
-
-        if create_folder:
-            folder_path = os.path.join(self.CACHE_DIR, folder_path)
-            os.makedirs(folder_path, exist_ok=True)
-
-        return thumb_path
+        video = media_id(self.item_id)
+        folder = video[0].lower()
+        name = f"{video}.jpg"
+        if absolute or create_folder:
+            path = child_path(self.CACHE_DIR, "videos", folder, name)
+            if create_folder:
+                path.parent.mkdir(parents=True, exist_ok=True)
+            if absolute:
+                return str(path)
+        return os.path.join("videos", folder, name)
 
     def channel_art_path(
         self,
@@ -159,20 +198,24 @@ class ThumbManager(ThumbManagerBase):
         item_id: str | None = None,
     ) -> str:
         """get channel art path"""
-        channel_id = item_id if item_id else self.item_id
-        channel_path = os.path.join(
-            self.CHANNEL_DIR, f"{channel_id}_{art_type}.jpg"
+        channel_id = media_id(item_id or self.item_id)
+        if art_type not in ("thumb", "banner", "tvart"):
+            raise ValueError("Invalid channel artwork")
+        return str(
+            child_path(
+                self.CACHE_DIR, "channels", f"{channel_id}_{art_type}.jpg"
+            )
         )
-
-        return channel_path
 
     def playlist_art_path(
         self,
         item_id: str | None = None,
     ):
         """playlist art path building"""
-        playlist_id = item_id if item_id else self.item_id
-        return os.path.join(self.PLAYLIST_DIR, f"{playlist_id}.jpg")
+        playlist_id = media_id(item_id or self.item_id)
+        return str(
+            child_path(self.CACHE_DIR, "playlists", f"{playlist_id}.jpg")
+        )
 
     def download_channel_art(self, urls, skip_existing=False):
         """pass tuple of channel thumbnails"""
@@ -218,11 +261,17 @@ class ThumbManager(ThumbManagerBase):
         if skip_existing and os.path.exists(thumb_path):
             return
 
-        img_raw = (
-            self.download_raw(url)
-            if not isinstance(url, str) or url.startswith("http")
-            else Image.open(os.path.join(self.CACHE_DIR, url))
-        )
+        if isinstance(url, str) and url.startswith("videos/"):
+            try:
+                local = child_path(self.CACHE_DIR, *url.split("/"))
+                if local.suffix != ".jpg" or len(url.split("/")) != 3:
+                    raise ValueError("Invalid cached thumbnail")
+                with Image.open(local) as image:
+                    img_raw = image.copy()
+            except (ValueError, OSError):
+                img_raw = self.get_fallback()
+        else:
+            img_raw = self.download_raw(url)
         width, height = img_raw.size
 
         if not width / height == 16 / 9:
@@ -234,7 +283,7 @@ class ThumbManager(ThumbManagerBase):
 
     def embed_video_art(self, json_data: dict):
         """embed video artwork"""
-        file_path = os.path.join(self.MEDIA_DIR, json_data["media_url"])
+        file_path = indexed_video(self.MEDIA_DIR, json_data, self.item_id)
         if not os.path.exists(file_path):
             print(f"{self.item_id}: skip art embed, file not found")
             return
@@ -283,8 +332,7 @@ class ThumbManager(ThumbManagerBase):
 
     def delete_video_thumb(self):
         """delete video thumbnail if exists"""
-        thumb_path = self.vid_thumb_path()
-        to_delete = os.path.join(self.CACHE_DIR, thumb_path)
+        to_delete = self.vid_thumb_path(absolute=True)
         if os.path.exists(to_delete):
             os.remove(to_delete)
 

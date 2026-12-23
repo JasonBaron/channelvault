@@ -1,7 +1,6 @@
 """Export the first supported audio track without updating library files."""
 
 import json
-import re
 import shutil
 import subprocess
 import tempfile
@@ -9,6 +8,7 @@ from pathlib import Path
 
 from common.src.env_settings import EnvironmentSettings as Env
 from common.src.es_connect import ElasticWrap
+from common.src.file_paths import indexed_video, media_id
 from common.views_base import AdminOnly, ApiBaseView
 from django.http import FileResponse
 from drf_spectacular.utils import extend_schema
@@ -23,18 +23,19 @@ FORMATS = {
 
 
 def media_path(video_id):
+    try:
+        video_id = media_id(video_id)
+    except ValueError:
+        return None
     doc, code = ElasticWrap(f"ta_video/_doc/{video_id}").get()
     if code != 200:
         return None
     source = doc.get("_source", {})
-    channel = source.get("channel", {}).get("channel_id", "")
-    if not re.fullmatch(r"[A-Za-z0-9_-]+", channel):
+    try:
+        path = indexed_video(Env.MEDIA_DIR, source, video_id)
+    except (ValueError, OSError):
         return None
-    name = f"{channel}/{video_id}.mp4"
-    if source.get("media_url") != name:
-        return None
-    path = Path(Env.MEDIA_DIR) / name
-    if path.parent.is_symlink() or path.is_symlink() or not path.is_file():
+    if not path.is_file():
         return None
     return path
 

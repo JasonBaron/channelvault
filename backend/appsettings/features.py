@@ -1,8 +1,7 @@
 """Server-wide experiments. A missing marker always means off."""
 
-from pathlib import Path
-
 from common.src.env_settings import EnvironmentSettings as Env
+from common.src.file_paths import child_path
 from common.views_base import AdminOnly, ApiBaseView
 from drf_spectacular.utils import extend_schema
 from rest_framework.permissions import IsAuthenticated
@@ -19,7 +18,8 @@ FEATURES = {
 def marker(key):
     if key not in FEATURES:
         raise ValueError("Unknown feature")
-    return Path(Env.CACHE_DIR) / "features" / key
+    name = TAKEOUT if key == TAKEOUT else TRIALS
+    return child_path(Env.CACHE_DIR, "features", name)
 
 
 def enabled(key):
@@ -28,7 +28,7 @@ def enabled(key):
     try:
         path = marker(key)
         return path.is_file() and not path.is_symlink()
-    except OSError:
+    except (OSError, ValueError):
         return False
 
 
@@ -57,8 +57,8 @@ class FeatureFlagsView(ApiBaseView):
         ):
             return Response({"error": "Invalid feature setting."}, status=400)
         key = data["key"]
-        path = marker(key)
         try:
+            path = marker(key)
             if data["enabled"]:
                 path.parent.mkdir(exist_ok=True)
                 try:
@@ -68,7 +68,7 @@ class FeatureFlagsView(ApiBaseView):
                         raise OSError("Invalid feature marker") from None
             else:
                 path.unlink(missing_ok=True)
-        except OSError:
+        except (OSError, ValueError):
             return Response({"error": "Cannot save feature."}, status=503)
         if enabled(key) != data["enabled"]:
             return Response(

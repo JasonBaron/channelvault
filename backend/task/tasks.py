@@ -281,9 +281,12 @@ def run_restore_backup(self, filename):
         return None
 
     manager.init(self)
-    self.send_progress(["Reset your Index"])
-    ElasticIndexWrap().reset()
-    ElasticBackup(task=self).restore(filename)
+
+    def reset_index():
+        self.send_progress(["Reset your Index"])
+        ElasticIndexWrap().reset()
+
+    ElasticBackup(task=self).restore(filename, reset=reset_index)
     print("index restore finished")
 
     return f"backup restore completed: {filename}"

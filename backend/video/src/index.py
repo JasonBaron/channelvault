@@ -11,6 +11,7 @@ from datetime import datetime
 import requests
 from channel.src import index as ta_channel
 from common.src.env_settings import EnvironmentSettings
+from common.src.file_paths import indexed_video
 from common.src.helper import get_duration_sec, get_duration_str, randomizor
 from common.src.index_generic import YouTubeItem
 from django.conf import settings
@@ -341,7 +342,7 @@ class YoutubeVideo(YouTubeItem, YoutubeSubtitle):
 
         video_base = EnvironmentSettings.MEDIA_DIR
         media_url = self.json_data.get("media_url")
-        file_path = os.path.join(video_base, media_url)
+        file_path = indexed_video(video_base, self.json_data, self.youtube_id)
         try:
             os.remove(file_path)
         except FileNotFoundError:
@@ -465,8 +466,7 @@ class YoutubeVideo(YouTubeItem, YoutubeSubtitle):
         """embed text metadata"""
         print(f"{self.youtube_id}: embed metadata")
         video_base = EnvironmentSettings.MEDIA_DIR
-        media_url = self.json_data.get("media_url")
-        file_path = os.path.join(video_base, media_url)
+        file_path = indexed_video(video_base, self.json_data, self.youtube_id)
         if not os.path.exists(file_path):
             print(f"{self.youtube_id}: skip embed, file not found")
             return

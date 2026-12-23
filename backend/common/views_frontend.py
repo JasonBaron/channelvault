@@ -3,6 +3,7 @@
 import mimetypes
 from pathlib import Path
 
+from common.src.file_paths import child_path
 from django.conf import settings
 from django.http import Http404, HttpResponse
 from django.views.decorators.http import require_safe
@@ -13,9 +14,11 @@ STATIC_ROOT = Path(settings.STATIC_ROOT)
 
 def _serve_file(root: Path, relative_path: str, cache_control: str):
     """Read a file below root without allowing path traversal."""
-    root = root.resolve()
-    file_path = (root / relative_path).resolve()
-    if not file_path.is_relative_to(root) or not file_path.is_file():
+    try:
+        file_path = child_path(root, *relative_path.split("/"))
+    except (OSError, ValueError, RuntimeError) as exc:
+        raise Http404 from exc
+    if not file_path.is_file():
         raise Http404
 
     content_type, content_encoding = mimetypes.guess_type(file_path.name)

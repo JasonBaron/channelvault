@@ -1,5 +1,6 @@
 """Serve complete preview sets to authenticated viewers, never run FFmpeg."""
 
+from common.src.file_paths import child_path
 from common.views_base import ApiBaseView
 from django.http import FileResponse, Http404
 from drf_spectacular.utils import extend_schema
@@ -16,12 +17,14 @@ class PreviewView(ApiBaseView):
             raise Http404
         try:
             path = media_path(video_id)
-            if not path or key != storyboard.available(
-                video_id, path.parent.name
-            ):
+            if not path:
                 raise Http404
-            file = (storyboard.root() / key / filename).open("rb")
-        except OSError as exc:
+            actual = storyboard.available(video_id, path.parent.name)
+            if not actual or actual != key:
+                raise Http404
+            name = "tiles.jpg" if filename == "tiles.jpg" else "track.vtt"
+            file = child_path(storyboard.root(), actual, name).open("rb")
+        except (OSError, ValueError) as exc:
             raise Http404 from exc
         mime = "text/vtt" if filename == "track.vtt" else "image/jpeg"
         return FileResponse(
