@@ -8,16 +8,16 @@ ChannelVault is an independent fork of [Tube Archivist](https://github.com/tubea
 
 [![Build and scan](https://github.com/JasonBaron/channelvault/actions/workflows/channelvault-ghcr.yml/badge.svg?branch=develop&event=push)](https://github.com/JasonBaron/channelvault/actions/workflows/channelvault-ghcr.yml?query=branch%3Adevelop)
 [![Last successful publish](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fapi.github.com%2Frepos%2FJasonBaron%2Fchannelvault%2Factions%2Fworkflows%2Fchannelvault-ghcr.yml%2Fruns%3Fbranch%3Ddevelop%26event%3Dpush%26status%3Dsuccess%26per_page%3D1&query=%24.workflow_runs%5B0%5D.run_number&label=published%20run&prefix=%23&color=5865d5)](https://github.com/JasonBaron/channelvault/actions/workflows/channelvault-ghcr.yml?query=branch%3Adevelop+is%3Asuccess)
-[![Sidebar preview](https://github.com/JasonBaron/channelvault/actions/workflows/channelvault-ghcr.yml/badge.svg?branch=codex%2Fsidebar-layouts&event=push)](https://github.com/JasonBaron/channelvault/actions/workflows/channelvault-ghcr.yml?query=branch%3Acodex%2Fsidebar-layouts)
 
-The first two badges track `develop`. The third tracks the sidebar preview. Both images target Linux AMD64.
+GitHub Actions builds Linux AMD64 images on pushes to `develop`. Check the [publish run](https://github.com/JasonBaron/channelvault/actions/workflows/channelvault-ghcr.yml) for the build ID, digest and Trivy report. Match the build ID to the footer in ChannelVault.
 
-| Image | When to use it |
-| --- | --- |
-| `ghcr.io/jasonbaron/channelvault:develop` | Follow the main development branch. Builds start with `cv-`. |
-| `ghcr.io/jasonbaron/channelvault:sidebar` | Try the new navigation, search, dashboard and download history. Builds start with `sidebar-`. |
+| Source | Application image | When to use it |
+| --- | --- | --- |
+| GHCR | `ghcr.io/jasonbaron/channelvault:develop` | New installs following the development branch |
+| GHCR, pinned | `ghcr.io/jasonbaron/channelvault@sha256:…` | Repeatable deployments using the complete digest from a successful run |
+| Local Portainer build | `channelvault-local:trial-<12-character-commit>` | Testing on the Docker engine that built the image |
 
-To keep a specific build, copy the full `ghcr.io/jasonbaron/channelvault@sha256:…` reference from the successful [publish run](https://github.com/JasonBaron/channelvault/actions/workflows/channelvault-ghcr.yml) for your branch. Match the build ID in the footer to the run summary. The Tube Archivist version tracks the upstream baseline.
+The `codex/portainer-trial` branch runs checks without publishing. Building an image and updating a running stack are separate steps. See [Switching image sources](docs/image-sources.md) for validation and rollback.
 
 ## Why ChannelVault?
 
@@ -31,7 +31,7 @@ ChannelVault is my way of building on that foundation and exploring some of thos
 
 **Already running Tube Archivist or ChannelVault?** Back up your data first. Keep your existing stack, credentials, service names and mounts. Change only the application image in the `tubearchivist` service. In Portainer, edit that line in the existing stack. Avoid running two instances against the same data.
 
-For a new install, start with [docker-compose.yml](docker-compose.yml). The sample uses the upstream Tube Archivist image. From the repository root, make a private copy outside the checkout.
+For a new install, start with [docker-compose.yml](docker-compose.yml). The sample uses ChannelVault from GHCR. From the repository root, make a private copy outside the checkout.
 
 ```bash
 mkdir -p "$HOME/channelvault-stack" &&
@@ -41,12 +41,13 @@ chmod 600 compose.yaml &&
 vi compose.yaml
 ```
 
-1. Under `tubearchivist`, replace `image: bbilly1/tubearchivist` with `image: ghcr.io/jasonbaron/channelvault:develop` or the sidebar image above. Leave the Redis and Elasticsearch services in place.
+1. Keep the default image or set `CHANNELVAULT_IMAGE` in your private Compose `.env` file. Leave Redis and Elasticsearch in place.
 2. Replace the sample passwords. Use different passwords for the app and Elasticsearch. Set the same Elasticsearch password in both services.
 3. Set your address and time zone. Check where the volumes will live before downloading a large library.
 
 | Setting | What to enter |
 | --- | --- |
+| `CHANNELVAULT_IMAGE`, `CHANNELVAULT_PULL_POLICY` | Compose settings. Defaults are `ghcr.io/jasonbaron/channelvault:develop` and `missing`. Use `never` for an already loaded local build. |
 | `TA_HOST` | The address you open in a browser, including the scheme and any nonstandard port, such as `http://media.local:8000`. |
 | `TA_USERNAME`, `TA_PASSWORD` | Initial administrator credentials. |
 | `CHANNELVAULT_SECRET_KEY_FILE` or `CHANNELVAULT_SECRET_KEY` | Optional for ChannelVault builds. Use one source for a private, randomly generated Django signing key of at least 50 characters. |
@@ -79,7 +80,7 @@ Open your configured address once the app is healthy. You can also build the app
 
 In **Settings → Scheduling**, choose **Daily window**, set both times and save. For example, 23:00 to 07:00 starts the queue at 11 PM each day. At 7 AM the current file can finish. New downloads, including manual requests, wait until the next opening. **Start only (cron)** sets a trigger without a closing time.
 
-On the sidebar preview, sign in as an administrator and open **Settings → Dashboard → Download history** and choose **Latest window**. Use **Last 24 hours** to include attempts outside a window. A saved schedule alone does not create a history entry.
+Sign in as an administrator and open **Settings → Dashboard → Download history** and choose **Latest window**. Use **Last 24 hours** to include attempts outside a window. A saved schedule alone does not create a history entry.
 
 See the [library guide](docs/library.md) for search, caption matches, channel views and bulk deletion. You can also open the [sidebar demo](docs/demo/index.html) locally with sample data.
 
@@ -115,7 +116,7 @@ The workflow publishes a versioned image first. It moves the branch tag only aft
 
 The [browser extension](https://github.com/tubearchivist/browser-extension), [Plex integration](https://github.com/tubearchivist/tubearchivist-plex) and [Jellyfin plugin](https://github.com/tubearchivist/tubearchivist-jf-plugin) are separate Tube Archivist projects. Check compatibility with your build before relying on them.
 
-On the sidebar preview, you can choose audio only for a channel, export an audio track from a saved video, and scan for exact duplicates. The [library guide](docs/library.md) covers quality presets, export limits and the lossless compression sample test. Scans leave the library unchanged. Re-encoding for smaller files can reduce quality.
+You can choose audio only for a channel, export an audio track from a saved video, and scan for exact duplicates. The [library guide](docs/library.md) covers quality presets, export limits and the lossless compression sample test. Scans leave the library unchanged. Re-encoding for smaller files can reduce quality.
 
 Future work includes clearer access and retry messages, better Plex matching, podcast feeds, generated captions and optional tagging.
 

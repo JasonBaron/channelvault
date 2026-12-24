@@ -67,3 +67,25 @@ jobs:
               ((.volumes // []) | length == 0) and
               (.privileged != true) and (.build == null) and (.devices == null))
           ' "$RUNNER_TEMP/compose.json"
+      - name: Check GHCR and local stack images
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset CHANNELVAULT_IMAGE CHANNELVAULT_PULL_POLICY
+          check_image() {
+            local image="$1" policy="$2"
+            shift 2
+            docker compose -f docker-compose.yml "$@" config --format json |
+              jq -e --arg image "$image" --arg policy "$policy" '
+                .services.tubearchivist |
+                .image == $image and .pull_policy == $policy and .build == null'
+          }
+          check_image ghcr.io/jasonbaron/channelvault:develop missing
+          export CHANNELVAULT_IMAGE="channelvault-local:trial-${GITHUB_SHA:0:12}"
+          export CHANNELVAULT_PULL_POLICY=never
+          check_image "$CHANNELVAULT_IMAGE" never
+          check_image "$CHANNELVAULT_IMAGE" never -f compose.nvidia.yaml
+          export CHANNELVAULT_IMAGE="ghcr.io/jasonbaron/channelvault@sha256:$(printf '%064d' 1)"
+          export CHANNELVAULT_PULL_POLICY=missing
+          check_image "$CHANNELVAULT_IMAGE" missing
+          check_image "$CHANNELVAULT_IMAGE" missing -f compose.nvidia.yaml

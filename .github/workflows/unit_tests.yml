@@ -1,9 +1,8 @@
 name: python_unit_tests
 
 on:
+  # Both deployment paths verify tests on the exact pushed commit.
   push:
-    paths:
-      - '**/*.py'
   pull_request:
     paths:
       - '**/*.py'
