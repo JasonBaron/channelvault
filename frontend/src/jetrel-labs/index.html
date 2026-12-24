@@ -1,0 +1,405 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2016%2016%22%3E%3Crect%20width%3D%2216%22%20height%3D%2216%22%20rx%3D%223%22%20fill%3D%22%23101c35%22%2F%3E%3Cpath%20d%3D%22M1%206L3%208%201%2010%22%20fill%3D%22none%22%20stroke%3D%22%2382afff%22%20stroke-width%3D%221.25%22%2F%3E%3Cpath%20fill%3D%22%23f8faff%22%20d%3D%22M6%205H7V9.5Q7%2011%205.5%2011T4%209H5V10H6ZM8%205H11V6H10V11H9V6H8ZM12%205H13V10H14V11H12Z%22%2F%3E%3Cpath%20fill%3D%22%23ff995f%22%20d%3D%22M14%2011H16V12H14Z%22%2F%3E%3C%2Fsvg%3E"
+    />
+    <title>JeTreL Labs | Jason Baron</title>
+    <style>
+      :root {
+        --navy: #142343;
+        --blue: #2756ca;
+        --sky: #a6caff;
+        --orange: #ff995f;
+        --divider: #cfd8e7;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #f8faff;
+        color: #101c35;
+        font:
+          17px/1.55 system-ui,
+          sans-serif;
+      }
+      main,
+      footer {
+        width: min(1060px, 90%);
+        margin: auto;
+      }
+      header,
+      footer,
+      .project {
+        display: flex;
+        align-items: center;
+        gap: 18px;
+      }
+      header,
+      footer {
+        justify-content: space-between;
+        padding: 24px 0;
+      }
+      a {
+        color: inherit;
+        text-underline-offset: 4px;
+      }
+      a:focus-visible {
+        outline: 3px solid #ce5515;
+        outline-offset: 4px;
+      }
+      header {
+        background: #101c35;
+        color: #e0e9fa;
+        font-size: 15px;
+        padding-inline: max(5%, (100% - 1060px) / 2);
+      }
+      header a:hover {
+        color: var(--sky);
+      }
+      header a:focus-visible {
+        outline-color: var(--orange);
+      }
+      header svg {
+        display: block;
+        width: clamp(133px, 43vw, 218px);
+        height: auto;
+      }
+      .project svg {
+        flex: none;
+        width: 34px;
+        height: 34px;
+        stroke: currentColor;
+        fill: none;
+        stroke-width: 1.6;
+        stroke-linejoin: round;
+        stroke-linecap: round;
+      }
+      .intro {
+        display: grid;
+        grid-template-columns: 1.4fr 1fr;
+        gap: 7%;
+        align-items: center;
+        margin: 62px 0;
+      }
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+      h1 {
+        font-size: clamp(42px, 6vw, 76px);
+        letter-spacing: -0.035em;
+        line-height: 1.02;
+        text-wrap: balance;
+      }
+      h1 span {
+        color: #e6631b;
+      }
+      p,
+      footer {
+        color: #45536c;
+      }
+      .intro p {
+        margin-top: 18px;
+        max-width: 50ch;
+      }
+      aside {
+        background: var(--navy);
+        color: white;
+        padding: 30px;
+        border-radius: 18px;
+      }
+      aside p {
+        color: #e0e9fa;
+        font-size: 16px;
+      }
+      aside a:focus-visible {
+        outline-color: var(--orange);
+      }
+      aside a {
+        display: block;
+        margin-top: 14px;
+        font-weight: 600;
+        font-size: 16px;
+      }
+      .payment {
+        color: var(--navy);
+        background: var(--sky);
+        padding: 10px 16px;
+        text-decoration: none;
+        border-radius: 8px;
+      }
+      .payment:hover {
+        background: white;
+        color: var(--navy);
+      }
+      h2 {
+        font-size: 24px;
+        letter-spacing: -0.02em;
+      }
+      .project {
+        border-top: 1px solid var(--divider);
+        padding: 20px 4px;
+      }
+      .project svg {
+        color: var(--blue);
+      }
+      .project p,
+      footer {
+        font-size: 15px;
+      }
+      h3 {
+        font-size: 19px;
+        letter-spacing: -0.02em;
+      }
+      .project a {
+        margin-left: auto;
+        font-size: 15px;
+        white-space: nowrap;
+      }
+      .project a:hover {
+        color: var(--blue);
+      }
+      section h2 {
+        margin-bottom: 14px;
+      }
+      .sponsor-embed {
+        display: block;
+        margin: 24px auto;
+        max-width: 100%;
+        border: 0;
+        border-radius: 6px;
+      }
+      footer {
+        border-top: 1px solid var(--divider);
+        padding-bottom: 40px;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          color-scheme: dark;
+          --divider: #333544;
+          --blue: #b7adff;
+          --navy: #20212e;
+        }
+        body {
+          background: #101117;
+          color: #f4f4fb;
+        }
+        p,
+        footer {
+          color: #c1c3d4;
+        }
+        h1 span {
+          color: var(--orange);
+        }
+        .project a,
+        aside a {
+          color: var(--sky);
+        }
+        aside a.payment {
+          color: #101c35;
+        }
+      }
+      @media (max-width: 760px) {
+        .intro {
+          grid-template-columns: 1fr;
+          gap: 26px;
+          margin: 34px 0;
+        }
+        aside {
+          padding: 22px;
+        }
+        .project {
+          display: grid;
+          grid-template-columns: auto 1fr;
+          gap: 8px 14px;
+        }
+        .project a {
+          grid-column: 2;
+          margin: 0;
+        }
+        header {
+          gap: 6px;
+          font-size: 13px;
+        }
+        .project svg {
+          width: 26px;
+          height: 26px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        viewBox="0 0 320 64"
+        role="img"
+        aria-label="JeTreL Labs"
+      >
+        <title>JeTreL Labs</title>
+        <rect width="320" height="64" fill="#101c35" />
+        <path fill="none" stroke="#82afff" stroke-width="8" d="M4 13L24 32 4 51" />
+        <text
+          x="39"
+          y="49"
+          font-family="Helvetica Neue, Helvetica, Arial, sans-serif"
+          font-size="49"
+          font-weight="700"
+          letter-spacing="-2"
+          fill="#f8faff"
+        >
+          <tspan textLength="146" lengthAdjust="spacingAndGlyphs">JeTreL</tspan>
+          <tspan
+            x="195"
+            textLength="100"
+            lengthAdjust="spacingAndGlyphs"
+            fill="#a6caff"
+            font-weight="400"
+          >
+            Labs
+          </tspan>
+        </text>
+        <path fill="#ff995f" d="M300 45h20v7h-20Z" />
+      </svg>
+      <a href="https://github.com/JasonBaron">@JasonBaron ↗</a>
+    </header>
+    <main>
+      <div class="intro">
+        <div>
+          <h1>Tools from my homelab<span>.</span></h1>
+          <p>
+            I'm Jason Baron. I build and maintain these projects in my spare time. Most start with a
+            problem I run into in my own homelab. Others start with something I'm curious about.
+          </p>
+          <p>I hope you enjoy them or find them useful.</p>
+        </div>
+        <aside id="support">
+          <h2>Support JeTreL Labs</h2>
+          <p>
+            Found a bug or a confusing setting? Share the steps you took, the build you used and
+            what you expected to happen.
+          </p>
+          <a
+            id="contribute"
+            href="https://github.com/JasonBaron/channelvault/blob/develop/CONTRIBUTING.md"
+            >Help improve ChannelVault ↗</a
+          >
+          <div id="payments"></div>
+          <p>Support is optional. Everyone gets the same features.</p>
+        </aside>
+      </div>
+      <section>
+        <h2 id="projects">Projects</h2>
+        <div class="project">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="2" y="6" width="20" height="15" rx="3" />
+            <path d="M5 3h14M10 10l6 3.5-6 3.5z" />
+          </svg>
+          <div>
+            <h3>ChannelVault</h3>
+            <p>My Tube Archivist fork for managing video downloads and a self-hosted library.</p>
+          </div>
+          <a href="https://github.com/JasonBaron/channelvault" aria-label="ChannelVault on GitHub"
+            >GitHub ↗</a
+          >
+        </div>
+        <div class="project">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M2 10v4m4-8v12m4-15v18m4-14v10m4-12v14m4-9v4" />
+          </svg>
+          <div>
+            <h3>Scriberr</h3>
+            <p>My fork of Scriberr for transcribing audio on local hardware.</p>
+          </div>
+          <a href="https://github.com/JasonBaron/Scriberr" aria-label="Scriberr fork on GitHub"
+            >GitHub ↗</a
+          >
+        </div>
+        <div class="project">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              d="M8 6h8q4 0 5 5l1 6q0 4-4 1l-3-3H9l-3 3q-4 3-4-1l1-6q1-5 5-5ZM6 11h4M8 9v4m7-2h.2m2.8-2h.2"
+            />
+          </svg>
+          <div>
+            <h3>RustyBox</h3>
+            <p>My fork of RustyBox for managing an Xbox 360 library and console transfers.</p>
+          </div>
+          <a href="https://github.com/JasonBaron/RustyBox" aria-label="RustyBox fork on GitHub"
+            >GitHub ↗</a
+          >
+        </div>
+        <div class="project">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M6 18a5 5 0 0 1-1-10 7 7 0 0 1 13 1 4.5 4.5 0 0 1 0 9M12 21V11m-4 4 4-4 4 4" />
+          </svg>
+          <div>
+            <h3>Cloud backup and archival</h3>
+            <p>Work in progress on off-site backups and long-term storage.</p>
+          </div>
+        </div>
+      </section>
+    </main>
+    <footer>
+      Contributions support the projects and forks I maintain independently. Original authors and
+      upstream contributors retain credit for their work.
+    </footer>
+    <script>
+      // Enable each destination only after verifying its public payment page.
+      const githubSponsorsEnabled = false;
+      const koFiHandle = '';
+
+      const source = new URLSearchParams(location.search).get('project');
+      const projects = ['channelvault', 'scriberr', 'rustybox', 'backup'];
+      const project = projects.includes(source) ? source : 'jetrellabs';
+      if (project !== 'channelvault') {
+        const contribute = document.getElementById('contribute');
+        contribute.href = '#projects';
+        contribute.textContent = 'Find a project ↓';
+      }
+
+      function addPayment(label, href) {
+        const link = document.createElement('a');
+        link.className = 'payment';
+        link.textContent = label + ' ↗';
+        link.href = href;
+        document.getElementById('payments').append(link);
+      }
+
+      if (githubSponsorsEnabled) {
+        const profile = 'https://github.com/sponsors/JasonBaron';
+        addPayment('Sponsor on GitHub', profile + '?metadata_project=' + project);
+
+        // Keep third-party frames out of the copy bundled with self-hosted ChannelVault.
+        if (location.hostname === 'labs.jetrel.org') {
+          const embed = document.createElement('iframe');
+          embed.className = 'sponsor-embed';
+          embed.title = 'Sponsor JasonBaron';
+          embed.loading = 'lazy';
+          embed.referrerPolicy = 'no-referrer';
+          const wide = matchMedia('(min-width: 680px)');
+          function sizeEmbed() {
+            embed.width = wide.matches ? '600' : '114';
+            embed.height = wide.matches ? '225' : '32';
+            embed.src = profile + (wide.matches ? '/card' : '/button');
+          }
+          sizeEmbed();
+          wide.addEventListener('change', sizeEmbed);
+          document.querySelector('main').append(embed);
+        }
+      }
+      if (/^[a-z0-9_]+$/i.test(koFiHandle)) {
+        addPayment('Leave a tip on Ko-fi', 'https://ko-fi.com/' + koFiHandle);
+      }
+    </script>
+  </body>
+</html>

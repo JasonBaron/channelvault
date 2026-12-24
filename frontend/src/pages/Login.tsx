@@ -3,6 +3,7 @@ import Routes from '../configuration/routes/RouteList';
 import { useNavigate } from 'react-router-dom';
 import Colours from '../configuration/colours/Colours';
 import { channelVaultBuild } from '../configuration/build';
+import { supportUrl } from '../jetrel-labs/support';
 import Button from '../components/Button';
 import signIn from '../api/actions/signIn';
 import loadAuth from '../api/loader/loadAuth';
@@ -151,7 +152,7 @@ const Login = () => {
               <h2>Having issues?</h2>
 
               <div className="help-text left-align">
-                <p>Please verify that you setup your environment correctly:</p>
+                <p>Check these settings in your deployment.</p>
                 <ul>
                   <li
                     onClick={() => {
@@ -175,12 +176,21 @@ const Login = () => {
 
         <p className="login-links">
           <span>
-            <a href="https://github.com/JasonBaron/channelvault" target="_blank">
+            <a href="https://github.com/JasonBaron/channelvault" target="_blank" rel="noreferrer">
               ChannelVault on GitHub
             </a>
           </span>{' '}
           <span>
-            <a href="https://github.com/tubearchivist/tubearchivist#donate" target="_blank">
+            <a href={supportUrl} target="_blank" rel="noreferrer">
+              JeTreL Labs
+            </a>
+          </span>{' '}
+          <span>
+            <a
+              href="https://github.com/tubearchivist/tubearchivist#donate"
+              target="_blank"
+              rel="noreferrer"
+            >
               Support Tube Archivist
             </a>
           </span>

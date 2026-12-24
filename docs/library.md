@@ -16,7 +16,7 @@ In Application settings, turn on automatic deletion only if you want to remove w
 
 ## Download history
 
-On the sidebar preview, administrators can use Settings → Dashboard → Download history to review the latest overnight window or a time range. History records queue attempts separately from the current queue. A retry can produce another entry for the same video.
+Administrators can use Settings → Dashboard → Download history to review the latest overnight window or a time range. History records queue attempts separately from the current queue. A retry can produce another entry for the same video.
 
 ## Audio and channel quality
 

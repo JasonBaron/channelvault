@@ -21,11 +21,9 @@ The `codex/portainer-trial` branch runs checks without publishing. Building an i
 
 ## Why ChannelVault?
 
-I've been using Tube Archivist for my own media library, and it does a lot of things really well. I appreciate the work that's gone into building it.
+I started with Tube Archivist because it made it easy to keep a local video library. As the queue grew, I wanted to choose which channels go first, limit downloads to overnight hours and see what finished in the morning.
 
-As my library has grown, I've found myself wanting more control over how downloads are queued, scheduled, and managed. I'd also like to simplify configuration, improve navigation, modernize the interface, and make it easier to organize and stream my media.
-
-ChannelVault is my way of building on that foundation and exploring some of those ideas.
+ChannelVault adds those controls, a sidebar for browsing and a way to [search inside indexed captions](docs/library.md). You can also [set a different download order for each channel](docs/channel-order.md).
 
 ## Install with Docker Compose
 
@@ -80,7 +78,9 @@ Open your configured address once the app is healthy. You can also build the app
 
 In **Settings → Scheduling**, choose **Daily window**, set both times and save. For example, 23:00 to 07:00 starts the queue at 11 PM each day. At 7 AM the current file can finish. New downloads, including manual requests, wait until the next opening. **Start only (cron)** sets a trigger without a closing time.
 
-Sign in as an administrator and open **Settings → Dashboard → Download history** and choose **Latest window**. Use **Last 24 hours** to include attempts outside a window. A saved schedule alone does not create a history entry.
+To see what ran overnight, open **Settings → Dashboard → Download history** as an administrator and choose **Latest window**. **Last 24 hours** also includes manual attempts outside that window.
+
+Under **Downloads → Download order**, turn on **Rotate channels** to give channels of the same priority a turn. Each channel can start with its newest or oldest videos. To check for new uploads less often, open **Schedule → Check subscriptions for new uploads**. The download window stays the same.
 
 See the [library guide](docs/library.md) for search, caption matches, channel views and bulk deletion. You can also open the [sidebar demo](docs/demo/index.html) locally with sample data.
 
@@ -109,16 +109,29 @@ The workflow publishes a versioned image first. It moves the branch tag only aft
 
 - **App won't open.** Check `docker compose ps` and `docker compose logs --tail 100 tubearchivist archivist-es archivist-redis` with the sample service names. Verify `TA_HOST`, the published port and `/api/health/`.
 - **Downloads are waiting.** Check the saved window, time zone and queue filters. An empty **Ready** list can mean the remaining videos need attention.
+- **YouTube asks for verification.** The video stays queued. During a daily window, ChannelVault waits 30 minutes and resumes once if the window is still open. A second challenge pauses downloads until the next window. [See how retries work](docs/channel-order.md#youtube-verification-during-a-download-window).
 - **Write or indexing errors.** Check free space and permissions on the cache, media and Elasticsearch mounts separately. A large media pool won't help if the cache disk is full. Check the [upstream host setup notes](UPSTREAM_README.md#vmmax_map_count) if Elasticsearch reports a map count error.
 - **Old interface after an update.** Check the running image and footer build ID against your selected branch, then refresh the browser.
 
-## Integrations and plans
+## Media and integrations
+
+For a podcast channel, choose **Audio only (AAC)** before downloading. To keep the video and get a separate audio file, use **Download audio** on a saved video. See the [library guide](docs/library.md) for formats and export limits.
+
+The storage scan looks for identical files and tests compression on small samples. It leaves originals untouched. The sample results cannot predict savings across your library. Copying existing streams can preserve quality. Re-encoding video to make it smaller can reduce quality.
 
 The [browser extension](https://github.com/tubearchivist/browser-extension), [Plex integration](https://github.com/tubearchivist/tubearchivist-plex) and [Jellyfin plugin](https://github.com/tubearchivist/tubearchivist-jf-plugin) are separate Tube Archivist projects. Check compatibility with your build before relying on them.
 
-You can choose audio only for a channel, export an audio track from a saved video, and scan for exact duplicates. The [library guide](docs/library.md) covers quality presets, export limits and the lossless compression sample test. Scans leave the library unchanged. Re-encoding for smaller files can reduce quality.
+### Experiments and plans
 
-Future work includes clearer access and retry messages, better Plex matching, podcast feeds, generated captions and optional tagging.
+Administrators can enable the YouTube history and playlist preview or lossy compression trials under **Settings → Application → Experimental features**. Both are off by default. Compression trials use temporary clips and leave the original video in place.
+
+The [roadmap](ROADMAP.md) covers proposed work on Plex matching, podcast feeds, generated captions, tagging and additional media sources.
+
+## Support development
+
+ChannelVault is part of **JeTreL Labs**, alongside [Scriberr](https://github.com/JasonBaron/Scriberr), [RustyBox](https://github.com/JasonBaron/RustyBox) and my backup tools. Open **About → JeTreL Labs** in the app to explore the projects. You can help by [reporting a reproducible bug or improving the docs](CONTRIBUTING.md).
+
+Support is voluntary. All features are available to everyone. The GitHub Sponsor button currently supports [Tube Archivist’s maintainer](UPSTREAM_README.md#donate).
 
 ## Attribution and license
 

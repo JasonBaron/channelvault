@@ -263,6 +263,11 @@ button:disabled:hover:where(:not(.videojs-player-skin *)) {
   text-align: center;
 }
 
+.cv-footer-links {
+  display: block;
+  margin-top: 6px;
+}
+
 /* toggle on-off */
 .toggle {
   display: flex;
@@ -918,10 +923,28 @@ video:-webkit-full-screen {
   margin-top: 5px;
 }
 
+.login-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 16px;
+}
+
 .login-links a {
+  display: inline-block;
+  padding: 10px 4px;
   text-decoration: underline;
-  margin: 30px 0;
-  padding: 20px;
+}
+
+.cv-labs-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  text-underline-offset: 4px;
+}
+
+.cv-labs-link img {
+  border-radius: 8px;
 }
 
 .footer-colors {

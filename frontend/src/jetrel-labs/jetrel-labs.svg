@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="JeTreL Labs">
+  <title>JeTreL Labs</title>
+  <rect width="128" height="128" fill="#101c35"/>
+  <path d="M11 53L22 64 11 75" stroke="#82afff" stroke-width="6" fill="none"/>
+  <g fill="#f8faff">
+    <path d="M43 48H51V69C51 77 47 81 40 81S29 77 29 69H36C36 73 37.5 74.5 40 74.5S43 72.5 43 69Z"/>
+    <path d="M54 48H80V55H71V80H63V55H54Z"/>
+    <path d="M83 48H91V73H104V80H83Z"/>
+  </g>
+  <path d="M107 78H119V83H107Z" fill="#ff995f"/>
+</svg>

@@ -1,4 +1,6 @@
 import { channelVaultBuild } from '../configuration/build';
+import labsMark from '../jetrel-labs/jetrel-labs.svg';
+import { supportUrl } from '../jetrel-labs/support';
 
 const About = () => {
   return (
@@ -12,8 +14,32 @@ const About = () => {
           <h2>A self-hosted media harvester and library</h2>
           <p className="cv-build">Build {channelVaultBuild}</p>
           <p>
-            ChannelVault focuses on usability, clearer configuration, and Plex workflows. YouTube is
-            currently the supported source. Additional media sources are a future direction.
+            Download YouTube videos on your schedule, browse your library and search indexed
+            captions.
+          </p>
+          <p>
+            <a href="https://github.com/JasonBaron/channelvault" target="_blank" rel="noreferrer">
+              ChannelVault on GitHub
+            </a>
+            {' · '}
+            <a
+              href="https://github.com/JasonBaron/channelvault/blob/develop/CONTRIBUTING.md"
+              target="_blank"
+              rel="noreferrer"
+            >
+              How to contribute
+            </a>
+          </p>
+        </div>
+        <div className="about-section">
+          <h2>
+            <a className="cv-labs-link" href={supportUrl} target="_blank" rel="noreferrer">
+              <img src={labsMark} width="38" height="38" alt="" /> JeTreL Labs
+            </a>
+          </h2>
+          <p>
+            ChannelVault is one of the projects I maintain at JeTreL Labs. Explore the other
+            projects or help with testing and documentation.
           </p>
         </div>
         <div className="about-section">
@@ -30,15 +56,33 @@ const About = () => {
             . Original copyright notices and the GPLv3 license are retained.
           </p>
           <p>
-            For feedback on this fork, visit the{' '}
-            <a href="https://github.com/JasonBaron/channelvault">ChannelVault repository</a>.
-          </p>
-          <p>
-            The{' '}
             <a href="https://docs.tubearchivist.com" target="_blank" rel="noreferrer">
-              upstream user guide
-            </a>{' '}
-            describes inherited functionality; ChannelVault changes may differ.
+              Upstream guide
+            </a>
+            {' · '}
+            <a
+              href="https://hub.docker.com/r/bbilly1/tubearchivist"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Docker Hub
+            </a>
+            {' · '}
+            <a href="https://www.tubearchivist.com/discord" target="_blank" rel="noreferrer">
+              Discord
+            </a>
+            {' · '}
+            <a href="https://www.reddit.com/r/TubeArchivist/" target="_blank" rel="noreferrer">
+              Reddit
+            </a>
+            {' · '}
+            <a
+              href="https://github.com/tubearchivist/tubearchivist#donate"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Support Tube Archivist
+            </a>
           </p>
         </div>
       </div>

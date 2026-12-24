@@ -3,7 +3,7 @@ name: ChannelVault security
 on:
   workflow_dispatch:
   push:
-    branches: [develop, codex/portainer-trial]
+    branches: [develop, codex/portainer-trial, codex/jetrel-branding]
   pull_request:
     branches: [develop]
   schedule:

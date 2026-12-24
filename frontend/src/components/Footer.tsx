@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { channelVaultBuild } from '../configuration/build';
 import Routes from '../configuration/routes/RouteList';
+import { supportUrl } from '../jetrel-labs/support';
 import { useAuthStore } from '../stores/AuthDataStore';
 
 const Footer = () => {
@@ -27,25 +28,19 @@ const Footer = () => {
                 target="_blank"
               >
                 Upstream Release
-              </a>{' '}
-              |{' '}
+              </a>
             </span>
           </>
         )}
-        <span>
-          <Link to={Routes.About}>About</Link> |{' '}
-          <a href="https://github.com/tubearchivist/tubearchivist" target="_blank">
-            Upstream GitHub
+        <span className="cv-footer-links">
+          <Link to={Routes.About}>About</Link> ·{' '}
+          <a href="https://github.com/JasonBaron/channelvault" target="_blank" rel="noreferrer">
+            GitHub
           </a>{' '}
-          |{' '}
-          <a href="https://hub.docker.com/r/bbilly1/tubearchivist" target="_blank">
-            Upstream Docker Hub
-          </a>{' '}
-          |{' '}
-          <a href="https://www.tubearchivist.com/discord" target="_blank">
-            Upstream Discord
-          </a>{' '}
-          | <a href="https://www.reddit.com/r/TubeArchivist/">Upstream Reddit</a>
+          ·{' '}
+          <a href={supportUrl} target="_blank" rel="noreferrer">
+            JeTreL Labs
+          </a>
         </span>
       </div>
     </div>
