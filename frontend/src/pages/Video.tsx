@@ -23,7 +23,7 @@ import deleteVideo from '../api/actions/deleteVideo';
 import capitalizeFirstLetter from '../functions/capitalizeFirstLetter';
 import formatDate from '../functions/formatDates';
 import formatNumbers from '../functions/formatNumbers';
-import queueReindex from '../api/actions/queueReindex';
+import ReindexActions from '../components/ReindexActions';
 import GoogleCast from '../components/GoogleCast';
 import WatchedCheckBox from '../components/WatchedCheckBox';
 import convertStarRating from '../functions/convertStarRating';
@@ -121,7 +121,6 @@ const Video = () => {
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showAddToPlaylist, setShowAddToPlaylist] = useState(false);
   const [refreshVideoList, setRefreshVideoList] = useState(false);
-  const [reindex, setReindex] = useState(false);
 
   const [videoResponse, setVideoResponse] = useState<ApiResponseType<VideoResponseType>>();
   const [similarVideos, setSimilarVideos] = useState<ApiResponseType<VideoResponseType[]>>();
@@ -330,23 +329,12 @@ const Video = () => {
         <div className="info-box info-box-2">
           <div className="info-box-item">
             <div className="button-box">
-              {reindex && <p>Reindex scheduled</p>}
-              {!reindex && (
-                <>
-                  {isAdmin && (
-                    <div id="reindex-button">
-                      <Button
-                        label="Reindex"
-                        title={`Reindex ${video.title}`}
-                        onClick={async () => {
-                          await queueReindex([video.youtube_id], 'video');
-                          setReindex(true);
-                        }}
-                      />
-                    </div>
-                  )}
-                </>
-              )}
+              <ReindexActions
+                key={video.youtube_id}
+                id={video.youtube_id}
+                type="video"
+                title={video.title}
+              />
             </div>
 
             <div className="button-box">

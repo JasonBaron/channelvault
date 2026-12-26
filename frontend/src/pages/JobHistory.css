@@ -3,7 +3,7 @@
   max-width: 1320px;
 }
 .cv-jobs {
-  font-family: Sen-Regular, sans-serif;
+  font-family: var(--cv-font);
 }
 .cv-jobs .cv-job-events li {
   margin: 0;

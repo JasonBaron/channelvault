@@ -1,6 +1,6 @@
 import { Link, useSearchParams } from 'react-router-dom';
 import { Fragment } from 'react/jsx-runtime';
-import Routes from '../configuration/routes/RouteList';
+
 import { useCallback, useEffect } from 'react';
 
 export type PaginationType = {
@@ -88,7 +88,7 @@ const Pagination = ({ pagination, setPage }: Props) => {
             {currentPage > 1 && (
               <>
                 <Link
-                  to={`${Routes.Home}?${params}`}
+                  to={`?${params}`}
                   className="pagination-item"
                   onClick={event => {
                     event.preventDefault();
@@ -107,7 +107,7 @@ const Pagination = ({ pagination, setPage }: Props) => {
                     return (
                       <Fragment key={page}>
                         <Link
-                          to={`${Routes.Home}?page=${page}&${params}`}
+                          to={`?page=${page}&${params}`}
                           className="pagination-item"
                           onClick={event => {
                             event.preventDefault();
@@ -122,7 +122,7 @@ const Pagination = ({ pagination, setPage }: Props) => {
                     return (
                       <Fragment key={page}>
                         <Link
-                          to={`${Routes.Home}?page=${page}`}
+                          to={`?page=${page}`}
                           className="pagination-item"
                           onClick={event => {
                             event.preventDefault();

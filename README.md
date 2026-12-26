@@ -76,11 +76,11 @@ Open your configured address once the app is healthy. You can also build the app
 
 ### Overnight downloads
 
-In **Settings → Scheduling**, choose **Daily window**, set both times and save. For example, 23:00 to 07:00 starts the queue at 11 PM each day. At 7 AM the current file can finish. New downloads, including manual requests, wait until the next opening. **Start only (cron)** sets a trigger without a closing time.
+In **Settings → Scheduling**, choose **Daily window**, set both times and save. For example, 23:00 to 07:00 starts the queue at 11 PM each day. At 7 AM the current file can finish. New queue downloads wait until the next opening. **Download now** runs only the selected video outside the window. **Start only (cron)** sets a trigger without a closing time.
 
-To see what ran overnight, open **Settings → Dashboard → Download history** as an administrator and choose **Latest window**. **Last 24 hours** also includes manual attempts outside that window.
+To see what ran overnight, open **Overview → Download history** as an administrator and choose **Latest window**. **Last 24 hours** also includes manual attempts outside that window.
 
-Under **Downloads → Download order**, turn on **Rotate channels** to give channels of the same priority a turn. Each channel can start with its newest or oldest videos. To check for new uploads less often, open **Schedule → Check subscriptions for new uploads**. The download window stays the same.
+Under **Downloads → Download order**, turn on **Rotate channels** to give channels of the same priority a turn. Each channel can start with its newest or oldest videos. To check for new uploads less often, open **Settings → Scheduling → Check subscriptions for new uploads**. The download window stays the same.
 
 See the [library guide](docs/library.md) for search, caption matches, channel views and bulk deletion. You can also open the [sidebar demo](docs/demo/index.html) locally with sample data.
 

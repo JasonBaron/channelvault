@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import Routes from '../configuration/routes/RouteList';
 import useIsAdmin from '../functions/useIsAdmin';
+import { JobActivity } from '../components/ActivityPanel';
 import APIClient from '../functions/APIClient';
 import {
   describe,
@@ -372,7 +373,10 @@ function Jobs() {
                 expired.
               </p>
             ) : (
-              <Detail job={job} events={current.events} now={current.now} />
+              <>
+                {!paused && <JobActivity id={selected} />}
+                <Detail job={job} events={current.events} now={current.now} />
+              </>
             )}
           </section>
         )}

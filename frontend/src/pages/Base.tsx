@@ -1,5 +1,6 @@
 import { Outlet, useLoaderData, useSearchParams } from 'react-router-dom';
 import './Vault.css';
+import ActivityProvider from '../components/ActivityProvider';
 import useLocalPreference from '../functions/useLocalPreference';
 import Footer from '../components/Footer';
 import Colours from '../configuration/colours/Colours';
@@ -33,6 +34,8 @@ type BaseLoaderData = {
 };
 
 export type OutletContextType = {
+  startInLibrary: boolean;
+  setStartInLibrary: (value: boolean) => void;
   cinema: boolean;
   setCinema: (enabled: boolean) => void;
   currentPage: number;
@@ -48,6 +51,11 @@ const Base = () => {
 
   const { userConfig, userAccount, appSettings, auth } = useLoaderData() as BaseLoaderData;
   const [collapsed, setCollapsed] = useLocalPreference(auth.user, 'sidebar-collapsed', false);
+  const [startInLibrary, setStartInLibrary] = useLocalPreference(
+    auth.user,
+    'start-in-library',
+    false,
+  );
   const [cinema, setCinema] = useLocalPreference(auth.user, 'cinema', true);
   const currentPageFromUrl = Number(searchParams.get('page'));
   const currentPage = Number.isNaN(currentPageFromUrl) ? 0 : currentPageFromUrl;
@@ -79,15 +87,26 @@ const Base = () => {
   return (
     <>
       <Colours />
-      <div className="cv-shell" data-collapsed={collapsed}>
-        <Navigation collapsed={collapsed} toggle={() => setCollapsed(!collapsed)} />
-        <div className="cv-page">
-          <main className="main-content">
-            <Outlet context={{ currentPage, setCurrentPage, cinema, setCinema }} />
-          </main>
-          <Footer />
+      <ActivityProvider>
+        <div className="cv-shell" data-collapsed={collapsed}>
+          <Navigation collapsed={collapsed} toggle={() => setCollapsed(!collapsed)} />
+          <div className="cv-page">
+            <main className="main-content">
+              <Outlet
+                context={{
+                  currentPage,
+                  setCurrentPage,
+                  cinema,
+                  setCinema,
+                  startInLibrary,
+                  setStartInLibrary,
+                }}
+              />
+            </main>
+            <Footer />
+          </div>
         </div>
-      </div>
+      </ActivityProvider>
     </>
   );
 };

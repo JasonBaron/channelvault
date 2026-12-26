@@ -242,7 +242,7 @@ const Download = () => {
               </Link>
             )}
             {admin && (
-              <Link to={Routes.SettingsDashboard + '?report=history'}>
+              <Link to={Routes.Overview + '?report=history'}>
                 <VaultIcon name="history" />
                 Download history
               </Link>
@@ -329,7 +329,11 @@ const Download = () => {
             }}
           >
             <VaultIcon name="downloads" />
-            {verification ? 'Queue paused' : paused ? 'Waiting for window' : 'Start download'}
+            {verification
+              ? 'Queue paused'
+              : paused
+                ? 'Queue resumes at ' + windowInfo?.start
+                : 'Start download'}
           </button>
           <button
             type="button"

@@ -1,7 +1,7 @@
 import MediaAudit from '../components/MediaAudit';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import SettingsNavigation from '../components/SettingsNavigation';
+
 import loadStatsVideo from '../api/loader/loadStatsVideo';
 import loadStatsChannel from '../api/loader/loadStatsChannel';
 import loadStatsPlaylist from '../api/loader/loadStatsPlaylist';
@@ -13,7 +13,7 @@ import OverviewStats from '../components/OverviewStats';
 import VideoTypeStats from '../components/VideoTypeStats';
 import ApplicationStats from '../components/ApplicationStats';
 import WatchProgressStats from '../components/WatchProgressStats';
-import Notifications from '../components/Notifications';
+
 import PaginationDummy from '../components/PaginationDummy';
 import { useUserConfigStore } from '../stores/UserConfigStore';
 import { FileSizeUnits } from '../api/actions/updateUserConfig';
@@ -83,13 +83,11 @@ function Overview() {
     <>
       <title>ChannelVault | Library overview</title>
       <div className="boxed-content cv-dashboard">
-        <SettingsNavigation />
-        <Notifications pageName="all" />
         <div className="dash-head dash-title">
           <h1>Library overview</h1>
           <div className="dash-controls">
             {admin && (
-              <Link className="history-button" to={Routes.SettingsDashboard + '?report=history'}>
+              <Link className="history-button" to={Routes.Overview + '?report=history'}>
                 <VaultIcon name="history" />
                 Download history
               </Link>
@@ -126,7 +124,7 @@ function Overview() {
               <p role="alert">Some statistics are unavailable. Refresh to try again.</p>
             )}
             <div className="dash-card dash-summary">
-              <Link to={Routes.Home}>
+              <Link to={Routes.Library}>
                 <span>
                   <VaultIcon name="cinema" />
                   Videos

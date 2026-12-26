@@ -4,8 +4,10 @@ import updateUserConfig, {
   FileSizeUnits,
   UserConfigType,
 } from '../api/actions/updateUserConfig';
+import { useOutletContext } from 'react-router-dom';
+import type { OutletContextType } from './Base';
 import SettingsNavigation from '../components/SettingsNavigation';
-import Notifications from '../components/Notifications';
+
 import Button from '../components/Button';
 import useIsAdmin from '../functions/useIsAdmin';
 import { useUserConfigStore } from '../stores/UserConfigStore';
@@ -15,6 +17,7 @@ import ToggleConfig from '../components/ToggleConfig';
 const SettingsUser = () => {
   const { userConfig, setUserConfig } = useUserConfigStore();
   const isAdmin = useIsAdmin();
+  const { startInLibrary, setStartInLibrary } = useOutletContext<OutletContextType>();
 
   const [player, setPlayer] = useState(() =>
     localStorage.getItem('channelvault.player') === 'native' ? 'native' : 'enhanced',
@@ -72,7 +75,6 @@ const SettingsUser = () => {
       <title>ChannelVault | User Settings</title>
       <div className="boxed-content">
         <SettingsNavigation />
-        <Notifications pageName={'all'} />
 
         <div className="title-bar">
           <h1>User settings</h1>
@@ -80,6 +82,17 @@ const SettingsUser = () => {
         <div className="info-box">
           <div className="info-box-item">
             <h2>Appearance</h2>
+            <div className="settings-box-wrapper">
+              <label htmlFor="start-page">Start page on this browser</label>
+              <select
+                id="start-page"
+                value={startInLibrary ? 'library' : 'overview'}
+                onChange={e => setStartInLibrary(e.target.value === 'library')}
+              >
+                <option value="overview">Overview</option>
+                <option value="library">Library</option>
+              </select>
+            </div>
             <div className="settings-box-wrapper">
               <div>
                 <label htmlFor="id_stylesheet">Theme</label>

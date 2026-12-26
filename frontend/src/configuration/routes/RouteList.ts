@@ -1,5 +1,7 @@
 const Routes = {
   Home: '/',
+  Overview: '/overview/',
+  Library: '/library/',
   Channels: '/channel/',
   Channel: (id: string) => `/channel/${id}`,
   ChannelVideo: (id: string) => `/channel/${id}`,

@@ -1,5 +1,6 @@
 // Small stroke icons share the current theme and need no network requests.
 const paths = {
+  activity: 'M2 12h5l3-8 4 16 3-8h5',
   library: 'M4 4v16M9 4v16M14 5l5 15',
   channels:
     'M6 5a10 10 0 0 0 0 14M18 5a10 10 0 0 1 0 14M9 8a6 6 0 0 0 0 8M15 8a6 6 0 0 1 0 8M12 11v2',

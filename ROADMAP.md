@@ -4,6 +4,48 @@ Start with a question most people have when they subscribe to a channel. **Which
 
 Checked items describe the indicated branch or candidate. Test the channel policies on a sample library before promoting the branch. The remaining ideas have no release dates.
 
+## UI and workflow continuity
+
+This milestone has its own phase numbers, independent of the playback and catalog work below. Preserve existing settings, saved files and URLs as each workflow moves.
+
+### UI Phase 1. Shared layout, navigation and activity
+
+- [x] Use Library spacing, typography and content width on the main pages. Replace the large plus icons with labeled channel and playlist actions. Keep the controls usable on mobile and with the sidebar collapsed.
+- [x] Make Overview the default landing page. Keep Library directly accessible and let each user choose Library as their start page on this browser. Keep Scheduling under Settings and retain old overview and history links.
+- [x] Put live activity in the sidebar and mobile header. Keep background updates from pushing browsing and settings pages down. Show download details on Downloads and for the matching run in Jobs. Link task status to the corresponding log for admins.
+- [ ] Check the shared layout on the trial deployment with a long download, a simultaneous reindex, different themes and both admin and viewer accounts. Finish aligning filters, view selectors, confirmation dialogs and destructive actions across workflows.
+
+### UI Phase 2. Channels, selective downloads and retention
+
+- [ ] Inventory accessible uploads independently of subscriptions and downloads. Show saved, queued, excluded and missing counts, local size and most recent download. Label incomplete inventories and only report a coverage percentage against a known total. A catalog scan must never enqueue media by itself.
+- [ ] Let a user copy just the newest **N** eligible videos once, select specific titles, or follow future uploads with a published-on-or-after cutoff. Allow a channel to have a hard saved-video limit as well as a scan limit. When full, pause new additions for review. Never silently delete older files or fill a gap with unwanted older uploads. Preview the exact list before queuing. Test a gaming channel capped at 10 and a channel where early uploads are excluded permanently by date.
+- [ ] Default intentional library deletions to **Do not download again**. Persist exclusions by provider and video ID across channel scans, playlist subscriptions, backfills, retries, restarts and index rebuilds. Check again before transfer. Show the reason and allow explicit restoration. Distinguish a user deletion from unavailable storage, a failed scan or a missing file. Test deletion from a capped channel and rediscovery through another playlist.
+- [ ] Combine profiles, quality, audio, retention, scan depth and download rules in one editor. Explain title, playlist and duration filters with examples and a preview. Inherit global SponsorBlock settings unless overridden. Keep individual archive protection and move bulk protection and profile assignment to Settings.
+- [ ] Surface existing tag and category suggestions when adding or editing channels. Explain each match and require approval by default. Allow optional automatic assignment and opt-in AI suggestions later. Preserve overrides unless a change is confirmed.
+- [ ] Show creator support links where supplied. Preserve last known subscriber totals or show unknown when a refresh omits the count.
+
+### UI Phase 3. Playlists and synchronization
+
+- [ ] Enable playlist discovery by default for new channels. Show all accessible playlists on the channel, even with no local videos. Keep metadata discovery, one-time downloads and following new additions separate. Coordinate with playback and library architecture Phase 6.
+- [ ] Play saved videos in order from the thumbnail. Open details from the title. Offer Play all, Resume and Shuffle. Show availability and gaps, explain Subscribe and preserve order, membership and exclusions in plugin sync.
+
+### UI Phase 4. Downloads and Jobs
+
+- [ ] Link Queue, Download history and Jobs as tabs while keeping Jobs independently available for all tasks. Show the next opening in local schedule time. Display scan scope, cost, last results and a direct run link.
+- [ ] Add searchable channel ordering and drag or keyboard reordering for individual videos. Separate Skip this turn from persistent Ignore.
+- [ ] Offer an explicit **Run queue now** outside the window, with optional temporary bandwidth and duration limits. Preview scope and expiry, preserve the single-video action, restore normal limits on stop or expiry and keep the saved schedule unchanged. Honor exclusions and source verification pauses.
+
+### UI Phase 5. Settings and administration
+
+- [ ] Group settings by account, users and authentication, downloads, channels and profiles, storage and retention, scheduling, notifications, integrations, maintenance and advanced options. Keep routine actions compact and separate destructive operations.
+- [ ] Add Run now to supported tasks with duplicate-run protection and job links. Manage Apprise destinations, enablement and test notifications separately from schedules.
+- [ ] Add native account, password, role and user management. Support optional external authentication including a tested TinyAuth proxy configuration. Retain Django administration as an advanced fallback.
+
+### UI Phase 6. Overview, search and recommendations
+
+- [ ] Extend Overview with recent downloads, active jobs, storage, failures and upcoming tasks. Add sidebar search with inline video, channel and playlist matches and a link to full search. Continue improving spoken-word search and profile recommendations.
+
+
 ## Playback and library architecture
 
 ### Phase 1. Player and metadata candidate

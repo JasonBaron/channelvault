@@ -1,13 +1,13 @@
 import ChannelPolicies from '../components/ChannelPolicies';
 import ChannelFormat from '../components/ChannelFormat';
-import { useNavigate, useOutletContext, useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import ChannelOverview from '../components/ChannelOverview';
 import { useEffect, useState } from 'react';
 import loadChannelById, { ChannelResponseType } from '../api/loader/loadChannelById';
 import Linkify from '../components/Linkify';
 import deleteChannel from '../api/actions/deleteChannel';
 import Routes from '../configuration/routes/RouteList';
-import queueReindex, { ReindexType, ReindexTypeEnum } from '../api/actions/queueReindex';
+import ReindexActions from '../components/ReindexActions';
 import formatDate from '../functions/formatDates';
 import PaginationDummy from '../components/PaginationDummy';
 import Button from '../components/Button';
@@ -17,13 +17,6 @@ import InputConfig from '../components/InputConfig';
 import ToggleConfig from '../components/ToggleConfig';
 import { useUserConfigStore } from '../stores/UserConfigStore';
 import { ApiResponseType } from '../functions/APIClient';
-
-export type ChannelBaseOutletContextType = {
-  currentPage: number;
-  setCurrentPage: (page: number) => void;
-  startNotification: boolean;
-  setStartNotification: (status: boolean) => void;
-};
 
 export type OutletContextType = {
   currentPage: number;
@@ -37,13 +30,11 @@ type ChannelAboutParams = {
 const ChannelAbout = () => {
   const { channelId } = useParams() as ChannelAboutParams;
   const { userConfig } = useUserConfigStore();
-  const { setStartNotification } = useOutletContext() as ChannelBaseOutletContextType;
   const navigate = useNavigate();
   const isAdmin = useIsAdmin();
 
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [descriptionExpanded, setDescriptionExpanded] = useState(false);
-  const [reindex, setReindex] = useState(false);
   const [refresh, setRefresh] = useState(true);
 
   const [channelResponse, setChannelResponse] = useState<ApiResponseType<ChannelResponseType>>();
@@ -176,35 +167,12 @@ const ChannelAbout = () => {
                     )}
                   </div>
                   <br></br>
-                  {reindex && <p>Reindex scheduled</p>}
-                  {!reindex && (
-                    <div id="reindex-button" className="button-box">
-                      <Button
-                        label="Reindex"
-                        title={`Reindex Channel ${channel.channel_name}`}
-                        onClick={async () => {
-                          await queueReindex([channelId], ReindexTypeEnum.channel as ReindexType);
-
-                          setReindex(true);
-                          setStartNotification(true);
-                        }}
-                      />{' '}
-                      <Button
-                        label="Reindex Videos"
-                        title={`Reindex Videos of ${channel.channel_name}`}
-                        onClick={async () => {
-                          await queueReindex(
-                            [channelId],
-                            ReindexTypeEnum.channel as ReindexType,
-                            true,
-                          );
-
-                          setReindex(true);
-                          setStartNotification(true);
-                        }}
-                      />
-                    </div>
-                  )}
+                  <ReindexActions
+                    key={channelId}
+                    id={channelId}
+                    type="channel"
+                    title={channel.channel_name}
+                  />
                 </>
               )}
             </div>

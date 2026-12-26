@@ -3,7 +3,7 @@ import ConfirmAction from './ConfirmAction';
 import deleteVideo from '../api/actions/deleteVideo';
 import { deleteReviewed, reviewedVideos } from '../functions/libraryActions';
 import useIsAdmin from '../functions/useIsAdmin';
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import iconSort from '/img/icon-sort.svg';
 import iconAdd from '/img/icon-add.svg';
 import iconSubstract from '/img/icon-substract.svg';
@@ -28,8 +28,7 @@ import Button from './Button';
 import updateDownloadQueue from '../api/actions/updateDownloadQueue';
 import { HideWatchedType } from '../configuration/constants/HideWatched';
 import queueReindex from '../api/actions/queueReindex';
-import { useOutletContext } from 'react-router-dom';
-import { ChannelBaseOutletContextType } from '../pages/ChannelAbout';
+import { ActivityContext } from './activityContext';
 
 type FilterbarProps = {
   viewStyle: ViewStyleNamesType;
@@ -61,7 +60,7 @@ const Filterbar = ({
   const [showHidden, setShowHidden] = useState(false);
   const { filterHeight, setFilterHeight, showFilterItems, setShowFilterItems } =
     useFilterBarTempConf();
-  const { setStartNotification } = useOutletContext() as ChannelBaseOutletContextType;
+  const { refresh: refreshActivity } = useContext(ActivityContext);
 
   const currentViewStyle = userConfig[viewStyle];
   const currentHideWatched = userConfig[hideWatched];
@@ -98,8 +97,8 @@ const Filterbar = ({
   };
 
   const reindexSelected = async (ids: string[]) => {
-    queueReindex(ids, 'video');
-    if (setStartNotification !== undefined) setStartNotification(true);
+    await queueReindex(ids, 'video');
+    refreshActivity();
   };
 
   const admin = useIsAdmin();

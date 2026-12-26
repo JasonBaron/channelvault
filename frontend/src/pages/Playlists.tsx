@@ -1,10 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useOutletContext } from 'react-router-dom';
 
-import iconAdd from '/img/icon-add.svg';
-import iconGridView from '/img/icon-gridview.svg';
-import iconListView from '/img/icon-listview.svg';
-import iconFilter from '/img/icon-filter.svg';
+import VaultIcon from '../components/VaultIcon';
 
 import { OutletContextType } from './Base';
 import loadPlaylistList, { PlaylistsResponseType } from '../api/loader/loadPlaylistList';
@@ -19,7 +16,7 @@ import { useUserConfigStore } from '../stores/UserConfigStore';
 import Notifications from '../components/Notifications';
 import updateUserConfig, { UserConfigType } from '../api/actions/updateUserConfig';
 import { ApiResponseType } from '../functions/APIClient';
-import { ViewStylesEnum, ViewStylesType } from '../configuration/constants/ViewStyle';
+import LayoutPicker from '../components/LayoutPicker';
 
 const Playlists = () => {
   const { userConfig, setUserConfig } = useUserConfigStore();
@@ -29,7 +26,6 @@ const Playlists = () => {
   const [showAddForm, setShowAddForm] = useState(false);
   const [refresh, setRefresh] = useState(false);
   const [showNotification, setShowNotification] = useState(false);
-  const [showFilterItems, setShowFilterItems] = useState(false);
   const [playlistsToAddText, setPlaylistsToAddText] = useState('');
   const [customPlaylistsToAddText, setCustomPlaylistsToAddText] = useState('');
 
@@ -71,137 +67,103 @@ const Playlists = () => {
       <title>ChannelVault | Playlists</title>
       <ScrollToTopOnNavigate />
       <div className="boxed-content">
-        <div className="title-split">
-          <div className="title-bar">
-            <h1>Playlists</h1>
-          </div>
+        <div className="cv-heading">
+          <h1>Playlists</h1>
           {isAdmin && (
-            <div className="title-split-form">
-              <img
-                onClick={() => {
-                  setShowAddForm(!showAddForm);
-                }}
-                src={iconAdd}
-                alt="add-icon"
-                title="Subscribe to Playlists"
-              />
-              {showAddForm && (
-                <div className="show-form">
-                  <div>
-                    <label>Subscribe to playlists:</label>
-                    <textarea
-                      value={playlistsToAddText}
-                      onChange={event => {
-                        setPlaylistsToAddText(event.target.value);
-                      }}
-                      rows={3}
-                      cols={40}
-                      placeholder="Input playlist IDs or URLs"
-                    />
-
-                    <Button
-                      label="Subscribe"
-                      type="submit"
-                      onClick={async () => {
-                        if (playlistsToAddText.trim()) {
-                          await updateBulkPlaylistSubscriptions(playlistsToAddText, true);
-                          setShowNotification(true);
-                          setShowAddForm(false);
-                        }
-                      }}
-                    />
-                  </div>
-                  <br />
-                  <div>
-                    <label>Or create custom playlist:</label>
-                    <textarea
-                      rows={1}
-                      cols={40}
-                      placeholder="Input playlist name"
-                      value={customPlaylistsToAddText}
-                      onChange={event => {
-                        setCustomPlaylistsToAddText(event.target.value);
-                      }}
-                    />
-
-                    <Button
-                      label="Create"
-                      type="submit"
-                      onClick={async () => {
-                        if (customPlaylistsToAddText.trim()) {
-                          await createCustomPlaylist(customPlaylistsToAddText);
-                          setRefresh(true);
-                        }
-                      }}
-                    />
-                  </div>
-                </div>
-              )}
+            <div className="cv-actions">
+              <button
+                type="button"
+                aria-expanded={showAddForm}
+                onClick={() => setShowAddForm(!showAddForm)}
+              >
+                <VaultIcon name={showAddForm ? 'close' : 'plus'} />
+                {showAddForm ? 'Cancel' : 'Add playlist'}
+              </button>
             </div>
           )}
         </div>
+        {isAdmin && showAddForm && (
+          <div className="cv-add-form">
+            <div>
+              <label htmlFor="add-Playlists">Subscribe to playlists</label>
+              <textarea
+                id="add-Playlists"
+                value={playlistsToAddText}
+                onChange={event => {
+                  setPlaylistsToAddText(event.target.value);
+                }}
+                rows={3}
+                cols={40}
+                placeholder="Playlist IDs or URLs"
+              />
 
+              <Button
+                label="Subscribe"
+                type="submit"
+                onClick={async () => {
+                  if (playlistsToAddText.trim()) {
+                    await updateBulkPlaylistSubscriptions(playlistsToAddText, true);
+                    setShowNotification(true);
+                    setShowAddForm(false);
+                  }
+                }}
+              />
+            </div>
+
+            <div>
+              <label htmlFor="custom-name">Or create a custom playlist</label>
+              <textarea
+                id="custom-name"
+                rows={1}
+                cols={40}
+                placeholder="Playlist name"
+                value={customPlaylistsToAddText}
+                onChange={event => {
+                  setCustomPlaylistsToAddText(event.target.value);
+                }}
+              />
+
+              <Button
+                label="Create"
+                type="submit"
+                onClick={async () => {
+                  if (customPlaylistsToAddText.trim()) {
+                    await createCustomPlaylist(customPlaylistsToAddText);
+                    setRefresh(true);
+                  }
+                }}
+              />
+            </div>
+          </div>
+        )}
         <Notifications
           pageName="all"
           update={showNotification}
           setShouldRefresh={isDone => {
-            if (!isDone) {
+            if (isDone || showNotification) {
               setRefresh(true);
             }
           }}
         />
 
-        <div className="view-controls">
-          <div className="view-icons">
-            {showFilterItems && (
-              <div>
-                <span>Filter:</span>
-                <select
-                  value={
-                    userConfig.show_subed_only_playlists === null
-                      ? ''
-                      : userConfig.show_subed_only_playlists.toString()
-                  }
-                  onChange={event => {
-                    handleUserConfigUpdate({
-                      show_subed_only_playlists:
-                        event.target.value === '' ? null : event.target.value === 'true',
-                    });
-                    setRefresh(true);
-                  }}
-                >
-                  <option value="">All subscribe state</option>
-                  <option value="true">Subscribed only</option>
-                  <option value="false">Unsubscribed only</option>
-                </select>
-              </div>
-            )}
-            <img
-              src={iconFilter}
-              alt="icon filter"
-              onClick={() => setShowFilterItems(!showFilterItems)}
-            />
-            <img
-              src={iconGridView}
-              onClick={() => {
-                handleUserConfigUpdate({
-                  view_style_playlist: ViewStylesEnum.Grid as ViewStylesType,
-                });
-              }}
-              alt="grid view"
-            />
-            <img
-              src={iconListView}
-              onClick={() => {
-                handleUserConfigUpdate({
-                  view_style_playlist: ViewStylesEnum.List as ViewStylesType,
-                });
-              }}
-              alt="list view"
-            />
-          </div>
+        <div className="cv-browse-tools">
+          <select
+            aria-label="Subscription status"
+            value={String(userConfig.show_subed_only_playlists ?? '')}
+            onChange={event => {
+              const value = event.currentTarget.value;
+              void handleUserConfigUpdate({
+                show_subed_only_playlists: value === '' ? null : value === 'true',
+              });
+              setCurrentPage(0);
+            }}
+          >
+            <option value="">All playlists</option>
+            <option value="true">Subscribed only</option>
+            <option value="false">Unsubscribed only</option>
+          </select>
+          <LayoutPicker playlist />
         </div>
-
         <div className={`playlist-list ${viewStyle}`}>
           <PlaylistList playlistList={playlistList} setRefresh={setRefresh} />
         </div>

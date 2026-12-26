@@ -18,7 +18,7 @@ import updatePlaylistSubscription from '../api/actions/updatePlaylistSubscriptio
 import deletePlaylist from '../api/actions/deletePlaylist';
 import Routes from '../configuration/routes/RouteList';
 import formatDate from '../functions/formatDates';
-import queueReindex from '../api/actions/queueReindex';
+import ReindexActions from '../components/ReindexActions';
 import updateWatchedState from '../api/actions/updateWatchedState';
 import ScrollToTopOnNavigate from '../components/ScrollToTop';
 import EmbeddableVideoPlayer from '../components/EmbeddableVideoPlayer';
@@ -55,7 +55,6 @@ const Playlist = () => {
   const [descriptionExpanded, setDescriptionExpanded] = useState(false);
   const [refresh, setRefresh] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
-  const [reindex, setReindex] = useState(false);
 
   const [playlistResponse, setPlaylistResponse] = useState<ApiResponseType<PlaylistResponseType>>();
   const [channelResponse, setChannelResponse] = useState<ApiResponseType<ChannelResponseType>>();
@@ -274,31 +273,13 @@ const Playlist = () => {
                 </>
               )}
 
-              {reindex && <p>Reindex scheduled</p>}
-              {!reindex && (
-                <div id="reindex-button" className="button-box">
-                  {!isCustomPlaylist && (
-                    <Button
-                      label="Reindex"
-                      title={`Reindex Playlist ${playlist.playlist_name}`}
-                      onClick={async () => {
-                        setReindex(true);
-
-                        await queueReindex([playlist.playlist_id], 'playlist');
-                      }}
-                    />
-                  )}{' '}
-                  <Button
-                    label="Reindex Videos"
-                    title={`Reindex Videos of ${playlist.playlist_name}`}
-                    onClick={async () => {
-                      setReindex(true);
-
-                      await queueReindex([playlist.playlist_id], 'playlist', true);
-                    }}
-                  />
-                </div>
-              )}
+              <ReindexActions
+                key={playlist.playlist_id}
+                id={playlist.playlist_id}
+                type="playlist"
+                title={playlist.playlist_name}
+                custom={isCustomPlaylist}
+              />
               {playlist.playlist_type !== 'custom' && (
                 <div className="toggle">
                   <span>Switch sort order:</span>
@@ -374,7 +355,7 @@ const Playlist = () => {
             <>
               {isCustomPlaylist && (
                 <p>
-                  Try going to the <Link to={Routes.Home}>home page</Link> to add videos to this
+                  Try going to the <Link to={Routes.Library}>Library</Link> to add videos to this
                   playlist.
                 </p>
               )}

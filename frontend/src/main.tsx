@@ -8,6 +8,7 @@ import Base from './pages/Base';
 import About from './pages/About';
 import Channels from './pages/Channels';
 import ErrorPage from './pages/ErrorPage';
+import Landing from './pages/Landing';
 import Home from './pages/Home';
 import Playlist from './pages/Playlist';
 import Playlists from './pages/Playlists';
@@ -64,8 +65,10 @@ const router = createBrowserRouter(
       children: [
         {
           index: true,
-          element: <Home />,
+          element: <Landing />,
         },
+        { path: Routes.Overview, element: <SettingsDashboard /> },
+        { path: Routes.Library, element: <Home /> },
         {
           path: Routes.Video(':videoId'),
           element: <Video />,
@@ -127,7 +130,10 @@ const router = createBrowserRouter(
         },
         {
           path: Routes.SettingsDashboard,
-          element: <SettingsDashboard />,
+          loader: ({ request }) => {
+            const { search } = new URL(request.url);
+            return redirect(Routes.Overview + search);
+          },
         },
         {
           path: Routes.SettingsActions,

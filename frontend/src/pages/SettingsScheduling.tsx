@@ -1,7 +1,7 @@
 import SubscriptionSchedule from '../components/SubscriptionSchedule';
 import '../components/DownloadSchedule.css';
 import DownloadSchedule from '../components/DownloadSchedule';
-import Notifications from '../components/Notifications';
+
 import SettingsNavigation from '../components/SettingsNavigation';
 import Button from '../components/Button';
 import PaginationDummy from '../components/PaginationDummy';
@@ -92,7 +92,6 @@ const SettingsScheduling = () => {
       <title>ChannelVault | Scheduling Settings</title>
       <div className="boxed-content">
         <SettingsNavigation />
-        <Notifications pageName={'all'} />
 
         <div className="title-bar">
           <h1>Scheduling</h1>

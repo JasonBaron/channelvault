@@ -27,6 +27,7 @@
   padding-bottom: 30px;
 }
 .cv-page .boxed-content {
+  max-width: 1440px;
   width: calc(100% - clamp(32px, 5vw, 80px));
   box-sizing: border-box;
 }
@@ -119,12 +120,12 @@
   gap: 13px;
   color: var(--cv-muted);
 }
-.cv-shell .cv-rail nav a[aria-current] {
+.cv-shell .cv-rail nav a:is([aria-current], .cv-current) {
   background: var(--cv-selected);
   color: var(--main-font);
   font-weight: 660;
 }
-.cv-shell .cv-rail nav a[aria-current] svg {
+.cv-shell .cv-rail nav a:is([aria-current], .cv-current) svg {
   color: var(--accent-font-dark);
 }
 .cv-rail h2,
@@ -180,9 +181,6 @@ body:has(.cv-drawer[open]) {
   overflow: hidden;
 }
 
-.cv-page .boxed-content:is(.cv-library, .cv-downloads) {
-  max-width: 1440px;
-}
 .cv-heading,
 .cv-actions,
 .cv-window,
@@ -676,5 +674,111 @@ body:has(.cv-drawer[open]) {
   }
   .cv-page .grid-7 {
     --cv-columns: 7;
+  }
+}
+
+/* Shared page rhythm. Leave native player controls and log output alone. */
+.cv-page
+  .boxed-content
+  :is(h1, h2, h3, h4, a, p, button, input, select, textarea, label, summary, th, td):not(
+    .videojs-player-skin *,
+    .cv-job-events *
+  ) {
+  font-family: var(--cv-font);
+}
+.cv-page .boxed-content h1 {
+  color: var(--main-font);
+  font-size: clamp(24px, 2.5vw, 32px);
+  letter-spacing: -0.04em;
+  overflow-wrap: anywhere;
+}
+.cv-page .boxed-content .title-bar {
+  padding-top: 26px;
+}
+.cv-page .main-content > .boxed-content {
+  max-width: 1440px;
+}
+.cv-page .boxed-content .boxed-content {
+  width: 100%;
+}
+.cv-add-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  background: var(--highlight-bg);
+  padding: 18px;
+  gap: 18px;
+  border: 1px solid var(--cv-edge);
+  border-radius: 12px;
+  margin-bottom: 16px;
+}
+.cv-add-form > div {
+  display: grid;
+  gap: 10px;
+  flex: 1 1 300px;
+  min-width: 0;
+}
+.cv-add-form textarea {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 80px;
+  resize: vertical;
+}
+.cv-add-form button {
+  justify-self: start;
+}
+.cv-shell .cv-rail nav button.cv-activity-button {
+  width: 100%;
+}
+@media (max-width: 900px) {
+  .cv-shell .cv-rail nav :is(a, button) {
+    padding-inline: 7px;
+    font-size: 13px;
+  }
+}
+
+.cv-add-form textarea,
+.cv-browse-tools select {
+  color: var(--main-font);
+  background: var(--main-bg);
+  border: 1px solid var(--cv-edge);
+  padding: 10px 12px;
+  border-radius: var(--cv-radius);
+  font-size: 14px;
+}
+.cv-add-form textarea::placeholder {
+  color: var(--cv-muted);
+}
+.cv-add-form button {
+  min-height: 38px;
+  border-radius: var(--cv-radius);
+  padding: 8px 16px;
+  font-size: 14px;
+}
+.cv-browse-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: space-between;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--cv-edge);
+  margin-bottom: 16px;
+}
+.cv-browse-tools select {
+  background: var(--highlight-bg);
+}
+.cv-browse-tools .cv-modes {
+  max-width: 100%;
+  box-sizing: border-box;
+  flex-wrap: wrap;
+}
+@media (max-height: 800px) {
+  .cv-shell .cv-rail nav :is(a, button) {
+    min-height: 36px;
+    padding-block: 6px;
+  }
+  .cv-rail h2 {
+    margin-top: 14px;
   }
 }

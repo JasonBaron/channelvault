@@ -1,5 +1,8 @@
 # Finding and managing media
 
+Overview opens by default. Choose **Settings → User → Start page on this browser** to open Library instead. This preference is local to the current user and browser. Use **Activity** in the sidebar or mobile header to see running tasks without leaving the page. Administrators can open a specific job log from there. Downloads and the matching live job show progress per stream.
+
+
 Search looks for video titles, channel names, playlists and words in indexed captions. Use Videos to include tags and categories, narrow by channel or duration, or change the sort order. Spoken words opens a match at the timestamp shown. A video without indexed captions can still turn up by title.
 
 Exact phrase uses Elasticsearch to look for adjacent terms in order. Its analyzer can normalize words and punctuation. Caption matches are limited to one indexed passage. The results show up to 30 library hits and 30 caption matches. Choose a specific tab to search that category separately. Advanced search syntax is still available, including `video:rain channel:earth` and `full:rain lang:en`.
@@ -28,7 +31,7 @@ History starts when the updated worker runs. The page lists up to 200 recent run
 
 ## Download history
 
-Administrators can use Settings → Dashboard → Download history to review the latest overnight window or a time range. History records queue attempts separately from the current queue. A retry can produce another entry for the same video.
+Administrators can use Overview → Download history to review the latest overnight window or a time range. History records queue attempts separately from the current queue. A retry can produce another entry for the same video.
 
 ## Audio and channel quality
 
@@ -40,7 +43,7 @@ To keep both, use **Download audio** on an existing video. Administrators can ex
 
 ## Storage analysis
 
-In Settings → Dashboard, select **Scan library**. An administrator can leave the page and come back to the latest scan. The worker reads MP4 files one level below the library root, compares sizes and hashes same-size candidates with SHA-256. The latest report lives in the cache. The scan never deletes, rewrites or links media.
+In Overview, select **Scan library**. An administrator can leave the page and come back to the latest scan. The worker reads MP4 files one level below the library root, compares sizes and hashes same-size candidates with SHA-256. The latest report lives in the cache. The scan never deletes, rewrites or links media.
 
 Duplicate data counts extra copies by logical file size. Hard-linked files and symlinks are excluded from duplicate comparisons. Shared filesystem blocks can reduce actual savings. Different encodes or metadata can prevent identical footage from matching. The report shows up to 20 duplicate groups and five paths per group.
 

@@ -1,7 +1,6 @@
 import { Link, Outlet, useOutletContext, useParams } from 'react-router-dom';
 import Routes from '../configuration/routes/RouteList';
 import { OutletContextType } from './Base';
-import Notifications from '../components/Notifications';
 import { useEffect, useState } from 'react';
 import ChannelBanner from '../components/ChannelBanner';
 import loadChannelNav, { ChannelNavResponseType } from '../api/loader/loadChannelNav';
@@ -21,7 +20,6 @@ const ChannelBase = () => {
 
   const [channelResponse, setChannelResponse] = useState<ApiResponseType<ChannelResponseType>>();
   const [channelNav, setChannelNav] = useState<ApiResponseType<ChannelNavResponseType>>();
-  const [startNotification, setStartNotification] = useState(false);
 
   const { data: channelResponseData, error: channelResponseError } = channelResponse ?? {};
   const { data: channelNavData } = channelNav ?? {};
@@ -90,21 +88,12 @@ const ChannelBase = () => {
             </Link>
           )}
         </div>
-
-        <Notifications
-          pageName="channel"
-          includeReindex={true}
-          update={startNotification}
-          setShouldRefresh={() => setStartNotification(false)}
-        />
       </div>
 
       <Outlet
         context={{
           currentPage,
           setCurrentPage,
-          startNotification,
-          setStartNotification,
         }}
       />
     </>
