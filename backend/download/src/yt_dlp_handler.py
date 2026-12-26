@@ -29,6 +29,7 @@ from download.src.queue import PendingList
 from download.src.yt_dlp_base import YtWrap
 from playlist.src.index import YoutubePlaylist
 from task.src.download_window import download_window
+from task.src.job_log import record
 from video.src.comments import CommentList
 from video.src.constants import VideoTypeEnum
 from video.src.index import YoutubeVideo, index_new_video
@@ -91,6 +92,7 @@ class VideoDownloader(DownloaderBase):
             youtube_id = video_data["youtube_id"]
             channel_id = video_data["channel_id"]
             print(f"{youtube_id}: Downloading video")
+            record(self.task, "fetch", item=youtube_id)
             self._notify(video_data, "Validate download format")
 
             if self.rotating:
@@ -100,10 +102,14 @@ class VideoDownloader(DownloaderBase):
                 success = self._dl_single_vid(youtube_id, channel_id)
                 if not success:
                     attempt.finish(reason=self.failure)
+                    record(
+                        self.task, "miss", item=youtube_id, reason=self.failure
+                    )
                     failed += 1
                     continue
 
                 attempt.stage = "Indexing failed"
+                record(self.task, "index", item=youtube_id)
                 self._notify(
                     video_data, "Add video metadata to index", progress=1
                 )
@@ -113,9 +119,11 @@ class VideoDownloader(DownloaderBase):
                 RedisQueue(self.VIDEO_QUEUE).add(youtube_id)
 
                 attempt.stage = "Archive move failed"
+                record(self.task, "archive", item=youtube_id)
                 self._notify(video_data, "Move downloaded file to archive")
                 self.move_to_archive(vid_dict)
                 attempt.finish(size=vid_dict.get("media_size"))
+                record(self.task, "saved", item=youtube_id)
             self._delete_from_pending(youtube_id)
             downloaded += 1
 
@@ -349,10 +357,14 @@ class DownloadPostProcess(DownloaderBase):
     def run(self, cleanup=True):
         """Extra channel wakeups must not trigger library-wide deletions."""
         if cleanup:
+            record(self.task, "cleanup")
             self.auto_delete_all()
             self.auto_delete_overwrites()
+        record(self.task, "playlists")
         self.refresh_playlist()
+        record(self.task, "matching")
         self.match_videos()
+        record(self.task, "comments")
         self.get_comments()
         self.embed_metadata()
 
@@ -574,11 +586,20 @@ class DownloadPostProcess(DownloaderBase):
             return
 
         queue = RedisQueue(self.VIDEO_QUEUE)
-        total = queue.max_score()
         video_ids = queue.get_all()
-
-        for idx, youtube_id in enumerate(video_ids):
+        total = len(video_ids)
+        for idx, youtube_id in enumerate(video_ids, start=1):
+            record(
+                self.task,
+                "embedding",
+                item=youtube_id,
+                current=idx,
+                total=total,
+            )
             YoutubeVideo(youtube_id).embed_metadata()
+            record(
+                self.task, "embed", item=youtube_id, current=idx, total=total
+            )
 
             if not self.task:
                 continue

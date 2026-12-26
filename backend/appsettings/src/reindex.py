@@ -20,6 +20,7 @@ from download.src.thumbnails import ThumbManager
 from download.src.yt_dlp_base import CookieHandler
 from playlist.src.index import YoutubePlaylist
 from task.models import CustomPeriodicTask
+from task.src.job_log import record
 from video.src.comments import Comments
 from video.src.index import YoutubeVideo
 
@@ -266,6 +267,7 @@ class Reindex(ReindexBase):
     def reindex_all(self) -> None:
         """reindex all in queue"""
         if not self.cookie_is_valid():
+            record(self.task, "invalid_cookie")
             print("[reindex] cookie invalid, exiting...")
             return
 
@@ -286,6 +288,9 @@ class Reindex(ReindexBase):
 
             if self.task:
                 self._notify(name, total, idx)
+                record(
+                    self.task, name, item=youtube_id, current=idx, total=total
+                )
 
             self._mark_active(youtube_id, queue_name=queue.key)
             index_name = index_config["index_name"]

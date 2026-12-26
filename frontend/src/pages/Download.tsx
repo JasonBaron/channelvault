@@ -229,6 +229,12 @@ const Download = () => {
           </h1>
           <div className="cv-queue-links">
             {admin && (
+              <Link to={Routes.Jobs}>
+                <VaultIcon name="list" />
+                Jobs
+              </Link>
+            )}
+            {admin && (
               <Link to={Routes.SettingsDashboard + '?report=history'}>
                 <VaultIcon name="history" />
                 Download history

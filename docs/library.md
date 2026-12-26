@@ -14,6 +14,16 @@ After confirmation, files are deleted one at a time. The first unconfirmed reque
 
 In Application settings, turn on automatic deletion only if you want to remove watched videos permanently. The day count starts from when the video was watched. Older videos may already qualify. Turning the global setting off leaves individual channel rules in effect.
 
+## Jobs
+
+Administrators can open **Jobs** in the sidebar or from **Downloads**. Search for a run by name, ID, status or last issue. Open a run to search its steps by media ID or message. Copy the address to share that run with another administrator. **Pause updates** freezes this view while the worker continues.
+
+- **Active** shows the latest step. Progress is for that step when a total is available. A download can finish before metadata processing begins.
+- **Waiting** means a worker retry is pending. **Review** means the run finished with failed attempts or other issues. A later retry can still have saved the video.
+- **Issues and retries** narrows the log. **Save filtered log** exports all matching retained entries in chronological order with UTC timestamps, including older matches outside the visible list. The screen uses local time. Exports can contain media IDs.
+
+History starts when the updated worker runs. The page lists up to 200 recent runs and keeps up to 2,000 steps per run in Redis for seven days since the last event. Clearing Redis clears history. Direct downloads outside the worker and external Plex activity do not create jobs here.
+
 ## Download history
 
 Administrators can use Settings → Dashboard → Download history to review the latest overnight window or a time range. History records queue attempts separately from the current queue. A retry can produce another entry for the same video.

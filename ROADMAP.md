@@ -103,6 +103,7 @@ See [Channel profiles and archive protection](docs/channel-policies.md) for setu
 ## Queue, scheduling and operations
 
 - [ ] Show attempt history, last error, next retry and a useful action. Retry transient failures with backoff. Hold access errors until credentials or access change. Provide bulk retry, ignore and confirmed removal.
+- [x] Add [Jobs](docs/library.md#jobs) for administrators with recent worker activity, searchable steps, retry and failure details, progress and filtered downloads of logs.
 - [ ] Add persistent run history for scans, imports, exports, processing, backups and scheduled tasks. Summarize distinct titles, attempts, retries, failures, bytes and unfinished work. Link results back to affected items.
 - [ ] Add optional overnight summaries to the existing Apprise notifications. Offer failures only. Keep the same results visible inside ChannelVault.
 - [ ] Record failed speed tests, queue errors and worker failures with a reference shared by UI and logs. Exclude tokens, cookies and sensitive URLs. Reuse a recent speed sample when a user changes their percentage.

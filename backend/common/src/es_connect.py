@@ -280,7 +280,11 @@ class IndexPaginate:
         progress = processed / total
         index_clean = self.index_name.lstrip("ta_").title()
         message = [f"Processing {index_clean}s {processed}/{total}"]
-        self.kwargs.get("task").send_progress(message, progress=progress)
+        from task.src.job_log import record
+
+        task = self.kwargs.get("task")
+        record(task, "processed", current=processed, total=total)
+        task.send_progress(message, progress=progress)
 
     def clean_pit(self):
         """delete pit from elastic search"""

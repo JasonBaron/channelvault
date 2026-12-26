@@ -1,0 +1,124 @@
+.cv-jobs {
+  padding: 1rem;
+  margin: 1rem 0;
+  border: 1px solid #8886;
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+  color: var(--main-font);
+  background: var(--highlight-bg);
+}
+.cv-jobs .cv-job-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 0.8rem;
+}
+.cv-jobs button,
+.cv-jobs input,
+.cv-jobs select {
+  font: inherit;
+  min-height: 2.3rem;
+  max-width: 100%;
+  padding: 0.4rem 0.7rem;
+  border: 1px solid #8887;
+  border-radius: 7px;
+  background: var(--main-bg);
+  color: inherit;
+}
+.cv-jobs button {
+  cursor: pointer;
+}
+.cv-jobs button[aria-pressed='true'],
+.cv-jobs button:hover {
+  border-color: var(--accent-font-light);
+  color: var(--accent-font-light);
+}
+.cv-jobs button[aria-pressed='true'] {
+  box-shadow: inset 0 -2px var(--accent-font-light);
+}
+.cv-jobs small {
+  display: block;
+  opacity: 0.82;
+  margin: 0.3rem 0;
+}
+.cv-jobs .cv-job-row {
+  display: grid;
+  grid-template-columns: 1.3fr 1fr;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  margin: 0.4rem 0;
+  text-align: left;
+  padding: 0.8rem;
+}
+.cv-job-state,
+.cv-job-tools button {
+  text-transform: capitalize;
+}
+.cv-jobs .active,
+.cv-jobs .waiting,
+.cv-job-events time {
+  color: var(--accent-font-light);
+}
+.cv-jobs .failed,
+.cv-jobs .review {
+  color: #ef9055;
+  font-weight: 600;
+}
+.cv-jobs progress {
+  max-width: 45%;
+  height: 0.5rem;
+  accent-color: var(--accent-font-light);
+  vertical-align: middle;
+}
+.cv-job-list,
+.cv-job-events {
+  max-height: 62vh;
+  overflow: auto;
+}
+.cv-job-events {
+  font:
+    0.88rem/1.6 ui-monospace,
+    monospace;
+  list-style: none;
+  padding: 0.8rem;
+  background: var(--main-bg);
+  border-radius: 8px;
+}
+.cv-job-events li {
+  padding: 0.3rem;
+  border-bottom: 1px solid #8883;
+}
+.cv-job-events time {
+  display: inline-block;
+  min-width: 15rem;
+}
+@media (max-width: 760px) {
+  .cv-jobs .cv-job-row {
+    grid-template-columns: 1fr;
+  }
+  .cv-job-events time {
+    display: block;
+    min-width: 0;
+  }
+}
+.cv-job-tools > :first-child {
+  margin-right: auto;
+}
+.cv-job-tools input {
+  flex: 1 1 18rem;
+  min-width: 0;
+}
+.cv-job-row > span {
+  min-width: 0;
+}
+.cv-jobs .cv-job-row:hover {
+  transform: none;
+}
+.cv-jobs .completed {
+  color: var(--accent-font-light);
+}
+.cv-job-events:empty {
+  display: none;
+}

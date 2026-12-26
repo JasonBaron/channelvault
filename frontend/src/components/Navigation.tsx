@@ -37,6 +37,7 @@ const Navigation = ({ collapsed, toggle }: { collapsed: boolean; toggle: () => v
       {isAdmin && (
         <>
           <NavigationItem label="Downloads" icon="downloads" navigateTo={Routes.Downloads} />
+          <NavigationItem label="Jobs" icon="list" navigateTo={Routes.Jobs} />
           <NavigationItem label="Processing" icon="processing" navigateTo={Routes.Processing} />
           <NavigationItem label="Schedule" icon="schedule" navigateTo={Routes.SettingsScheduling} />
         </>

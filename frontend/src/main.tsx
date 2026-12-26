@@ -3,6 +3,7 @@ import * as ReactDOM from 'react-dom/client';
 import { createBrowserRouter, redirect, RouterProvider } from 'react-router-dom';
 import Routes from './configuration/routes/RouteList';
 import './style.css';
+import JobHistory from './pages/JobHistory';
 import Base from './pages/Base';
 import About from './pages/About';
 import Channels from './pages/Channels';
@@ -111,6 +112,10 @@ const router = createBrowserRouter(
         {
           path: Routes.Processing,
           element: <Processing />,
+        },
+        {
+          path: Routes.Jobs,
+          element: <JobHistory />,
         },
         {
           path: Routes.Downloads,

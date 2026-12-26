@@ -24,6 +24,7 @@ from download.serializers import DownloadItemSerializer
 from download.src.queue_interact import PendingInteract
 from download.src.thumbnails import ThumbManager
 from playlist.src.index import YoutubePlaylist
+from task.src.job_log import record
 from video.src.constants import VideoTypeEnum
 from video.src.index import YoutubeVideo
 
@@ -141,7 +142,21 @@ class PendingList(PendingIndex):
                     progress=idx / total,
                 )
 
+            record(
+                self.task,
+                "scan",
+                item=entry.get("url"),
+                current=idx,
+                total=total,
+            )
             self._process_entry(entry, idx, total)
+            record(
+                self.task,
+                "scanned",
+                item=entry.get("url"),
+                current=idx,
+                total=total,
+            )
 
             if self.missing_videos:
                 self.added += self.add_to_pending(status)
@@ -289,6 +304,7 @@ class PendingList(PendingIndex):
         channel_handler = YoutubeChannel(url)
         channel_handler.build_json(upload=False)
         if not channel_handler.json_data:
+            record(self.task, "issue", item=url)
             print(f"{url}: channel metadata extraction failed, skipping")
             return
 
@@ -344,6 +360,7 @@ class PendingList(PendingIndex):
         playlist = YoutubePlaylist(url)
         playlist.update_playlist()
         if not playlist.youtube_meta:
+            record(self.task, "issue", item=url)
             print(f"{url}: playlist metadata extraction failed, skipping")
             return
 
@@ -389,6 +406,7 @@ class PendingList(PendingIndex):
         video.get_from_youtube()
 
         if not video.youtube_meta:
+            record(self.task, "issue", item=url)
             print(f"{url}: video metadata extraction failed, skipping")
             if self.task:
                 self.task.send_progress(
@@ -402,6 +420,7 @@ class PendingList(PendingIndex):
 
         expected_keys = {"id", "title", "channel", "channel_id"}
         if not set(video.youtube_meta.keys()).issuperset(expected_keys):
+            record(self.task, "issue", item=url)
             print(f"{url}: video metadata extraction incomplete, skipping")
             if self.task:
                 self.task.send_progress(
@@ -639,6 +658,7 @@ class PendingList(PendingIndex):
         if not self.task:
             return
 
+        record(self.task, "queue_error")
         message_lines = [
             "Adding extracted videos failed.",
             f"Status code: {status_code}",
