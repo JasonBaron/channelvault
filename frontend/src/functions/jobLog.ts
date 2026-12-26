@@ -117,7 +117,8 @@ export function describe(job: Job) {
 const nextSteps: Record<string, string> = {
   scan: 'Check whether the item belongs in the queue.',
   compress: 'Finish writing the ZIP archive.',
-  fetch: 'Index the metadata if the download succeeds.',
+  fetch: 'Check the available formats and start downloading.',
+  transfer: 'Index the metadata if the download succeeds.',
   index: 'Move the file into the library after indexing.',
   archive: 'Confirm the file was saved.',
   embedding: 'Finish embedding metadata.',
@@ -254,7 +255,13 @@ export function timeline(events: Entry[]) {
       step.name = e.category || 'Index';
       step.result = 'Skipped · No index yet';
     } else if (e.stage === 'scan' || e.stage === 'scanned') {
-      step.name = e.media || item || 'Check ' + (current || '');
+      step.name =
+        e.media ||
+        (item?.length === 11
+          ? current
+            ? 'Video ' + current + ' · Title unavailable'
+            : 'Video title unavailable'
+          : item || 'Check ' + (current || ''));
       step.result =
         e.stage === 'scan'
           ? 'Check started'
@@ -272,7 +279,11 @@ export function timeline(events: Entry[]) {
       step.result = (e.text.split(' · ')[1] ?? '') + ' added';
     } else if (e.media) {
       step.name = e.media;
-      step.result = e.text.split(' · ')[0];
+      step.result = e.text
+        .replace(' · ' + e.media, '')
+        .split(' · ')
+        .filter(part => part !== item)
+        .join(' · ');
     } else {
       step.name = count ? e.text.slice(0, e.text.lastIndexOf(' · ')) : e.text;
       step.result = count;

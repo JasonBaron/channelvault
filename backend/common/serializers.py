@@ -58,6 +58,24 @@ class AsyncTaskResponseSerializer(serializers.Serializer):
     filename = serializers.CharField(required=False)
 
 
+class TransferSerializer(serializers.Serializer):
+    """Only expose the fields needed by the live download view."""
+
+    phase = serializers.CharField()
+    video_id = serializers.CharField()
+    title = serializers.CharField()
+    channel = serializers.CharField()
+    single = serializers.BooleanField()
+    steps = serializers.DictField(
+        child=serializers.IntegerField(), required=False
+    )
+    downloaded = serializers.IntegerField(required=False)
+    total = serializers.IntegerField(required=False)
+    estimated = serializers.BooleanField(required=False)
+    speed = serializers.FloatField(required=False)
+    eta = serializers.IntegerField(required=False)
+
+
 class NotificationSerializer(serializers.Serializer):
     """serialize notification messages"""
 
@@ -69,6 +87,7 @@ class NotificationSerializer(serializers.Serializer):
     level = serializers.ChoiceField(choices=["info", "error"])
     messages = serializers.ListField(child=serializers.CharField())
     progress = serializers.FloatField(required=False)
+    transfer = TransferSerializer(required=False)
     command = serializers.ChoiceField(choices=["STOP", "KILL"], required=False)
 
 

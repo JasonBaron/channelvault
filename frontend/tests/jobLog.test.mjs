@@ -110,5 +110,37 @@ test('Pacing explains the wait and a failed item stays visible', () => {
   assert.match(step.result, /16s scheduled pause/);
   assert.equal(problem.problem, true);
   assert.match(guidance({ ...job, status: 'active' }, entries), /2 of 2/);
-  assert.match(guidance({ ...job, status: 'active' }, [{ stage: 'fetch' }]), /Index the metadata/);
+  assert.match(
+    guidance({ ...job, status: 'active' }, [{ stage: 'transfer' }]),
+    /Index the metadata/,
+  );
+});
+
+test('Old checks show a resolved title with the ID still searchable', () => {
+  const item = 'YYs2FKzd9j4';
+  const media = 'Calculating Volume';
+  const events = ['scan', 'scanned'].map(stage => ({
+    at: 1,
+    stage,
+    item,
+    media,
+    text: 'Check · ' + item + ' · 1/5 · ' + media,
+  }));
+  const [step] = timeline(events);
+  assert.equal(step.name, media);
+  assert.equal(step.item, item);
+  assert.match(step.result, /unavailable/);
+  assert.equal(filterEvents(events, 'volume', 'all').length, 2);
+  assert.equal(filterEvents(events, item, 'all').length, 2);
+  const [failed] = timeline([
+    {
+      at: 1,
+      stage: 'miss',
+      item,
+      media,
+      text: 'Download failed · Timed out · ' + item + ' · ' + media,
+    },
+  ]);
+  assert.equal(failed.name, media);
+  assert.equal(failed.result, 'Download failed · Timed out');
 });

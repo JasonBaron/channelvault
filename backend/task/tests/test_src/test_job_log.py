@@ -222,3 +222,109 @@ def test_pacing():
     notify.assert_called_once_with(seconds=13)
     sleep.assert_called_once_with(13)
     assert log.event("pacing", seconds=13)["seconds"] == 13
+
+
+@patch.object(log, "ElasticWrap")
+@patch.object(log, "connection")
+def test_legacy_video_titles(connection, elastic):
+    """Resolve once, keep IDs and never invent a historical skip reason."""
+    client = connection.return_value
+    client.zrevrange.return_value = ["job"]
+    pipe = client.pipeline.return_value
+    pipe.execute.return_value = [
+        {"id": "job"},
+        [
+            '{"stage":"scan","text":"Checking · YYs2FKzd9j4 · 1/5"}',
+            '{"stage":"scanned","text":"Finished URL · YYs2FKzd9j4 · 1/5"}',
+        ],
+    ]
+    elastic.return_value.get.return_value = (
+        {
+            "hits": {
+                "hits": [
+                    {
+                        "_id": "YYs2FKzd9j4",
+                        "_index": "ta_video",
+                        "_source": {"title": "Volume"},
+                    },
+                    {
+                        "_id": "YYs2FKzd9j4",
+                        "_index": "ta_download",
+                        "_source": {"title": "Older"},
+                    },
+                ]
+            }
+        },
+        200,
+    )
+    rows = log.recent("job")["events"]
+    elastic.assert_called_once_with("ta_video,ta_download/_search")
+    elastic.return_value.get.assert_called_once_with(
+        {
+            "query": {"ids": {"values": ["YYs2FKzd9j4"]}},
+            "size": 2,
+            "_source": ["title"],
+        },
+        timeout=1,
+        print_error=False,
+    )
+    for row in rows:
+        assert row["media"] == "Volume" and row["item"] == "YYs2FKzd9j4"
+        assert "Volume" in row["text"] and "YYs2FKzd9j4" in row["text"]
+        assert "outcome" not in row
+    pipe.rpush.assert_not_called()
+
+
+@patch.object(log, "ElasticWrap")
+def test_reuse_recorded_titles(elastic):
+    """The usual path needs no lookups, even for multi-stage jobs."""
+    rows = [
+        log.event("fetch", item="YYs2FKzd9j4", media="Volume"),
+        log.event("miss", item="YYs2FKzd9j4", reason="Timed out"),
+        log.event("scan", item="UC" + "x" * 22),
+    ]
+    log._add_titles(rows)
+    elastic.assert_not_called()
+    assert rows[1]["media"] == "Volume" and "Timed out" in rows[1]["text"]
+    assert "media" not in rows[2]
+
+
+@patch.object(log, "ElasticWrap")
+def test_missing_and_redacted_titles(elastic):
+    """An unavailable index or unsafe title leaves the event readable."""
+    rows = [log.event("scan", item="YYs2FKzd9j4")]
+    elastic.return_value.get.return_value = (
+        {
+            "hits": {
+                "hits": [
+                    {
+                        "_id": "YYs2FKzd9j4",
+                        "_source": {"title": "https://example.org/?token=abc"},
+                    }
+                ]
+            }
+        },
+        200,
+    )
+    log._add_titles(rows)
+    assert "media" not in rows[0]
+    elastic.return_value.get.side_effect = log.RequestException()
+    log._add_titles(rows)
+    assert "media" not in rows[0]
+
+
+def test_handled_download_failure_is_not_reported_as_saved():
+    """A successful worker callback can still have a failed download."""
+    from task.tasks import BaseTask
+
+    task = SimpleNamespace(
+        name="download_pending",
+        request=SimpleNamespace(cv_failure="Private video"),
+    )
+    message = {"api_stop": True}
+    BaseTask._completion_message(task, message, None)
+    assert message == {
+        "api_stop": False,
+        "level": "error",
+        "messages": ["Video not saved · Private video"],
+    }

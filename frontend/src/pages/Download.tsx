@@ -56,7 +56,13 @@ export type DownloadResponseType = {
 
 const Download = () => {
   const admin = useIsAdmin();
-  const [requested, setRequested] = useState<{ id: string; title: string }>();
+  const [activeVideo, setActiveVideo] = useState<string>();
+  const [requested, setRequested] = useState<{ id: string; title: string; video: string }>();
+  useEffect(() => {
+    if (!requested) return;
+    const timeout = setTimeout(() => setRequested(undefined), 30000);
+    return () => clearTimeout(timeout);
+  }, [requested]);
   const [searchParams, setSearchParams] = useSearchParams();
   const { userConfig, setUserConfig } = useUserConfigStore();
   const { currentPage, setCurrentPage } = useOutletContext() as OutletContextType;
@@ -253,17 +259,20 @@ const Download = () => {
         <Notifications
           pageName="download"
           update={rescanPending || downloadPending}
+          requestId={requested?.id}
+          onActivity={(video, job) => {
+            setActiveVideo(video);
+            if (requested && job === requested.id) setRequested(undefined);
+          }}
           setShouldRefresh={isDone => {
-            if (!isDone) {
-              setRescanPending(false);
-              setDownloadPending(false);
-              refreshDownloadQueue();
-            }
+            setRescanPending(false);
+            setDownloadPending(false);
+            if (isDone) refreshDownloadQueue();
           }}
         />
         {requested && (
           <p role="status">
-            Requested {requested.title}.{' '}
+            Waiting for the worker to pick up {requested.title}.{' '}
             <Link to={Routes.Jobs + '?job=' + requested.id}>Follow download in Jobs</Link>
           </p>
         )}
@@ -647,7 +656,13 @@ const Download = () => {
                     paused={paused}
                     verification={!!verification}
                     canDownload={!!admin}
-                    onStarted={id => setRequested({ id, title: download.title })}
+                    active={
+                      download.youtube_id === activeVideo ||
+                      download.youtube_id === requested?.video
+                    }
+                    onStarted={id =>
+                      setRequested({ id, title: download.title, video: download.youtube_id })
+                    }
                     download={download}
                     setRefresh={refreshDownloadQueue}
                   />

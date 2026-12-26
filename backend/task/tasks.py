@@ -72,8 +72,26 @@ class BaseTask(Task):
             record(self, "done")
         print(f"{task_id} success callback")
         message, key = self._build_message()
-        message.update({"messages": ["Task completed"]})
+        self._completion_message(message, retval)
         RedisArchivist().set_message(key, message, expire=5)
+
+    def _completion_message(self, message, retval):
+        """A finished task can still mean that no video was saved."""
+        summary = "Task completed"
+        if self.name == "download_pending":
+            if reason := getattr(self.request, "cv_failure", ""):
+                summary = "Video not saved · " + reason
+                message["level"] = "error"
+            elif getattr(self.request, "cv_gone", False):
+                summary = "Video no longer pending"
+            elif getattr(self.request, "cv_skipped", False):
+                summary = "Another download is already running"
+            elif getattr(self.request, "cv_stopped", False):
+                summary = "Download stopped"
+            else:
+                summary = retval or "Download run finished"
+            message["api_stop"] = False
+        message.update({"messages": [summary]})
 
     def before_start(self, task_id, args, kwargs):
         """callback before initiating task"""
@@ -94,7 +112,12 @@ class BaseTask(Task):
         record(self, "retry")
 
     def send_progress(
-        self, message_lines, progress=False, title=False, level="info"
+        self,
+        message_lines,
+        progress=False,
+        title=False,
+        level="info",
+        transfer=None,
     ):
         """send progress message"""
         message, key = self._build_message(level=level)
@@ -104,6 +127,8 @@ class BaseTask(Task):
                 "progress": progress,
             }
         )
+        if transfer:
+            message["transfer"] = transfer
         if title:
             message["title"] = title
 

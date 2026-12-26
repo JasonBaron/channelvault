@@ -8,6 +8,8 @@ from functools import lru_cache
 
 import redis
 from common.src.env_settings import EnvironmentSettings
+from common.src.es_connect import ElasticWrap
+from requests.exceptions import RequestException
 from task.src.task_config import TASK_CONFIG
 
 LOGGER = logging.getLogger(__name__)
@@ -41,7 +43,8 @@ STAGES = {
     "pacing": "Scheduled pause",
     "manual": "Download now requested",
     "gone": "Video no longer pending",
-    "fetch": "Downloading video",
+    "fetch": "Preparing download",
+    "transfer": "Transferring media",
     "index": "Indexing video",
     "archive": "Moving file to the library",
     "saved": "Saved video",
@@ -269,6 +272,58 @@ def write(job, title, stage, **context):
     pipe.execute()
 
 
+def _video_id(entry):
+    """Older events stored the ID only in the formatted message."""
+    item = entry.get("item")
+    if not item and entry.get("stage") in ("scan", "scanned"):
+        item = entry["text"].partition(" · ")[2].partition(" · ")[0]
+    if item and re.fullmatch(r"[a-zA-Z0-9_-]{11}", item):
+        return item
+    return None
+
+
+def _local_titles(ids):
+    """One bounded, best-effort lookup for the selected run only."""
+    query = {
+        "query": {"ids": {"values": sorted(ids)}},
+        "_source": ["title"],
+        "size": 2 * len(ids),
+    }
+    try:
+        data, status = ElasticWrap("ta_video,ta_download/_search").get(
+            query, timeout=1, print_error=False
+        )
+    except (RequestException, ValueError):
+        return {}
+    if status != 200:
+        return {}
+    titles = {}
+    for hit in data.get("hits", {}).get("hits", []):
+        item = hit["_id"]
+        title = display_name(hit.get("_source", {}).get("title"))
+        if title and (
+            item not in titles or hit["_index"].startswith("ta_video")
+        ):
+            titles[item] = title
+    return titles
+
+
+def _add_titles(events):
+    """Prefer recorded titles. Never rewrite Redis or infer past outcomes."""
+    videos = [(key, e) for e in events if (key := _video_id(e))]
+    titles = {key: e["media"] for key, e in videos if e.get("media")}
+    missing = {key for key, _ in videos} - titles.keys()
+    if missing:
+        titles.update(_local_titles(missing))
+    for key, entry in videos:
+        if not entry.get("media") and key in titles:
+            entry["item"] = key
+            entry["media"] = titles[key]
+            entry["text"] = entry["text"].replace(
+                " · " + key, f" · {titles[key]} · {key}", 1
+            )
+
+
 def recent(selected):
     """Fetch summaries and at most one bounded event log."""
     client = connection()
@@ -282,5 +337,6 @@ def recent(selected):
     events = (
         [json.loads(row) for row in result.pop()] if selected in ids else []
     )
+    _add_titles(events)
     jobs = [row for row in result if row]
     return {"jobs": jobs, "events": events}

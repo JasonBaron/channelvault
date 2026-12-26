@@ -9,6 +9,7 @@ functionality:
 import os
 import shutil
 from datetime import datetime
+from time import monotonic
 
 from appsettings.src.config import AppConfig
 from channel.src import policies
@@ -117,6 +118,7 @@ class VideoDownloader(DownloaderBase):
             return False
         post = DownloadPostProcess(self.task)
         record(self.task, "comments")
+        self._notify(item, "Checking comments", "comments")
         post.get_comments([video_id])
         post.embed_metadata([video_id])
         return True
@@ -129,7 +131,16 @@ class VideoDownloader(DownloaderBase):
         record(
             self.task, "fetch", item=youtube_id, media=video_data.get("title")
         )
-        self._notify(video_data, "Validate download format")
+        self.transfer_start = monotonic()
+        self.transfer = {
+            "steps": {},
+            "video_id": youtube_id,
+            "title": video_data.get("title") or "Untitled video",
+            "channel": video_data.get("channel_name") or "",
+            "single": single,
+        }
+        self.transferring = False
+        self._notify(video_data, "Checking available formats", "prepare")
 
         if self.rotating:
             channel_order.started(channel_id, youtube_id)
@@ -137,13 +148,15 @@ class VideoDownloader(DownloaderBase):
             self.failure = "Download failed"
             success = self._dl_single_vid(youtube_id, channel_id)
             if not success:
+                if single:
+                    self.task.request.cv_failure = self.failure
                 attempt.finish(reason=self.failure)
                 record(self.task, "miss", item=youtube_id, reason=self.failure)
                 return False
 
             attempt.stage = "Indexing failed"
             record(self.task, "index", item=youtube_id)
-            self._notify(video_data, "Add video metadata to index", progress=1)
+            self._notify(video_data, "Indexing video metadata", "index")
             video_type = VideoTypeEnum(video_data["vid_type"])
             vid_dict = index_new_video(youtube_id, video_type=video_type)
             if not single:
@@ -152,10 +165,11 @@ class VideoDownloader(DownloaderBase):
 
             attempt.stage = "Archive move failed"
             record(self.task, "archive", item=youtube_id)
-            self._notify(video_data, "Move downloaded file to archive")
+            self._notify(video_data, "Moving file to library", "archive")
             self.move_to_archive(vid_dict)
             attempt.finish(size=vid_dict.get("media_size"))
             record(self.task, "saved", item=youtube_id)
+        self._notify(video_data, "Saved to library", "saved")
         self._delete_from_pending(youtube_id)
         return True
 
@@ -171,7 +185,14 @@ class VideoDownloader(DownloaderBase):
         else:
             DownloadPostProcess(self.task).run()
 
-    def _notify(self, video_data, message, progress=False):
+    def _activity(self, phase):
+        """Keep first-seen step offsets for this video, even after reload."""
+        steps = self.transfer["steps"]
+        if phase not in steps:
+            steps[phase] = int(monotonic() - self.transfer_start)
+        return dict(self.transfer, phase=phase, steps=steps.copy())
+
+    def _notify(self, video_data, message, phase):
         """send progress notification to task"""
         if not self.task:
             return
@@ -179,7 +200,8 @@ class VideoDownloader(DownloaderBase):
         typ = VideoTypeEnum(video_data["vid_type"]).value.rstrip("s").title()
         title = video_data.get("title")
         self.task.send_progress(
-            [f"Processing {typ}: {title}", message], progress=progress
+            [f"Processing {typ}: {title}", message],
+            transfer=self._activity(phase),
         )
 
     def _get_next(self, auto_only):
@@ -225,23 +247,39 @@ class VideoDownloader(DownloaderBase):
 
     def _progress_hook(self, response):
         """process the progress_hooks from yt_dlp"""
+        if not self.task:
+            return
+        finished = response.get("status") == "finished"
+        if not self.transferring and not finished:
+            record(self.task, "transfer", item=self.transfer["video_id"])
+            self.transferring = True
+        data = self._activity("processing" if finished else "transfer")
+        for key, field in (
+            ("downloaded", "downloaded_bytes"),
+            ("total", "total_bytes"),
+            ("speed", "speed"),
+            ("eta", "eta"),
+        ):
+            value = response.get(field)
+            if isinstance(value, (int, float)) and value >= 0:
+                data[key] = value
+        estimate = response.get("total_bytes_estimate")
+        if (
+            not data.get("total")
+            and isinstance(estimate, (int, float))
+            and estimate > 0
+        ):
+            data.update(total=estimate, estimated=True)
         progress = False
-        try:
-            size = response.get("_total_bytes_str")
-            if size.strip() == "N/A":
-                size = response.get("_total_bytes_estimate_str", "N/A")
-
-            percent = response["_percent_str"]
-            progress = float(percent.strip("%")) / 100
-            speed = response["_speed_str"]
-            eta = response["_eta_str"]
-            message = f"{percent} of {size} at {speed} - time left: {eta}"
-        except KeyError:
-            message = "processing"
-
-        if self.task:
-            title = response["info_dict"]["title"]
-            self.task.send_progress([title, message], progress=progress)
+        if data.get("total") and "downloaded" in data:
+            progress = min(1, data["downloaded"] / data["total"])
+        # A finished stream can be followed by another audio/video stream.
+        detail = "Processing stream" if finished else "Transferring media"
+        if progress is not False:
+            detail += f" · {progress:.1%}"
+        self.task.send_progress(
+            [self.transfer["title"], detail], progress=progress, transfer=data
+        )
 
     def _build_obs(self):
         """collection to build all obs passed to yt-dlp"""

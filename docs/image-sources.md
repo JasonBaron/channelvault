@@ -9,7 +9,7 @@ Use one running stack. Keep your service names, mounts, credentials, signing key
 
 ## Validate before updating
 
-Check the image revision and ID on the target engine. Compare the candidate and running images with the same current Trivy database. Review critical, changed high and fixable high findings before deploying. A local build and a published build can have different IDs even at the same commit.
+Check the image revision and ID on the target engine. For local iterations with unchanged dependencies and base images, you can skip a repeat scan. After dependency or base image changes, compare the candidate and running images with the same current Trivy database. The GHCR workflow scans each release before publication. Review critical, changed high and fixable high findings before deploying. A local build and a published build can have different IDs even at the same commit.
 
 [compose.portainer.yaml](../compose.portainer.yaml) runs a disposable check on a local build. Set `CV_REVISION` first. The check runs without network access or library mounts. A successful check exits with code 0. It does not run the app, exercise migrations or schedule downloads. Keep automatic updates off for manual testing.
 

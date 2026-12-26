@@ -1,0 +1,125 @@
+.cv-live {
+  background: var(--highlight-bg);
+  color: var(--main-font);
+  border: 1px solid color-mix(in srgb, var(--main-font) 14%, transparent);
+  border-radius: 10px;
+  margin: 0 0 16px;
+  padding: 14px 20px;
+  display: grid;
+  gap: 9px;
+  font:
+    0.94rem/1.4 Sen-Regular,
+    sans-serif;
+  overflow-wrap: anywhere;
+}
+.cv-live-head,
+.cv-live-head span,
+.cv-live-actions,
+.cv-live a,
+.cv-live-metrics,
+.cv-live-next {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+}
+.cv-live-head span,
+.cv-live a {
+  gap: 5px;
+}
+.cv-live-head span:first-child,
+.cv-live a,
+.cv-live summary,
+.cv-live [aria-current],
+.cv-live-metrics b {
+  color: var(--accent-font-light);
+  font-weight: 600;
+}
+.cv-live-head span.cv-live-error {
+  color: var(--highlight-error-light);
+}
+.cv-live-actions {
+  margin-left: auto;
+}
+.cv-live button {
+  padding: 5px 10px;
+  border: 1px solid color-mix(in srgb, var(--main-font) 28%, transparent);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  border-radius: 6px;
+}
+.cv-live button:hover {
+  background: var(--main-bg);
+  transform: none;
+}
+.cv-live-title {
+  font-size: 1.1rem;
+}
+.cv-live progress {
+  width: 100%;
+  height: 8px;
+  accent-color: var(--accent-font-dark);
+  border: 0;
+  appearance: none;
+  background: var(--main-bg);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.cv-live progress::-webkit-progress-bar {
+  background: var(--main-bg);
+}
+.cv-live progress::-webkit-progress-value {
+  background: var(--accent-font-dark);
+}
+.cv-live progress::-moz-progress-bar {
+  background: var(--accent-font-dark);
+}
+.cv-live-metrics {
+  font-variant-numeric: tabular-nums;
+}
+.cv-live-metrics b {
+  font-size: 1.1rem;
+}
+.cv-live-metrics span:last-child {
+  margin-left: auto;
+}
+.cv-live-next {
+  color: color-mix(in srgb, var(--main-font) 80%, transparent);
+  align-items: start;
+  justify-content: space-between;
+}
+.cv-live summary {
+  cursor: pointer;
+  width: fit-content;
+}
+.cv-live details:not([open]) summary {
+  margin-left: auto;
+}
+.cv-live details[open] {
+  flex-basis: 100%;
+}
+.cv-live ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 22px;
+  padding: 0;
+  margin: 6px 0;
+  list-style: none;
+}
+.cv-live li {
+  font: inherit;
+  color: inherit;
+}
+@media (max-width: 640px) {
+  .cv-live {
+    padding: 12px;
+  }
+  .cv-live-actions,
+  .cv-live-metrics span:last-child {
+    margin-left: 0;
+  }
+  .cv-live ol {
+    display: grid;
+  }
+}

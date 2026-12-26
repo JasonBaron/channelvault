@@ -13,6 +13,7 @@ import VideoThumbnail from './VideoThumbail';
 
 type DownloadListItemProps = {
   download: Download;
+  active: boolean;
   paused: boolean;
   canDownload: boolean;
   verification: boolean;
@@ -22,6 +23,7 @@ type DownloadListItemProps = {
 
 const DownloadListItem = ({
   download,
+  active,
   setRefresh,
   paused,
   canDownload,
@@ -82,7 +84,9 @@ const DownloadListItem = ({
           <div className="video-tags">
             {showIgnored && <span>ignored</span>}
 
-            {!showIgnored && <span>{issue ? 'needs attention' : 'ready'}</span>}
+            {!showIgnored && (
+              <span>{active ? 'in progress' : issue ? 'needs attention' : 'ready'}</span>
+            )}
 
             <span>{download.vid_type}</span>
 
@@ -114,7 +118,13 @@ const DownloadListItem = ({
           <span>{download.youtube_id}</span>
         </p>
 
-        {issue && (
+        {issue && active && (
+          <details>
+            <summary>Previous attempt · {issue[0]}</summary>
+            <code>{download.message}</code>
+          </details>
+        )}
+        {issue && !active && (
           <div className="cv-queue-issue">
             <p>
               <strong>{issue[0]}</strong> · {issue[1]}
@@ -151,7 +161,7 @@ const DownloadListItem = ({
               </div>
             </>
           )}
-          {!showIgnored && (
+          {!showIgnored && !active && (
             <>
               <div className="button-box">
                 <Button
@@ -183,7 +193,7 @@ const DownloadListItem = ({
             </>
           )}
 
-          {download.message && (
+          {download.message && !active && (
             <div className="button-box">
               <Button
                 label="Delete"

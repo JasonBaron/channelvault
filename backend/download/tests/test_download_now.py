@@ -103,3 +103,62 @@ def test_worker(case):
             post.return_value.get_comments.assert_called_once_with([VID])
         else:
             worker._delete_from_pending.assert_not_called()
+
+
+@patch.object(handler, "record")
+def test_stream_progress(record):
+    """Expose real stream metrics without logging every progress packet."""
+    from common.serializers import NotificationSerializer
+
+    worker = object.__new__(handler.VideoDownloader)
+    worker.task = MagicMock()
+    worker.transfer = dict(
+        video_id=VID, title="Volume", channel="TEACH", single=True
+    )
+    worker.transfer_start = handler.monotonic()
+    worker.transfer["steps"] = {}
+    worker.transferring = False
+    worker._progress_hook({"downloaded_bytes": 32})
+    first = worker.task.send_progress.call_args.kwargs
+    assert first["progress"] is False and "total" not in first["transfer"]
+    worker._progress_hook(
+        dict(
+            downloaded_bytes=32,
+            total_bytes_estimate=64,
+            speed=8.5,
+            eta=4,
+            url="secret",
+        )
+    )
+    sample = worker.task.send_progress.call_args.kwargs
+    payload = dict(
+        id="run",
+        title="Downloading",
+        group="download:run",
+        api_stop=True,
+        api_start=True,
+        level="info",
+        messages=["Volume"],
+        **sample,
+    )
+    data = NotificationSerializer(payload).data
+    assert data["transfer"] == dict(
+        worker.transfer,
+        phase="transfer",
+        downloaded=32,
+        total=64,
+        estimated=True,
+        speed=8.5,
+        eta=4,
+    )
+    assert data["progress"] == 0.5 and "secret" not in str(data)
+    worker._progress_hook(
+        {"status": "finished", "total_bytes": 64, "downloaded_bytes": 64}
+    )
+    assert (
+        worker.task.send_progress.call_args.kwargs["transfer"]["phase"]
+        == "processing"
+    )
+    record.assert_called_once_with(worker.task, "transfer", item=VID)
+    del payload["transfer"]
+    assert "transfer" not in NotificationSerializer(payload).data
