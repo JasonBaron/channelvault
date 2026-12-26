@@ -182,8 +182,8 @@ export default function ChannelOrder() {
                 {!rows.length && <p>No matching channels.</p>}
               </div>
               <small>
-                Applies to queued and future videos. Individual Download now requests go first
-                during allowed hours.
+                Applies to queued and future videos. Prioritized videos go first during allowed
+                hours.
               </small>
             </>
           )}

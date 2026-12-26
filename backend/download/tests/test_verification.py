@@ -228,3 +228,12 @@ def test_retry_success_preserves_normal_queue_behavior(task, clock):
     )
     obj.retry.assert_called_once()
     assert v.VerificationGate.current().status() is None
+
+
+def test_manual_verification_retry_stays_scoped(task):
+    obj, worker = task
+    worker.run_one.side_effect = v.VerificationRequired()
+    with pytest.raises(Retry):
+        run(obj, single_id="abcdefghijk")
+    assert obj.retry.call_args.kwargs["kwargs"]["single_id"] == "abcdefghijk"
+    worker.run_queue.assert_not_called()

@@ -16,6 +16,7 @@ from common.src.es_connect import ElasticWrap, IndexPaginate
 from common.src.file_paths import child_path
 from common.src.helper import get_mapping, ignore_filelist
 from task.models import CustomPeriodicTask
+from task.src.job_log import record
 
 MEMBER = re.compile(r"es_[A-Za-z0-9_-]+\.json")
 
@@ -77,6 +78,7 @@ class ElasticBackup:
             index_name = index["index_name"]
             print(f"backup: export in progress for {index_name}")
             if not self.index_exists(index_name):
+                record(self.task, "absent", index=index_name)
                 print(f"skip backup for not yet existing index {index_name}")
                 continue
 
@@ -84,6 +86,7 @@ class ElasticBackup:
 
         if self.task:
             self.task.send_progress(["Compress files to zip archive."])
+        record(self.task, "compress")
         self.zip_it()
         if self.reason == "auto":
             self.rotate_backup()
@@ -103,7 +106,9 @@ class ElasticBackup:
             paginate_kwargs.update({"size": size_overwrite})
 
         paginate = IndexPaginate(f"ta_{index_name}", **paginate_kwargs)
-        _ = paginate.get_results()
+        record(self.task, "export", index=index_name)
+        exported = paginate.get_results()
+        record(self.task, "exported", index=index_name, count=len(exported))
 
     @staticmethod
     def _get_total(index_name):
@@ -126,8 +131,19 @@ class ElasticBackup:
 
         comp = zipfile.ZIP_DEFLATED
         with zipfile.ZipFile(backup_file, "w", compression=comp) as zip_f:
-            for backup_file in to_backup:
-                zip_f.write(backup_file, os.path.basename(backup_file))
+            for part in to_backup:
+                zip_f.write(part, os.path.basename(part))
+        try:
+            size = os.path.getsize(backup_file)
+        except OSError:
+            size = None
+        record(
+            self.task,
+            "backup",
+            filename=file_name,
+            size=size,
+            count=len(to_backup),
+        )
 
         # cleanup
         for backup_file in to_backup:

@@ -60,7 +60,8 @@ class BaseTask(Task):
     def on_success(self, retval, task_id, args, kwargs):
         """callback task completed"""
         if getattr(self.request, "cv_skipped", False):
-            record(self, "skipped")
+            if not getattr(self.request, "cv_gone", False):
+                record(self, "skipped")
         elif getattr(self.request, "cv_stopped", False):
             record(self, "cancelled")
         elif retval == "Queue waiting for YouTube verification.":
@@ -160,7 +161,9 @@ def update_subscribed(self):
     max_retries=3,
     default_retry_delay=10,
 )
-def download_pending(self, auto_only=False, policy_start=None, resume=None):
+def download_pending(
+    self, auto_only=False, policy_start=None, resume=None, single_id=None
+):
     """download latest pending videos"""
     manager = TaskManager()
     if manager.is_pending(self):
@@ -181,6 +184,12 @@ def download_pending(self, auto_only=False, policy_start=None, resume=None):
     scope = {"auto_only": auto_only, "policy_start": policy_start}
     try:
         downloader = VideoDownloader(task=self)
+        if single_id is not None:
+            record(self, "manual", item=single_id)
+            scope["single_id"] = single_id
+            if downloader.run_one(single_id):
+                return "downloaded 1 video."
+            return None
         downloader.policy_start = policy_start
         downloaded, failed = downloader.run_queue(auto_only=auto_only)
 
@@ -190,31 +199,36 @@ def download_pending(self, auto_only=False, policy_start=None, resume=None):
             raise self.retry(args=(), kwargs=scope)
 
     except VerificationRequired:
-        current = VerificationGate.current()
-        record(self, "verify")
-        if not gate or not current or gate.key != current.key:
-            raise
-        retry_at = current.pause(
-            self.request.id,
-            not self.is_stopped() and self.request.retries < self.max_retries,
-        )
-        if retry_at is None:
-            raise VerificationRequired(
-                "YouTube verification required. Waiting for the next window."
-            ) from None
-        note = "YouTube verification required. Queue paused for 30 minutes."
-        print(f"[task][{self.name}] {note}")
-        self.send_progress([note])
-        raise self.retry(
-            args=(),
-            kwargs={**scope, "resume": current.key},
-            countdown=retry_at - current.now,
-        )
+        return _verification_retry(self, gate, scope)
 
     if downloaded:
         return f"downloaded {downloaded} video(s)."
 
     return None
+
+
+def _verification_retry(task, gate, scope):
+    """Keep the same queue or single video on the scheduled retry."""
+    current = VerificationGate.current()
+    record(task, "verify")
+    if not gate or not current or gate.key != current.key:
+        raise
+    retry_at = current.pause(
+        task.request.id,
+        not task.is_stopped() and task.request.retries < task.max_retries,
+    )
+    if retry_at is None:
+        raise VerificationRequired(
+            "YouTube verification required. Waiting for the next window."
+        ) from None
+    note = "YouTube verification required. Queue paused for 30 minutes."
+    print(f"[task][{task.name}] {note}")
+    task.send_progress([note])
+    raise task.retry(
+        args=(),
+        kwargs={**scope, "resume": current.key},
+        countdown=retry_at - current.now,
+    )
 
 
 @shared_task(name="extract_download", bind=True, base=BaseTask)

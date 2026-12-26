@@ -1,3 +1,4 @@
+import APIClient from '../functions/APIClient';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import Download from '../pages/Download';
@@ -13,27 +14,60 @@ import VideoThumbnail from './VideoThumbail';
 type DownloadListItemProps = {
   download: Download;
   paused: boolean;
+  canDownload: boolean;
+  verification: boolean;
+  onStarted: (job: string) => void;
   setRefresh: () => void;
 };
 
-const DownloadListItem = ({ download, setRefresh, paused }: DownloadListItemProps) => {
+const DownloadListItem = ({
+  download,
+  setRefresh,
+  paused,
+  canDownload,
+  verification,
+  onStarted,
+}: DownloadListItemProps) => {
   const { userConfig } = useUserConfigStore();
   const viewStyle = userConfig.view_style_downloads;
   const showIgnored = download.status === 'ignore';
 
   const [busy, setBusy] = useState(false);
-  const [actionError, setActionError] = useState(false);
+  const [actionError, setActionError] = useState('');
+  async function downloadNow() {
+    if (busy || verification) return;
+    setBusy(true);
+    setActionError('');
+    try {
+      const response = await APIClient<{ task_id: string }>(
+        `/api/download/${download.youtube_id}/`,
+        { method: 'POST', body: { status: 'now' } },
+      );
+      if (response.status === 202 && response.data?.task_id) {
+        onStarted(response.data.task_id);
+        setRefresh();
+      } else {
+        setActionError(
+          response.error?.error || 'Couldn’t start this download. Refresh the queue and try again.',
+        );
+      }
+    } catch {
+      setActionError('Couldn’t confirm the request. Check Jobs before retrying.');
+    } finally {
+      setBusy(false);
+    }
+  }
   const issue = download.message ? queueIssue(download.message) : undefined;
 
   async function prioritize() {
     setBusy(true);
-    setActionError(false);
+    setActionError('');
     try {
       const response = await updateDownloadQueueStatusById(download.youtube_id, 'priority');
       if (response.status !== 200 || response.error) throw new Error();
       setRefresh();
     } catch {
-      setActionError(true);
+      setActionError('Couldn’t prioritize this item. Try again.');
     } finally {
       setBusy(false);
     }
@@ -91,7 +125,7 @@ const DownloadListItem = ({ download, setRefresh, paused }: DownloadListItemProp
             </details>
           </div>
         )}
-        {actionError && <p role="alert">Couldn’t prioritize this item. Try again.</p>}
+        {actionError && <p role="alert">{actionError}</p>}
 
         <div>
           {showIgnored && (
@@ -133,18 +167,19 @@ const DownloadListItem = ({ download, setRefresh, paused }: DownloadListItemProp
               <div className="button-box">
                 <Button
                   disabled={busy}
-                  label={
-                    busy
-                      ? 'Requesting…'
-                      : paused
-                        ? 'Prioritize for next window'
-                        : issue
-                          ? 'Retry'
-                          : 'Download now'
-                  }
+                  label={paused ? 'Prioritize for next window' : 'Prioritize'}
                   onClick={prioritize}
                 />
               </div>
+              {canDownload && download.status === 'pending' && (
+                <div className="button-box">
+                  <Button
+                    disabled={busy || verification}
+                    label="Download now"
+                    onClick={downloadNow}
+                  />
+                </div>
+              )}
             </>
           )}
 

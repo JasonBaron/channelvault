@@ -283,7 +283,13 @@ class IndexPaginate:
         from task.src.job_log import record
 
         task = self.kwargs.get("task")
-        record(task, "processed", current=processed, total=total)
+        record(
+            task,
+            "processed",
+            index=self.index_name.removeprefix("ta_"),
+            current=processed,
+            total=total,
+        )
         task.send_progress(message, progress=progress)
 
     def clean_pit(self):

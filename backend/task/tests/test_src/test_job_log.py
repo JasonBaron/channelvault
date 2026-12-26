@@ -117,3 +117,108 @@ def test_history_unavailable(_recent):
     response = JobLogView.as_view()(req)
     assert response.status_code == 503
     assert "secret" not in str(response.data)
+
+
+def test_detail_fields():
+    """Structured milestones never require parsing user-provided text."""
+    event = log.event(
+        "scanned",
+        outcome="library",
+        media="How to frame",
+        item="abcdefghijk",
+        current=2,
+        total=5,
+    )
+    assert event["media"] == "How to frame"
+    assert event["outcome"] == "Already in library"
+    assert event["current"] == 2
+    assert "media" not in log.event("fetch", media="https://example.com")
+    assert "media" not in log.event("fetch", media="Bearer abc")
+    assert "file" not in log.event("backup", filename="/private/a.zip")
+    assert "category" not in log.event("processed", index="token=abc")
+    row = log.event(
+        "backup",
+        filename="ta_backup-20261226-manual.zip",
+        size=1048576,
+        count=105,
+    )
+    assert row["count"] == 105 and row["bytes"] == 1048576
+    video = log.event("exported", index="video", count=21)
+    assert video["category"] == "Videos"
+
+
+def test_duplicate_outcome():
+    """Report archived and pending items without a second lookup."""
+    from download.src.queue import PendingList
+
+    queue = PendingList.__new__(PendingList)
+    queue.task = object()
+    queue.auto_start = False
+    queue.missing_videos = []
+    queue.youtube_ids = [
+        {"type": "video", "url": "abcdefghijk"},
+        {"type": "video", "url": "12345678901"},
+    ]
+    queue.all_pending = [{"youtube_id": "12345678901"}]
+    queue.all_videos = [{"youtube_id": "abcdefghijk", "title": "Example"}]
+    queue.all_ignored = []
+    known = queue._known_items()
+    assert known["12345678901"][0] == "pending"
+    with patch("download.src.queue.record") as capture:
+        queue._queue_result(queue.youtube_ids[0], "pending", known, 1, 2)
+    row = log.event("scanned", **capture.call_args.kwargs)
+    assert row["outcome"] == "Already in library"
+    assert row["media"] == "Example" and row["count"] == 0
+
+
+def test_backup_stages(tmp_path):
+    """Check resulting ZIP and named export with real archive writes."""
+    from zipfile import ZipFile
+
+    from appsettings.src.backup import ElasticBackup
+
+    backup = ElasticBackup.__new__(ElasticBackup)
+    backup.task = object()
+    backup.timestamp = "20261226"
+    backup.reason = "manual"
+    backup.index_config = [{"index_name": "video"}]
+    backup.CACHE_DIR = str(tmp_path)
+    backup.BACKUP_DIR = str(tmp_path / "backup")
+    (tmp_path / "backup").mkdir()
+    (tmp_path / "backup/es_video_1.json").write_text("test")
+    with (
+        patch("appsettings.src.backup.record") as capture,
+        patch.object(backup, "index_exists", return_value=True),
+        patch.object(backup, "_get_total", return_value=1),
+        patch("appsettings.src.backup.IndexPaginate") as pager,
+    ):
+        backup.task = MagicMock()
+        pager.return_value.get_results.return_value = [{}]
+        backup.backup_all_indexes()
+    assert [c.args[1] for c in capture.call_args_list] == [
+        "export",
+        "exported",
+        "compress",
+        "backup",
+    ]
+    archive = capture.call_args.kwargs
+    path = tmp_path / "backup" / archive["filename"]
+    assert archive["size"] == path.stat().st_size
+    with ZipFile(path) as zip_file:
+        assert zip_file.namelist() == ["es_video_1.json"]
+
+
+def test_pacing():
+    """Expose the actual interval selected without adding a second sleep."""
+    from common.src.helper import rand_sleep
+
+    notify = MagicMock()
+    with (
+        patch("common.src.helper.random.randrange", return_value=13),
+        patch("common.src.helper.sleep") as sleep,
+    ):
+        rand_sleep({"downloads": {"sleep_interval": 10}}, notify)
+        rand_sleep({"downloads": {}}, notify)
+    notify.assert_called_once_with(seconds=13)
+    sleep.assert_called_once_with(13)
+    assert log.event("pacing", seconds=13)["seconds"] == 13

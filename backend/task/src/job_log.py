@@ -22,6 +22,11 @@ STAGES = {
     "video": "Refreshing video",
     "channel": "Refreshing channel",
     "playlist": "Refreshing playlist",
+    "export": "Exporting index",
+    "absent": "Index does not exist yet",
+    "exported": "Exported index",
+    "compress": "Creating ZIP archive",
+    "backup": "Created index backup",
     "processed": "Processed records",
     "issue": "Metadata unavailable",
     "queue_error": "Could not add videos to the queue",
@@ -33,6 +38,9 @@ STAGES = {
     "retry": "Waiting to retry",
     "scan": "Checking subscription or URL",
     "scanned": "Finished URL",
+    "pacing": "Scheduled pause",
+    "manual": "Download now requested",
+    "gone": "Video no longer pending",
     "fetch": "Downloading video",
     "index": "Indexing video",
     "archive": "Moving file to the library",
@@ -67,6 +75,7 @@ REASONS = {
     "YouTube verification required",
 }
 STATES = {
+    "gone": "skipped",
     "blocked": "skipped",
     "retry": "waiting",
     "done": "completed",
@@ -89,20 +98,98 @@ def connection():
     )
 
 
-def event(stage, item="", current=0, total=0, reason="", added=0):
+INDEXES = {
+    "config": "Settings",
+    "video": "Videos",
+    "channel": "Channels",
+    "download": "Download queue",
+    "playlist": "Playlists",
+    "subtitle": "Subtitles",
+    "comment": "Comments",
+}
+OUTCOMES = {
+    "library": "Already in library",
+    "pending": "Already queued",
+    "ignored": "Previously ignored",
+    "priority": "Prioritized",
+    "empty": "No new videos queued",
+    "added": "Added to queue",
+    "ignore": "Marked ignored",
+    "unknown": "No addition confirmed",
+}
+
+
+def display_name(value):
+    """Reject links and credential markers in media titles."""
+    if not isinstance(value, str) or re.search(
+        r"(?i)://|www\.|[?=]|token|secret|cookie|authorization|"
+        r"password|bearer|[\x00-\x1f]",
+        value,
+    ):
+        return ""
+    return " ".join(value.split())[:120]
+
+
+def extra(stage, index="", outcome="", media="", filename="", size=0, count=0):
+    """Allow only known categories, outcomes and generated archive names."""
+    fields = {}
+    if index in INDEXES:
+        fields["category"] = INDEXES[index]
+    if stage == "scanned" and outcome in OUTCOMES:
+        fields["outcome"] = OUTCOMES[outcome]
+    if stage in ("scanned", "fetch") and (name := display_name(media)):
+        fields["media"] = name
+    if stage == "backup" and re.fullmatch(
+        r"ta_backup-[0-9]{8}-(manual|auto)\.zip", filename
+    ):
+        fields["file"] = filename
+        if type(size) is int and size >= 0:
+            fields["bytes"] = size
+    if (
+        stage in ("exported", "backup", "scanned")
+        and type(count) is int
+        and count >= 0
+    ):
+        fields["count"] = count
+    return fields
+
+
+def event(
+    stage,
+    item="",
+    current=0,
+    total=0,
+    reason="",
+    added=0,
+    seconds=None,
+    **details,
+):
     """Only expose normalized IDs, counts and known descriptions."""
+    fields = extra(stage, **details)
     label = STAGES[stage]
+    if stage == "pacing" and type(seconds) is int and seconds > 0:
+        fields["seconds"] = seconds
+        label += f" · {seconds}s"
+    for value in ("category", "outcome", "media", "file"):
+        if value in fields:
+            label += " · " + fields[value]
+    if "count" in fields:
+        label += " · " + str(fields["count"])
+    if "bytes" in fields:
+        label += f" · {fields['bytes']/1048576:.1f} MiB"
     if isinstance(reason, str) and reason in REASONS and reason != label:
         label += " · " + reason
     if re.fullmatch(
         r"[\w-]{11}|UC[\w-]{22}|PL[\w-]{10,40}", str(item), re.ASCII
     ):
+        fields["item"] = str(item)
         label += " · " + str(item)
     if stage == "queued" and type(added) is int:
         label += f" · {added}"
     if type(current) is int and type(total) is int and total > 0:
+        fields.update(current=current, total=total)
         label += f" · {current}/{total}"
-    return {"at": int(time.time()), "text": label, "stage": stage}
+    return {"at": int(time.time()), "text": label, "stage": stage, **fields}
 
 
 def record(task, stage, **context):
@@ -154,6 +241,14 @@ def write(job, title, stage, **context):
     }
     pipe = connection().pipeline()
     pipe.hsetnx(key, "started", entry["at"])
+    if stage == "backup":
+        data["result"] = entry["text"]
+    if stage == "scanned" and context.get("outcome") in (
+        "library",
+        "ignored",
+        "pending",
+    ):
+        pipe.hincrby(key, context["outcome"], 1)
     pipe.hset(key, mapping=data)
     if stage in ("issue", "queue_error", "invalid_cookie", "miss", "verify"):
         pipe.hset(key, "last_issue", entry["text"])

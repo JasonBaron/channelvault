@@ -26,6 +26,7 @@ from common.src.urlparser import ParsedURLType
 from download.src import channel_order
 from download.src.history import Attempt, failure_reason, observe_window
 from download.src.queue import PendingList
+from download.src.queue_interact import PendingInteract
 from download.src.yt_dlp_base import YtWrap
 from playlist.src.index import YoutubePlaylist
 from task.src.download_window import download_window
@@ -89,47 +90,74 @@ class VideoDownloader(DownloaderBase):
 
             if self._window_closed(video_data["channel_id"]):
                 continue
-            youtube_id = video_data["youtube_id"]
-            channel_id = video_data["channel_id"]
-            print(f"{youtube_id}: Downloading video")
-            record(self.task, "fetch", item=youtube_id)
-            self._notify(video_data, "Validate download format")
-
-            if self.rotating:
-                channel_order.started(channel_id, youtube_id)
-            with Attempt(video_data, observed) as attempt:
-                self.failure = "Download failed"
-                success = self._dl_single_vid(youtube_id, channel_id)
-                if not success:
-                    attempt.finish(reason=self.failure)
-                    record(
-                        self.task, "miss", item=youtube_id, reason=self.failure
-                    )
-                    failed += 1
-                    continue
-
-                attempt.stage = "Indexing failed"
-                record(self.task, "index", item=youtube_id)
-                self._notify(
-                    video_data, "Add video metadata to index", progress=1
-                )
-                video_type = VideoTypeEnum(video_data["vid_type"])
-                vid_dict = index_new_video(youtube_id, video_type=video_type)
-                RedisQueue(self.CHANNEL_QUEUE).add(channel_id)
-                RedisQueue(self.VIDEO_QUEUE).add(youtube_id)
-
-                attempt.stage = "Archive move failed"
-                record(self.task, "archive", item=youtube_id)
-                self._notify(video_data, "Move downloaded file to archive")
-                self.move_to_archive(vid_dict)
-                attempt.finish(size=vid_dict.get("media_size"))
-                record(self.task, "saved", item=youtube_id)
-            self._delete_from_pending(youtube_id)
+            if not self._download(video_data, observed):
+                failed += 1
+                continue
             downloaded += 1
 
         self._post_process(downloaded, failed)
 
         return downloaded, failed
+
+    def run_one(self, video_id):
+        """One explicit request, independent of scheduled queue selection."""
+        item, status = PendingInteract(video_id).get_item()
+        if self.task.is_stopped():
+            return False
+        if (
+            status == 404
+            or item.get("status") != "pending"
+            or item.get("youtube_id") != video_id
+        ):
+            self.task.request.cv_gone = True
+            self.task.request.cv_skipped = True
+            record(self.task, "gone", item=video_id)
+            return False
+        if not self._download(item, None, single=True):
+            return False
+        post = DownloadPostProcess(self.task)
+        record(self.task, "comments")
+        post.get_comments([video_id])
+        post.embed_metadata([video_id])
+        return True
+
+    def _download(self, video_data, observed, single=False):
+        """Download, index and archive one video with history."""
+        youtube_id = video_data["youtube_id"]
+        channel_id = video_data["channel_id"]
+        print(f"{youtube_id}: Downloading video")
+        record(
+            self.task, "fetch", item=youtube_id, media=video_data.get("title")
+        )
+        self._notify(video_data, "Validate download format")
+
+        if self.rotating:
+            channel_order.started(channel_id, youtube_id)
+        with Attempt(video_data, observed) as attempt:
+            self.failure = "Download failed"
+            success = self._dl_single_vid(youtube_id, channel_id)
+            if not success:
+                attempt.finish(reason=self.failure)
+                record(self.task, "miss", item=youtube_id, reason=self.failure)
+                return False
+
+            attempt.stage = "Indexing failed"
+            record(self.task, "index", item=youtube_id)
+            self._notify(video_data, "Add video metadata to index", progress=1)
+            video_type = VideoTypeEnum(video_data["vid_type"])
+            vid_dict = index_new_video(youtube_id, video_type=video_type)
+            if not single:
+                RedisQueue(self.CHANNEL_QUEUE).add(channel_id)
+                RedisQueue(self.VIDEO_QUEUE).add(youtube_id)
+
+            attempt.stage = "Archive move failed"
+            record(self.task, "archive", item=youtube_id)
+            self._notify(video_data, "Move downloaded file to archive")
+            self.move_to_archive(vid_dict)
+            attempt.finish(size=vid_dict.get("media_size"))
+            record(self.task, "saved", item=youtube_id)
+        self._delete_from_pending(youtube_id)
+        return True
 
     def _window_closed(self, cid):
         return getattr(self, "has_windows", False) and cid in policies.blocked(
@@ -573,20 +601,21 @@ class DownloadPostProcess(DownloaderBase):
             progress = idx / total
             self.task.send_progress(message, progress=progress)
 
-    def get_comments(self):
+    def get_comments(self, video_ids=None):
         """get comments from youtube"""
-        video_queue = RedisQueue(self.VIDEO_QUEUE)
+        if video_ids is None:
+            video_ids = RedisQueue(self.VIDEO_QUEUE).get_all()
         comment_list = CommentList(task=self.task)
-        comment_list.add(video_ids=video_queue.get_all())
+        comment_list.add(video_ids=video_ids)
         comment_list.index()
 
-    def embed_metadata(self):
+    def embed_metadata(self, video_ids=None):
         """embed metadata in media file"""
         if not self.config["downloads"].get("add_metadata"):
             return
 
-        queue = RedisQueue(self.VIDEO_QUEUE)
-        video_ids = queue.get_all()
+        if video_ids is None:
+            video_ids = RedisQueue(self.VIDEO_QUEUE).get_all()
         total = len(video_ids)
         for idx, youtube_id in enumerate(video_ids, start=1):
             record(

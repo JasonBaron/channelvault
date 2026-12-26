@@ -1,10 +1,13 @@
-import { useEffect, useState } from 'react';
+import JobChart from '../components/JobChart';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import Routes from '../configuration/routes/RouteList';
 import useIsAdmin from '../functions/useIsAdmin';
-import ScrollToTopOnNavigate from '../components/ScrollToTop';
 import APIClient from '../functions/APIClient';
 import {
+  describe,
+  guidance,
+  timeline,
   elapsed,
   logLines,
   status,
@@ -26,47 +29,104 @@ function save(job: Job, events: Entry[]) {
   link.click();
   window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
-function Timing({ job, now }: { job: Job; now: number }) {
+const clock = (at: number) => new Date(at * 1000).toLocaleTimeString();
+function State({ job }: { job: Job }) {
+  const value = status(job);
   return (
-    <span>
-      <span className={'cv-job-state ' + status(job)}>{status(job)}</span>
-      {job.percent !== '' && (
-        <span>
-          {' '}
-          {job.percent}%{' '}
-          <progress aria-label="Step progress" value={Number(job.percent)} max={100} />
-        </span>
-      )}
-      <small>
-        {date(job.started)} · {elapsed(job, now)}
-      </small>
+    <span className={'cv-job-state is-' + value}>
+      {value === 'review' ? 'Needs review' : value}
     </span>
   );
 }
 function Detail({ job, events, now }: { job: Job; events: Entry[]; now: number }) {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
+  const [raw, setRaw] = useState(false);
   const [limit, setLimit] = useState(100);
   const shown = filterEvents(events, search, filter);
   const hidden = Number(job.event_count || 0) - events.length;
   const stages = new Map(events.map(e => [e.stage, e.text.split(' · ')[0]]));
+  const matches = new Set(shown);
+  const positions = new Map(events.map((e, i) => [e, i]));
+  const steps = timeline(events).filter(step => step.entries.some(e => matches.has(e)));
+  const hint = guidance(job, events);
+  const issues = filterEvents(events, '', 'issues').length;
+  const rows = useRef<(HTMLDetailsElement | null)[]>([]);
+  function expand(index: number) {
+    const row = rows.current[index];
+    if (!row) return;
+    row.open = true;
+    row.querySelector('summary')?.focus({ preventScroll: true });
+    row.scrollIntoView({ block: 'nearest' });
+  }
+  const last = events.at(-1);
+  const count = raw ? shown.length : steps.length;
   return (
     <>
-      <h2>{job.title}</h2>
-      <small>Run {job.id}</small>
-      <Timing job={job} now={now} />
-      <p>
-        {job.detail} · Updated {date(job.updated)}
+      <div className="cv-job-tools">
+        <h2>{job.title}</h2>
+        <State job={job} />
+      </div>
+      <small>
+        Started {date(job.started)} · {elapsed(job, now)}
+      </small>
+      <p className="cv-outcome" aria-live="polite">
+        {describe(job)}
       </p>
-      {totals(job) && <p>{totals(job)}</p>}
-      {job.last_issue && job.last_issue !== job.detail && (
-        <p className="review">Last issue · {job.last_issue}</p>
+      {job.status === 'active' && job.percent !== '' && (
+        <progress aria-label="Current phase" value={Number(job.percent)} max={100} />
       )}
+      {job.status !== 'completed' && totals(job) && describe(job) !== totals(job) && (
+        <small>{totals(job)}</small>
+      )}
+      {job.last_issue && <p className="review">Last issue · {job.last_issue}</p>}
+      {hint && (
+        <p className="cv-hint">
+          {hint}{' '}
+          {job.added !== undefined || job.miss || last?.stage === 'blocked' ? (
+            <Link to={Routes.Downloads}>Downloads</Link>
+          ) : job.result ? (
+            <Link to={Routes.SettingsActions}>Backups</Link>
+          ) : null}
+        </p>
+      )}
+      {!raw && steps.length > 1 && (
+        <JobChart steps={steps.slice(-limit)} started={Number(job.started)} select={expand} />
+      )}
+      <div className="cv-job-tools cv-modes">
+        <button
+          aria-pressed={!raw && filter !== 'issues'}
+          onClick={() => {
+            setRaw(false);
+            setFilter('all');
+          }}
+        >
+          Steps
+        </button>
+        <button
+          aria-pressed={filter === 'issues'}
+          onClick={() => {
+            setRaw(false);
+            setFilter('issues');
+          }}
+        >
+          Issues & retries ({issues})
+        </button>
+        <button
+          aria-pressed={raw}
+          onClick={() => {
+            setRaw(true);
+            setFilter('all');
+          }}
+        >
+          Event log ({events.length})
+        </button>
+      </div>
       <div className="cv-job-tools">
         <input
           type="search"
           aria-label="Search this log"
-          placeholder="Search steps or video ID"
+          placeholder="Search titles, steps or IDs"
           value={search}
           onChange={e => {
             setLimit(100);
@@ -93,29 +153,78 @@ function Detail({ job, events, now }: { job: Job; events: Entry[]; now: number }
             ))}
         </select>
         <button disabled={!shown.length} onClick={() => save(job, shown)}>
-          Save filtered log
+          Save log
         </button>
       </div>
-      <small>
-        {Math.min(limit, shown.length)} shown · {shown.length} of {events.length} events match ·
-        Newest first
-        {hidden > 0 && ' · ' + hidden + ' older events expired'}
-      </small>
-      {!shown.length && <p>{events.length ? 'No matching steps.' : 'No steps recorded.'}</p>}
-      <ol className="cv-job-events">
-        {shown
-          .slice(-limit)
-          .reverse()
-          .map((e, i) => (
-            <li key={events.length - i} className={warnings.includes(e.stage) ? 'review' : ''}>
-              <time>{date(e.at)}</time>
-              {e.text}
-            </li>
-          ))}
-      </ol>
-      {limit < shown.length && (
-        <button onClick={() => setLimit(limit + 100)}>Show older steps</button>
+      {hidden > 0 && <small>{hidden} older events expired. Only retained steps are shown.</small>}
+      {!shown.length && <p>{events.length ? 'No matches.' : 'Waiting for the first step.'}</p>}
+      {count > limit && (
+        <button onClick={() => setLimit(limit + 100)}>
+          Show earlier {raw ? 'events' : 'steps'} ({count - limit})
+        </button>
       )}
+      {raw ? (
+        <ol className="cv-job-events" aria-label="Events, newest first">
+          {shown
+            .slice(-limit)
+            .reverse()
+            .map((e, i) => (
+              <li key={shown.length - i} className={warnings.includes(e.stage) ? 'review' : ''}>
+                <time title={date(e.at)}>{clock(e.at)}</time> {e.text}
+              </li>
+            ))}
+        </ol>
+      ) : (
+        <div className="cv-timeline">
+          {steps.length > 0 && (
+            <small>{steps.length} steps · Time from start · Expand for events</small>
+          )}
+          {steps.slice(-limit).map((step, i) => {
+            const first = step.entries[0];
+            const end = step.entries.at(-1)!;
+            const next = events[positions.get(end)! + 1];
+            const active = !next && job.status === 'active';
+            const start = Math.max(0, first.at - Number(job.started));
+            const issue = step.problem;
+            const video = step.item && /^[a-zA-Z0-9_-]{11}$/.test(step.item) ? step.item : null;
+            return (
+              <details
+                ref={el => {
+                  rows.current[i] = el;
+                }}
+                key={positions.get(first)! + ':' + first.at}
+                className={issue ? 'review' : active ? 'current' : ''}
+              >
+                <summary>
+                  <span className="cv-indicator" aria-hidden="true">
+                    {issue ? '!' : active ? '●' : '·'}
+                  </span>
+                  <span>
+                    <strong>{step.name}</strong>
+                    {step.result && <small>{step.result}</small>}
+                  </span>
+                  <time title={date(first.at)}>{active ? 'Now' : '+' + start + 's'}</time>
+                </summary>
+                <div className="cv-step-data">
+                  {video &&
+                    (step.entries.some(e => e.outcome === 'Already in library') ||
+                      end.stage === 'saved') && (
+                      <Link to={Routes.Video(video)}>Open in library</Link>
+                    )}
+                  {step.entries.map((e, i) => (
+                    <div key={i}>
+                      <time>{clock(e.at)}</time> {e.text}
+                    </div>
+                  ))}
+                </div>
+              </details>
+            );
+          })}
+        </div>
+      )}
+      <small className="cv-run-id">
+        Run {job.id} · Updated {date(job.updated)}
+      </small>
     </>
   );
 }
@@ -128,9 +237,9 @@ export default function JobHistory() {
       </div>
     );
   return (
-    <div className="boxed-content">
+    <div className="boxed-content cv-job-page">
       <title>ChannelVault | Jobs</title>
-      <ScrollToTopOnNavigate />
+
       <Jobs />
     </div>
   );
@@ -172,18 +281,21 @@ function Jobs() {
     };
   }, [selected, live, paused]);
   const current = snapshot?.id === selected ? snapshot : undefined;
-  const jobs = current?.jobs || [];
+  const jobs = snapshot?.jobs || [];
   const job = jobs.find(j => j.id === selected);
   const filtered = jobs.filter(j => matchesJob(j, search));
   const visible = filtered.filter(j => filter === 'all' || status(j) === filter);
+  const first = visible[0]?.id;
+  useEffect(() => {
+    if (!selected && first) setParams({ job: first }, { replace: true, preventScrollReset: true });
+  }, [selected, first, setParams]);
   return (
     <section className="cv-jobs" aria-label="Job history">
       <div className="cv-job-tools">
-        {selected ? <Link to={Routes.Jobs}>Back to jobs</Link> : <h1>Jobs</h1>}
-        {current && (
+        <h1>Jobs</h1>
+        {snapshot && (
           <small>
-            {live ? 'Updates every 10s' : 'Paused'} ·{' '}
-            {new Date(current.now * 1000).toLocaleTimeString()}
+            {live ? 'Every 10s' : 'Paused'} · {clock(snapshot.now)}
           </small>
         )}
         <button onClick={() => setLive(!live)}>{live ? 'Pause updates' : 'Resume updates'}</button>
@@ -191,60 +303,80 @@ function Jobs() {
       {error && (
         <p role="alert">Could not refresh job history. Displayed entries may be out of date.</p>
       )}
-      {!current ? (
-        !error && <p>Loading jobs…</p>
-      ) : selected ? (
-        job ? (
-          <Detail key={job.id} job={job} events={current.events} now={current.now} />
-        ) : (
-          <p>This job is no longer in recent history.</p>
-        )
-      ) : (
-        <>
-          <div className="cv-job-tools">
-            <input
-              type="search"
-              aria-label="Search jobs"
-              placeholder="Name, run ID, status or last issue"
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-            />
-            {Array.from(
-              new Set([
-                'all',
-                'active',
-                'waiting',
-                'review',
-                'failed',
-                'completed',
-                ...jobs.map(status),
-                filter,
-              ]),
-            ).map(s => (
-              <button key={s} aria-pressed={filter === s} onClick={() => setFilter(s)}>
-                {s} {s === 'all' ? filtered.length : filtered.filter(j => status(j) === s).length}
-              </button>
-            ))}
-          </div>
-          <small>Latest 200 jobs · Up to 7 days · Select a run to search its log</small>
-          {!visible.length && <p>{jobs.length ? 'No matching jobs.' : 'No jobs recorded yet.'}</p>}
-          <div className="cv-job-list">
+      <div className="cv-job-tools cv-filters">
+        <input
+          type="search"
+          aria-label="Search jobs"
+          placeholder="Find a run or issue"
+          value={search}
+          onChange={e => setSearch(e.target.value)}
+        />
+        {[
+          ...new Set([
+            'all',
+            'active',
+            'waiting',
+            'review',
+            'failed',
+            'completed',
+            ...jobs.map(status),
+            filter,
+          ]),
+        ].map(s => (
+          <button key={s} aria-pressed={filter === s} onClick={() => setFilter(s)}>
+            {s} {s === 'all' ? filtered.length : filtered.filter(j => status(j) === s).length}
+          </button>
+        ))}
+      </div>
+      <div className="cv-job-workspace">
+        <div>
+          <div className="cv-job-list" aria-label="Recent runs">
+            {!visible.length && (
+              <p>
+                {!snapshot
+                  ? 'Loading jobs…'
+                  : jobs.length
+                    ? 'No matching jobs.'
+                    : 'No jobs recorded yet.'}
+              </p>
+            )}
             {visible.map(j => (
-              <button className="cv-job-row" key={j.id} onClick={() => setParams({ job: j.id })}>
+              <button
+                key={j.id}
+                className="cv-job-row"
+                aria-pressed={selected === j.id}
+                onClick={() =>
+                  setParams({ job: j.id }, { replace: true, preventScrollReset: true })
+                }
+              >
                 <span>
-                  <strong>{j.title}</strong> · #{j.id.slice(0, 8)}
-                  <small>{j.detail}</small>
-                  {j.last_issue && j.last_issue !== j.detail && (
-                    <small className="review">{j.last_issue}</small>
-                  )}
-                  {totals(j)}
+                  <strong>{j.title}</strong>
+                  <State job={j} />
                 </span>
-                <Timing job={j} now={current.now} />
+                <small>{describe(j)}</small>
+                <small>
+                  {date(j.started)} · {elapsed(j, snapshot!.now)}
+                </small>
               </button>
             ))}
           </div>
-        </>
-      )}
+          <small>Latest 200 runs · Up to 7 days</small>
+        </div>
+        {selected && (
+          <section key={selected} className="cv-job-panel" aria-label="Selected run" tabIndex={0}>
+            {!current ? (
+              <p>{error ? 'Unable to load this run.' : 'Loading steps…'}</p>
+            ) : !job ? (
+              <p>
+                No history for this run yet. The worker may still be starting, or the log may have
+                expired.
+              </p>
+            ) : (
+              <Detail job={job} events={current.events} now={current.now} />
+            )}
+          </section>
+        )}
+      </div>
     </section>
   );
 }

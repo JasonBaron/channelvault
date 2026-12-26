@@ -10,8 +10,6 @@ import loadSchedule, { ScheduleResponseType } from '../api/loader/loadSchedule';
 import loadAppriseNotification, {
   AppriseNotificationType,
 } from '../api/loader/loadAppriseNotification';
-import deleteTaskSchedule from '../api/actions/deleteTaskSchedule';
-import createTaskSchedule from '../api/actions/createTaskSchedule';
 import createAppriseNotificationUrl, {
   AppriseTaskNameType,
 } from '../api/actions/createAppriseNotificationUrl';
@@ -53,16 +51,8 @@ const SettingsScheduling = () => {
   const [appriseNotification, setAppriseNotification] =
     useState<ApiResponseType<AppriseNotificationType>>();
 
-  const [checkReindex, setCheckReindex] = useState<string | undefined>();
-  const [checkReindexDays, setCheckReindexDays] = useState<number | undefined>();
-  const [thumbnailCheck, setThumbnailCheck] = useState<string | undefined>();
-  const [zipBackup, setZipBackup] = useState<string | undefined>();
-  const [zipBackupDays, setZipBackupDays] = useState<number | undefined>();
   const [notificationUrl, setNotificationUrl] = useState<string | undefined>();
   const [notificationTask, setNotificationTask] = useState<AppriseTaskNameType | string>('');
-  const [checkReindexError, setCheckReindexError] = useState<string | null>(null);
-  const [thumnailCheckError, setThumnailCheckError] = useState<string | null>(null);
-  const [zipBackupError, setZipBackupError] = useState<string | null>(null);
   const [testNotificationMessage, setTestNotificationMessage] = useState<{
     message: string;
     success: boolean;
@@ -78,15 +68,6 @@ const SettingsScheduling = () => {
 
         setScheduleResponse(scheduleResponse);
         setAppriseNotification(appriseNotificationResponse);
-
-        const { checkReindexSchedule, runBackup, thumbnailCheckSchedule } =
-          getGroupedSchedule(scheduleResponse);
-
-        setCheckReindex(checkReindexSchedule?.schedule || '');
-        setCheckReindexDays(checkReindexSchedule?.config?.days || 0);
-        setThumbnailCheck(thumbnailCheckSchedule?.schedule || '');
-        setZipBackup(runBackup?.schedule || '');
-        setZipBackupDays(runBackup?.config?.rotate || 0);
 
         setRefresh(false);
       }
@@ -130,265 +111,36 @@ const SettingsScheduling = () => {
         {scheduleResponse && !scheduleResponse.data && (
           <p role="alert">Couldn’t load your download schedule. Refresh before editing.</p>
         )}
-        <div className="settings-group">
-          <details>
-            <summary>How to enter a start time for other tasks</summary>
-            <p>
-              Use three fields in order. Enter the minute, hour and day of the week. An asterisk
-              means every day.
-            </p>
-            <ul>
-              <li>
-                <code>0 15 *</code> runs every day at 3 PM.
-              </li>
-              <li>
-                <code>30 8 */2</code> runs at 8:30 AM on Sunday, Tuesday, Thursday and Saturday.
-              </li>
-              <li>
-                <code>auto</code> uses the default for that task.
-              </li>
-            </ul>
-            <p>Each task can start at most once per hour.</p>
-          </details>
-        </div>
         {scheduleResponse?.data && (
-          <SubscriptionSchedule
-            key={updateSubscribedSchedule?.schedule ?? 'manual'}
-            current={updateSubscribedSchedule}
-            refresh={() => setRefresh(true)}
-          />
+          <section className="cv-schedules">
+            <h2>Background tasks</h2>
+            <p>Open a task to change when it runs. Times use the server’s time zone.</p>
+            <SubscriptionSchedule
+              key={'uploads' + JSON.stringify(updateSubscribedSchedule)}
+              task="update_subscribed"
+              current={updateSubscribedSchedule}
+              refresh={() => setRefresh(true)}
+            />
+            <SubscriptionSchedule
+              key={'metadata' + JSON.stringify(checkReindexSchedule)}
+              task="check_reindex"
+              current={checkReindexSchedule}
+              refresh={() => setRefresh(true)}
+            />
+            <SubscriptionSchedule
+              key={'artwork' + JSON.stringify(thumbnailCheckSchedule)}
+              task="thumbnail_check"
+              current={thumbnailCheckSchedule}
+              refresh={() => setRefresh(true)}
+            />
+            <SubscriptionSchedule
+              key={'backup' + JSON.stringify(runBackup)}
+              task="run_backup"
+              current={runBackup}
+              refresh={() => setRefresh(true)}
+            />
+          </section>
         )}
-        <div className="settings-group">
-          <h2>Refresh Metadata</h2>
-          <div className="settings-item">
-            <p>
-              Current Metadata refresh schedule:{' '}
-              <span className="settings-current">
-                {!checkReindexSchedule && 'False'}
-                {checkReindexSchedule && (
-                  <>
-                    {checkReindexSchedule?.schedule}{' '}
-                    <Button
-                      label="Delete"
-                      className="danger-button"
-                      onClick={async () => {
-                        await deleteTaskSchedule('check_reindex');
-
-                        setRefresh(true);
-                      }}
-                    />
-                  </>
-                )}
-              </span>
-            </p>
-            <p>Daily schedule to refresh metadata from YouTube:</p>
-
-            <input
-              type="text"
-              value={checkReindex}
-              onChange={e => {
-                setCheckReindex(e.currentTarget.value);
-              }}
-            />
-            <Button
-              label="Save"
-              onClick={async () => {
-                try {
-                  await createTaskSchedule('check_reindex', {
-                    schedule: checkReindex,
-                  });
-                  setCheckReindexError('');
-                } catch (error) {
-                  const apiError = error as ApiError;
-                  if (apiError.status && apiError.message) {
-                    setCheckReindexError(`Error ${apiError.status}: ${apiError.message}`);
-                  } else {
-                    setCheckReindexError('An unexpected error occurred.');
-                  }
-                }
-                setCheckReindex('');
-                setRefresh(true);
-              }}
-            />
-            {checkReindexError && <p className="danger-zone">{checkReindexError}</p>}
-          </div>
-          <div className="settings-item">
-            <p>
-              Current refresh for metadata older than x days:{' '}
-              <span className="settings-current">{checkReindexSchedule?.config?.days}</span>
-            </p>
-            <p>Refresh older than x days, recommended 90:</p>
-
-            <input
-              type="number"
-              value={checkReindexDays}
-              onChange={e => {
-                setCheckReindexDays(Number(e.currentTarget.value));
-              }}
-            />
-            <Button
-              label="Save"
-              onClick={async () => {
-                await createTaskSchedule('check_reindex', {
-                  config: {
-                    days: checkReindexDays,
-                  },
-                });
-
-                setCheckReindexDays(undefined);
-
-                setRefresh(true);
-              }}
-            />
-          </div>
-        </div>
-
-        <div className="settings-group">
-          <h2>Thumbnail Check</h2>
-          <div className="settings-item">
-            <p>
-              Current thumbnail check schedule:{' '}
-              <span className="settings-current">
-                {!thumbnailCheckSchedule && 'False'}
-                {thumbnailCheckSchedule && (
-                  <>
-                    {thumbnailCheckSchedule?.schedule}{' '}
-                    <Button
-                      label="Delete"
-                      className="danger-button"
-                      onClick={async () => {
-                        await deleteTaskSchedule('thumbnail_check');
-
-                        setRefresh(true);
-                      }}
-                    />
-                  </>
-                )}
-              </span>
-            </p>
-            <p>Periodically check and cleanup thumbnails:</p>
-
-            <input
-              type="text"
-              value={thumbnailCheck}
-              onChange={e => {
-                setThumbnailCheck(e.currentTarget.value);
-              }}
-            />
-            <Button
-              label="Save"
-              onClick={async () => {
-                try {
-                  await createTaskSchedule('thumbnail_check', {
-                    schedule: thumbnailCheck,
-                  });
-                  setThumnailCheckError('');
-                } catch (error) {
-                  const apiError = error as ApiError;
-                  if (apiError.status && apiError.message) {
-                    setThumnailCheckError(`Error ${apiError.status}: ${apiError.message}`);
-                  } else {
-                    setThumnailCheckError('An unexpected error occurred.');
-                  }
-                }
-                setThumbnailCheck('');
-                setRefresh(true);
-              }}
-            />
-            {thumnailCheckError && <p className="danger-zone">{thumnailCheckError}</p>}
-          </div>
-        </div>
-        <div className="settings-group">
-          <h2>ZIP file index backup</h2>
-          <div className="settings-item">
-            <p>
-              <i>
-                Zip file backups are very slow for large archives and consistency is not guaranteed,
-                use snapshots instead. Make sure no other tasks are running when creating a Zip file
-                backup.
-              </i>
-            </p>
-            <p>
-              Current index backup schedule:{' '}
-              <span className="settings-current">
-                {!runBackup && 'False'}
-                {runBackup && (
-                  <>
-                    {runBackup.schedule}{' '}
-                    <Button
-                      label="Delete"
-                      className="danger-button"
-                      onClick={async () => {
-                        await deleteTaskSchedule('run_backup');
-
-                        setRefresh(true);
-                      }}
-                    />
-                  </>
-                )}
-              </span>
-            </p>
-            <p>Automatically backup metadata to a zip file:</p>
-
-            <input
-              type="text"
-              value={zipBackup}
-              onChange={e => {
-                setZipBackup(e.currentTarget.value);
-              }}
-            />
-            <Button
-              label="Save"
-              onClick={async () => {
-                try {
-                  await createTaskSchedule('run_backup', {
-                    schedule: zipBackup,
-                  });
-                  setZipBackupError('');
-                } catch (error) {
-                  const apiError = error as ApiError;
-                  if (apiError.status && apiError.message) {
-                    setZipBackupError(`Error ${apiError.status}: ${apiError.message}`);
-                  } else {
-                    setZipBackupError('An unexpected error occurred.');
-                  }
-                }
-                setZipBackup('');
-                setRefresh(true);
-              }}
-            />
-            {zipBackupError && <p className="danger-zone">{zipBackupError}</p>}
-          </div>
-          <div className="settings-item">
-            <p>
-              Current backup files to keep:{' '}
-              <span className="settings-current">{runBackup?.config?.rotate}</span>
-            </p>
-            <p>Max auto backups to keep:</p>
-
-            <input
-              type="number"
-              value={zipBackupDays?.toString()}
-              onChange={e => {
-                setZipBackupDays(Number(e.currentTarget.value));
-              }}
-            />
-            <Button
-              label="Save"
-              onClick={async () => {
-                await createTaskSchedule('run_backup', {
-                  config: {
-                    rotate: zipBackupDays,
-                  },
-                });
-
-                setZipBackupDays(undefined);
-
-                setRefresh(true);
-              }}
-            />
-          </div>
-        </div>
         <div className="settings-group">
           <h2>Add Notification URL</h2>
           <div className="settings-item">

@@ -92,4 +92,4 @@ class PendingInteract:
         """return pending item dict"""
         path = f"ta_download/_doc/{self.youtube_id}"
         response, status_code = ElasticWrap(path).get()
-        return response["_source"], status_code
+        return response.get("_source", {}), status_code

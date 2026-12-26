@@ -24,6 +24,7 @@ from download.src.verification import VerificationGate
 from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework.response import Response
 from task.src.download_window import download_window
+from task.src.task_manager import TaskManager
 from task.tasks import download_pending, extrac_dl
 
 
@@ -220,7 +221,7 @@ class DownloadApiView(ApiBaseView):
     """
 
     search_base = "ta_download/_doc/"
-    valid_status = ["pending", "ignore", "ignore-force", "priority"]
+    valid_status = ["pending", "ignore", "ignore-force", "priority", "now"]
     permission_classes = [AdminOnly]
 
     @extend_schema(
@@ -249,6 +250,8 @@ class DownloadApiView(ApiBaseView):
     @extend_schema(
         request=DownloadQueueItemUpdateSerializer(),
         responses={
+            202: OpenApiResponse(AsyncTaskResponseSerializer()),
+            409: OpenApiResponse(ErrorResponseSerializer()),
             200: OpenApiResponse(
                 DownloadQueueItemUpdateSerializer(),
                 description="Download item update",
@@ -273,12 +276,36 @@ class DownloadApiView(ApiBaseView):
             extrac_dl.delay(video_id, status="ignore")
             return Response(data_serializer.data)
 
-        _, status_code = PendingInteract(video_id).get_item()
+        item, status_code = PendingInteract(video_id).get_item()
         if status_code == 404:
             error = ErrorResponseSerializer(
                 {"error": "Download item not found"}
             )
             return Response(error.data, status=404)
+
+        if item_status == "now":
+            if (
+                item.get("status") != "pending"
+                or item.get("youtube_id") != video_id
+            ):
+                return Response(
+                    {"error": "Video is no longer pending."}, status=409
+                )
+            gate = VerificationGate.current()
+            if gate and gate.status():
+                return Response(
+                    {"error": "Waiting for YouTube verification."}, status=409
+                )
+            if TaskManager().get_pending("download_pending"):
+                return Response(
+                    {"error": "A download is running. Try again later."},
+                    status=409,
+                )
+            job = download_pending.delay(single_id=video_id)
+            return Response(
+                {"task_id": job.id, "message": "Download requested"},
+                status=202,
+            )
 
         print(f"{video_id}: change status to {item_status}")
         PendingInteract(video_id, item_status).update_status()

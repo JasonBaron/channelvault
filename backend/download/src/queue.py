@@ -6,6 +6,7 @@ Functionality:
 
 import json
 from datetime import datetime
+from functools import partial
 from zoneinfo import ZoneInfo
 
 from appsettings.src.config import AppConfig
@@ -134,6 +135,7 @@ class PendingList(PendingIndex):
         self.get_channels()
         if self.channel_scan:
             self._group_policies()
+        known = self._known_items() if self.task else {}
         total = len(self.youtube_ids)
         for idx, entry in enumerate(self.youtube_ids, start=1):
             if self.task:
@@ -150,24 +152,61 @@ class PendingList(PendingIndex):
                 total=total,
             )
             self._process_entry(entry, idx, total)
-            record(
-                self.task,
-                "scanned",
-                item=entry.get("url"),
-                current=idx,
-                total=total,
-            )
-
-            if self.missing_videos:
-                self.added += self.add_to_pending(status)
-                self.missing_videos = []
+            self._queue_result(entry, status, known, idx, total)
 
             if self.task and self.task.is_stopped():
                 break
 
-            rand_sleep(self.config)
+            pacing = partial(
+                record, self.task, "pacing", current=idx, total=total
+            )
+            rand_sleep(self.config, before_sleep=pacing)
 
         return self.added
+
+    def _known_items(self):
+        """Reuse the catalog already loaded for this scan."""
+        requested = {
+            e["url"] for e in self.youtube_ids if e["type"] == "video"
+        }
+        if not requested:
+            return {}
+        return {
+            row["youtube_id"]: (state, row.get("title", ""))
+            for state, rows in (
+                ("ignored", self.all_ignored),
+                ("pending", self.all_pending),
+                ("library", self.all_videos),
+            )
+            for row in rows
+            if row["youtube_id"] in requested
+        }
+
+    def _queue_result(self, entry, status, known, idx, total):
+        item = entry.get("url")
+        outcome, media = known.get(item, ("empty", ""))
+        if outcome == "pending" and self.auto_start:
+            outcome = "priority"
+        count = 0
+        if self.missing_videos:
+            if entry["type"] == "video":
+                media = self.missing_videos[0].get("title", "")
+            count = self.add_to_pending(status)
+            outcome = "added" if status == "pending" else "ignore"
+            if not count:
+                outcome = "unknown"
+            self.added += count
+            self.missing_videos = []
+        record(
+            self.task,
+            "scanned",
+            item=item,
+            current=idx,
+            total=total,
+            outcome=outcome,
+            media=media,
+            count=count,
+        )
 
     def _group_policies(self):
         """Merge enabled tabs before counting the newest matches."""
@@ -580,6 +619,7 @@ class PendingList(PendingIndex):
         if status_code not in [200, 201]:
             print(response)
             self._notify_fail(status_code)
+            return 0
         elif response.get("errors", False):
             failed_video_ids = []
             for item in response.get("items", []):
@@ -589,6 +629,11 @@ class PendingList(PendingIndex):
 
             failed_video_ids_str = ",".join(failed_video_ids)
             self._notify_fail(status_code, failed_video_ids_str)
+            return sum(
+                1
+                for row in response.get("items", [])
+                if 200 <= row.get("index", {}).get("status", 0) < 300
+            )
         else:
             self._notify_done(total)
 

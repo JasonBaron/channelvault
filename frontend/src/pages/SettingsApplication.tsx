@@ -1,3 +1,5 @@
+import { useLocation } from 'react-router-dom';
+import '../components/DownloadSchedule.css';
 import { ExperimentalSettings } from '../components/Experiments';
 import ChannelPolicies from '../components/ChannelPolicies';
 import WatchedCleanup from '../components/WatchedCleanup';
@@ -174,6 +176,15 @@ const SettingsApplication = () => {
     }
   }, [refresh]);
 
+  const { hash } = useLocation();
+  const ready = !!appSettingsConfig;
+  useEffect(() => {
+    if (!hash || !ready) return;
+    const target = document.getElementById(hash.slice(1));
+    if (target instanceof HTMLDetailsElement) target.open = true;
+    target?.scrollIntoView({ block: 'start' });
+  }, [hash, ready]);
+
   return (
     <>
       <title>ChannelVault | Application Settings</title>
@@ -182,12 +193,15 @@ const SettingsApplication = () => {
         <Notifications pageName={'all'} />
 
         <div className="title-bar">
-          <h1>Application Configurations</h1>
+          <h1>Application settings</h1>
         </div>
         {appSettingsConfig && (
-          <div className="info-box">
-            <div className="info-box-item">
-              <h2 id="subscriptions">Subscription Scan</h2>
+          <div className="cv-options">
+            <details className="info-box-item" id="subscriptions">
+              <summary>
+                <strong>Subscription Scan</strong>
+                <span>Which videos to look for</span>
+              </summary>
               {userConfig.show_help_text && (
                 <div className="help-text">
                   <p>Configure how a subscription Scan tracks videos.</p>
@@ -278,10 +292,13 @@ const SettingsApplication = () => {
                   updateCallback={handleUpdateConfig}
                 />
               </div>
-            </div>
+            </details>
             <ChannelPolicies mode="settings" />
-            <div className="info-box-item">
-              <h2 id="downloads">Downloads</h2>
+            <details className="info-box-item" id="downloads">
+              <summary>
+                <strong>Downloads</strong>
+                <span>Quality and speed</span>
+              </summary>
               <DownloadControls
                 saved={appSettingsConfig.downloads}
                 onSaved={values => {
@@ -332,9 +349,12 @@ const SettingsApplication = () => {
                   )
                 }
               />
-            </div>
-            <div className="info-box-item">
-              <h2>Metadata</h2>
+            </details>
+            <details className="info-box-item" id="metadata">
+              <summary>
+                <strong>Metadata</strong>
+                <span>Video information</span>
+              </summary>
               {userConfig.show_help_text && (
                 <div className="help-text">
                   <p>
@@ -367,9 +387,12 @@ const SettingsApplication = () => {
                   updateCallback={handleUpdateConfig}
                 />
               </div>
-            </div>
-            <div className="info-box-item">
-              <h2 id="subtitles">Subtitles</h2>
+            </details>
+            <details className="info-box-item" id="subtitles">
+              <summary>
+                <strong>Subtitles</strong>
+                <span>Languages and embedding</span>
+              </summary>
               {userConfig.show_help_text && (
                 <div className="help-text">
                   <p>Additional subtitle options show once you choose a language.</p>
@@ -446,9 +469,12 @@ const SettingsApplication = () => {
                   </div>
                 </>
               )}
-            </div>
-            <div className="info-box-item">
-              <h2 id="comments">Comments</h2>
+            </details>
+            <details className="info-box-item" id="comments">
+              <summary>
+                <strong>Comments</strong>
+                <span>How many to save</span>
+              </summary>
               {userConfig.show_help_text && (
                 <div className="help-text">
                   <p>Additional options show once you set a comment index option.</p>
@@ -510,9 +536,12 @@ const SettingsApplication = () => {
                   </div>
                 </div>
               )}
-            </div>
-            <div className="info-box-item">
-              <h2 id="cookie">Cookie</h2>
+            </details>
+            <details className="info-box-item" id="cookie">
+              <summary>
+                <strong>Cookie</strong>
+                <span>YouTube sign-in</span>
+              </summary>
               {userConfig.show_help_text && (
                 <div className="help-text">
                   <p>
@@ -601,9 +630,12 @@ const SettingsApplication = () => {
                   updateCallback={handleUpdateConfig}
                 />
               </div>
-            </div>
-            <div className="info-box-item">
-              <h2 id="sntegrations">Integrations</h2>
+            </details>
+            <details className="info-box-item" id="sntegrations">
+              <summary>
+                <strong>Integrations</strong>
+                <span>External services</span>
+              </summary>
               {userConfig.show_help_text && (
                 <div className="help-text">
                   <ul>
@@ -714,9 +746,12 @@ const SettingsApplication = () => {
                   updateCallback={handleUpdateConfig}
                 />
               </div>
-            </div>
-            <div className="info-box-item">
-              <h2>Snapshots</h2>
+            </details>
+            <details className="info-box-item" id="snapshots">
+              <summary>
+                <strong>Snapshots</strong>
+                <span>Index snapshots</span>
+              </summary>
               {userConfig.show_help_text && (
                 <div className="help-text">
                   <p>
@@ -795,7 +830,7 @@ const SettingsApplication = () => {
                   </div>
                 </div>
               </div>
-            </div>
+            </details>
           </div>
         )}
         <ExperimentalSettings />

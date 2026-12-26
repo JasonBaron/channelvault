@@ -109,7 +109,7 @@ class DownloadQueueItemUpdateSerializer(serializers.Serializer):
     """update single download queue item"""
 
     status = serializers.ChoiceField(
-        choices=["pending", "ignore", "ignore-force", "priority"]
+        choices=["pending", "ignore", "ignore-force", "priority", "now"]
     )
 
 

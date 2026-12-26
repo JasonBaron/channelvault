@@ -56,6 +56,7 @@ export type DownloadResponseType = {
 
 const Download = () => {
   const admin = useIsAdmin();
+  const [requested, setRequested] = useState<{ id: string; title: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
   const { userConfig, setUserConfig } = useUserConfigStore();
   const { currentPage, setCurrentPage } = useOutletContext() as OutletContextType;
@@ -260,6 +261,12 @@ const Download = () => {
             }
           }}
         />
+        {requested && (
+          <p role="status">
+            Requested {requested.title}.{' '}
+            <Link to={Routes.Jobs + '?job=' + requested.id}>Follow download in Jobs</Link>
+          </p>
+        )}
         {windowInfo && (
           <div className="cv-window">
             <div role="status">
@@ -270,7 +277,7 @@ const Download = () => {
                 {windowInfo.start} to {windowInfo.end} · {windowInfo.zone}
               </h2>
               {paused
-                ? `New downloads can start at ${windowInfo.start}. Current transfers can finish.`
+                ? `The queue resumes at ${windowInfo.start}. Download now runs only the selected video.`
                 : `Open until ${windowInfo.end}. Anything already downloading can finish.`}
             </div>
             {admin && <Link to={Routes.SettingsScheduling}>Edit schedule</Link>}
@@ -582,7 +589,7 @@ const Download = () => {
                     <div className="button-box">
                       <Button onClick={() => handleBulkStatusUpdate('ignore')}>Ignore</Button>
                       <Button onClick={() => handleBulkStatusUpdate('priority')}>
-                        {paused ? 'Prioritize for next window' : 'Download Now'}
+                        {paused ? 'Prioritize for next window' : 'Prioritize'}
                       </Button>
                       <Button onClick={() => handleBulkStatusUpdate('clear_error')}>
                         Clear Errors
@@ -638,6 +645,9 @@ const Download = () => {
                 >
                   <DownloadListItem
                     paused={paused}
+                    verification={!!verification}
+                    canDownload={!!admin}
+                    onStarted={id => setRequested({ id, title: download.title })}
                     download={download}
                     setRefresh={refreshDownloadQueue}
                   />

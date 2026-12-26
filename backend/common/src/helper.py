@@ -41,13 +41,15 @@ def randomizor(length: int) -> str:
     return "".join(random.choice(pool) for i in range(length))
 
 
-def rand_sleep(config) -> None:
+def rand_sleep(config, before_sleep=None) -> None:
     """randomized sleep based on config"""
     sleep_config = config["downloads"].get("sleep_interval")
     if not sleep_config:
         return
 
     secs = random.randrange(int(sleep_config * 0.5), int(sleep_config * 1.5))
+    if before_sleep and secs:
+        before_sleep(seconds=secs)
     sleep(secs)
 
 
