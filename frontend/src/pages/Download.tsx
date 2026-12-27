@@ -6,7 +6,7 @@ import Routes from '../configuration/routes/RouteList';
 import '../components/Queue.css';
 import iconAdd from '/img/icon-add.svg';
 import iconSubstract from '/img/icon-substract.svg';
-import { Fragment, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useOutletContext, useSearchParams } from 'react-router-dom';
 import { ConfigType } from './Home';
 import loadDownloadQueue from '../api/loader/loadDownloadQueue';
@@ -50,6 +50,7 @@ type Download = {
 
 export type DownloadResponseType = {
   data?: Download[];
+  up_next?: Download[];
   verification?: { retry_at: number | null } | null;
   window?: { start: string; end: string; zone: string; open: boolean } | null;
   config?: ConfigType;
@@ -101,7 +102,11 @@ const Download = () => {
   const { data: downloadResponseData } = downloadResponse ?? {};
   const { data: downloadAggsResponseData } = downloadAggsResponse ?? {};
 
-  const downloadList = downloadResponseData?.data;
+  const upNext = (downloadResponseData?.up_next ?? []).filter(
+    item => item.youtube_id !== activeVideo,
+  );
+  const pinned = new Set(upNext.map(item => item.youtube_id));
+  const downloadList = downloadResponseData?.data?.filter(item => !pinned.has(item.youtube_id));
   const windowInfo = downloadResponseData?.window;
   const verification = downloadResponseData?.verification;
   const paused = windowInfo?.open === false;
@@ -216,10 +221,13 @@ const Download = () => {
   }, [lastVideoCount, showIgnored]);
 
   useEffect(() => {
-    if (!windowInfo) return;
-    const timer = setInterval(() => setRefreshNonce(value => value + 1), 60000);
+    if (!windowInfo && !activeVideo && !upNext.length) return;
+    const timer = setInterval(
+      () => setRefreshNonce(value => value + 1),
+      activeVideo || upNext.length ? 15000 : 60000,
+    );
     return () => clearInterval(timer);
-  }, [windowInfo]);
+  }, [windowInfo, activeVideo, upNext.length]);
 
   const handleBulkStatusUpdate = async (status: DownloadQueueStatus) => {
     await updateDownloadQueueByFilter(
@@ -231,6 +239,22 @@ const Download = () => {
     );
     refreshDownloadQueue();
   };
+
+  const renderItem = (download: Download, pinnedPosition?: number) => (
+    <DownloadListItem
+      key={download.youtube_id}
+      pinnedPosition={pinnedPosition}
+      paused={paused}
+      verification={!!verification}
+      canDownload={!!admin}
+      active={download.youtube_id === activeVideo}
+      onStarted={(id, queued) =>
+        setRequested({ id, queued, title: download.title, video: download.youtube_id })
+      }
+      download={download}
+      setRefresh={refreshDownloadQueue}
+    />
+  );
 
   return (
     <>
@@ -282,7 +306,19 @@ const Download = () => {
             if (isDone) refreshDownloadQueue();
           }}
         />
-        {requested && (
+        {upNext.length > 0 && (
+          <section className="cv-up-next" aria-labelledby="up-next-heading">
+            <h2 id="up-next-heading">
+              Up next <span>{upNext.length}</span>
+            </h2>
+            <ol>
+              {upNext.map((download, index) => (
+                <li key={download.youtube_id}>{renderItem(download, index + 1)}</li>
+              ))}
+            </ol>
+          </section>
+        )}
+        {requested && !pinned.has(requested.video) && (
           <p role="status">
             {requested.queued
               ? 'Queued after the current download'
@@ -664,32 +700,14 @@ const Download = () => {
 
       <div className={`boxed-content cv-downloads ${gridView}`}>
         <div className={`video-list ${viewStyle} ${gridViewGrid}`}>
-          {downloadList?.length === 0 && <p>No items match this view.</p>}
-          {downloadList &&
-            downloadList?.map(download => {
-              return (
-                <Fragment
-                  key={`${download.channel_id}_${download.timestamp}_${download.youtube_id}`}
-                >
-                  <DownloadListItem
-                    paused={paused}
-                    verification={!!verification}
-                    canDownload={!!admin}
-                    active={download.youtube_id === activeVideo}
-                    onStarted={(id, queued) =>
-                      setRequested({
-                        id,
-                        queued,
-                        title: download.title,
-                        video: download.youtube_id,
-                      })
-                    }
-                    download={download}
-                    setRefresh={refreshDownloadQueue}
-                  />
-                </Fragment>
-              );
-            })}
+          {downloadList?.length === 0 && (
+            <p>
+              {downloadResponseData?.data?.length
+                ? 'The videos on this page are listed under Up next.'
+                : 'No items match this view.'}
+            </p>
+          )}
+          {downloadList?.map(download => renderItem(download))}
         </div>
       </div>
 

@@ -6,6 +6,8 @@ from common.serializers import (
     AsyncTaskResponseSerializer,
     ErrorResponseSerializer,
 )
+from common.src.es_connect import ElasticWrap
+from common.src.search_processor import SearchProcess
 from common.views_base import AdminOnly, ApiBaseView
 from download.serializers import (
     AddToDownloadListSerializer,
@@ -24,6 +26,7 @@ from download.src.download_now import DownloadRun
 from download.src.queue_interact import PendingInteract
 from download.src.verification import VerificationGate
 from drf_spectacular.utils import OpenApiResponse, extend_schema
+from requests import RequestException
 from rest_framework.response import Response
 from task.src.download_window import download_window
 from task.tasks import download_pending, extrac_dl
@@ -97,17 +100,57 @@ class DownloadApiListView(ApiBaseView):
         if window and window["open"]:
             self.response["verification"] = VerificationGate(window).status()
         items = self.response.get("data", [])
-        admission.annotate(items)
-        positions = DownloadRun().positions()
-        for item in items:
-            if (
-                item.get("status") == "pending"
-                and item["youtube_id"] in positions
-            ):
-                item["now_position"] = positions[item["youtube_id"]]
+        self.response["up_next"] = self._up_next(items)
         serializer = DownloadListSerializer(self.response)
 
         return Response(serializer.data)
+
+    @staticmethod
+    def _up_next(items):
+        """Resolve only off-page manual requests, preserving worker order."""
+        positions = DownloadRun().positions()
+        rows = {row["youtube_id"]: row for row in items}
+        complete = True
+        missing = [vid for vid in positions if vid not in rows]
+        for start in range(0, len(missing), 500):
+            ids = missing[start : start + 500]
+            query = {"size": len(ids), "query": {"ids": {"values": ids}}}
+            try:
+                result, status = ElasticWrap("ta_download/_search").get(
+                    data=query
+                )
+            except RequestException:
+                complete = False
+                break
+            if (
+                status != 200
+                or result.get("timed_out")
+                or result.get("_shards", {}).get("failed")
+            ):
+                complete = False
+                break
+            for row in SearchProcess(result).process() or []:
+                if row.get("status") == "pending":
+                    rows[row["youtube_id"]] = row
+
+        if not complete:
+            # Keep the original badges, never promote a partial list to #1.
+            admission.annotate(items)
+            for row in items:
+                if (
+                    row["status"] == "pending"
+                    and row["youtube_id"] in positions
+                ):
+                    row["now_position"] = positions[row["youtube_id"]]
+            return []
+        admission.annotate(list(rows.values()))
+        waiting = []
+        for vid in positions:
+            row = rows.get(vid)
+            if row and row.get("status") == "pending":
+                row["now_position"] = len(waiting) + 1
+                waiting.append(row)
+        return waiting
 
     @staticmethod
     @extend_schema(

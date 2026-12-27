@@ -69,3 +69,109 @@
 .cv-queue-links a:hover {
   text-decoration: underline;
 }
+
+.cv-up-next {
+  margin: 0 0 16px;
+  border: 1px solid color-mix(in srgb, var(--main-font) 14%, transparent);
+  border-radius: 10px;
+  background: var(--highlight-bg);
+  font:
+    0.94rem/1.4 var(--cv-font),
+    sans-serif;
+  color: var(--main-font);
+  overflow-wrap: anywhere;
+}
+.cv-up-next h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font:
+    700 1.05rem/1.4 var(--cv-font),
+    sans-serif;
+  color: inherit;
+  padding: 12px 18px;
+  margin: 0;
+}
+.cv-up-next h2 span {
+  background: var(--cv-selected);
+  padding: 1px 8px;
+  border-radius: 12px;
+  font-size: 0.85rem;
+}
+.cv-up-next ol {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  max-height: min(40vh, 26rem);
+  overflow-y: auto;
+}
+.cv-up-next li {
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  color: inherit;
+  border-top: 1px solid color-mix(in srgb, var(--main-font) 12%, transparent);
+}
+.cv-up-next li > details > summary {
+  display: grid;
+  grid-template-columns: 2ch 80px minmax(0, 1fr) 10px;
+  gap: 14px;
+  padding: 10px 20px 10px 16px;
+  align-items: center;
+  cursor: pointer;
+  list-style: none;
+}
+.cv-up-next li > details > summary:hover {
+  background: var(--cv-selected);
+}
+.cv-up-next li > details > summary::-webkit-details-marker {
+  display: none;
+}
+.cv-up-next li > details > summary::after {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border: solid var(--cv-muted);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+.cv-up-next li > details[open] > summary::after {
+  transform: rotate(225deg);
+}
+.cv-up-next b {
+  color: var(--accent-font-dark);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.cv-up-next img {
+  width: 100%;
+  aspect-ratio: 16/9;
+  object-fit: cover;
+  border-radius: 5px;
+}
+.cv-up-next small {
+  display: block;
+  margin-top: 2px;
+  color: var(--cv-muted);
+  font-size: 0.88em;
+}
+.cv-next-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  padding: 4px 16px 14px;
+}
+.cv-next-actions details {
+  flex-basis: 100%;
+}
+.cv-next-actions code {
+  white-space: pre-wrap;
+}
+@media (max-width: 560px) {
+  .cv-up-next li > details > summary {
+    grid-template-columns: 2ch 56px minmax(0, 1fr) 10px;
+    padding: 10px 14px 10px 8px;
+    gap: 8px;
+  }
+}

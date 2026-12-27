@@ -49,6 +49,108 @@ def api(runs):
         yield pending, task, runs, gate
 
 
+def test_up_next_across_pages_in_worker_order(runs):
+    run = runs("job")
+    assert run.start("current", None)
+    for vid in ("first", "ignored", VID, "removed", "last"):
+        runs().request(vid)
+
+    def item(vid, status="pending"):
+        return dict(
+            ITEM,
+            youtube_id=vid,
+            status=status,
+            title=vid,
+            channel_name="Example",
+            channel_indexed=True,
+            duration="12m",
+            published=None,
+            timestamp=1234,
+            vid_thumb_url=None,
+        )
+
+    def page(view, request):
+        view.response = {
+            "data": [item("ordinary"), item(VID)],
+            "paginate": {
+                "page_size": 2,
+                "page_from": 40,
+                "current_page": 21,
+                "last_page": 1500,
+                "total_hits": 3000,
+                "prev_pages": [],
+                "next_pages": [],
+                "max_hits": False,
+                "params": "filter=pending",
+            },
+        }
+
+    hits = [
+        {"_index": "ta_download", "_source": row}
+        for row in [item("last"), item("ignored", "ignore"), item("first")]
+    ]
+    with (
+        patch.object(views.DownloadApiListView, "get_document_list", page),
+        patch.object(views, "ElasticWrap") as es,
+        patch.object(views.admission, "annotate"),
+        patch.object(views, "download_window", return_value=None),
+    ):
+        es.return_value.get.return_value = ({"hits": {"hits": hits}}, 200)
+        req = APIRequestFactory().get("/", {"filter": "pending", "page": 21})
+        force_authenticate(req, user=MagicMock(is_staff=True))
+        response = views.DownloadApiListView.as_view()(req)
+        assert response.status_code == 200
+        query = es.return_value.get.call_args.kwargs["data"]["query"]
+        assert query["ids"]["values"] == [
+            "first",
+            "ignored",
+            "removed",
+            "last",
+        ]
+        result = response.data
+        assert [row["youtube_id"] for row in result["data"]] == [
+            "ordinary",
+            VID,
+        ]
+        assert result["paginate"]["total_hits"] == 3000
+        assert [
+            (row["youtube_id"], row["now_position"])
+            for row in result["up_next"]
+        ] == [("first", 1), (VID, 2), ("last", 3)]
+        assert result["data"][1]["now_position"] == 2
+        assert run.take() == "first"
+
+
+def test_up_next_uses_current_page_without_lookup(runs):
+    with (
+        patch.object(views, "ElasticWrap") as es,
+        patch.object(views.admission, "annotate"),
+    ):
+        rows = [ITEM.copy()]
+        assert not views.DownloadApiListView._up_next(rows)
+        run = runs("job")
+        run.start("active", None)
+        runs().request(VID)
+        assert views.DownloadApiListView._up_next(rows) == rows
+        es.assert_not_called()
+        assert run.take() == VID
+        assert not views.DownloadApiListView._up_next(rows)
+
+
+def test_partial_lookup_does_not_promote_second_video(runs):
+    runs("job").start("active", None)
+    runs().request("first")
+    runs().request(VID)
+    with (
+        patch.object(views, "ElasticWrap") as es,
+        patch.object(views.admission, "annotate"),
+    ):
+        es.return_value.get.return_value = ({}, 503)
+        rows = [ITEM.copy()]
+        assert not views.DownloadApiListView._up_next(rows)
+        assert rows[0]["now_position"] == 2
+
+
 def request_now():
     req = APIRequestFactory().post("/", {"status": "now"}, format="json")
     force_authenticate(req, user=MagicMock(is_staff=True))

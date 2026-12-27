@@ -14,6 +14,7 @@ import VideoThumbnail from './VideoThumbail';
 type DownloadListItemProps = {
   download: Download;
   active: boolean;
+  pinnedPosition?: number;
   paused: boolean;
   canDownload: boolean;
   verification: boolean;
@@ -24,6 +25,7 @@ type DownloadListItemProps = {
 const DownloadListItem = ({
   download,
   active,
+  pinnedPosition,
   setRefresh,
   paused,
   canDownload,
@@ -74,6 +76,69 @@ const DownloadListItem = ({
     } finally {
       setBusy(false);
     }
+  }
+
+  const ignoreAction = (
+    <div className="button-box">
+      <Button
+        label="Ignore"
+        onClick={async () => {
+          await updateDownloadQueueStatusById(download.youtube_id, 'ignore');
+
+          setRefresh();
+        }}
+      />
+    </div>
+  );
+  const deleteAction = download.message && !active && (
+    <div className="button-box">
+      <Button
+        label="Delete"
+        className="danger-button"
+        onClick={async () => {
+          await deleteDownloadById(download.youtube_id);
+          setRefresh();
+        }}
+      />
+    </div>
+  );
+
+  if (pinnedPosition) {
+    return (
+      <details id={'dl-' + download.youtube_id}>
+        <summary>
+          <b>{pinnedPosition}</b>
+          <VideoThumbnail videoThumbUrl={download.vid_thumb_url} />
+          <span>
+            <strong>{download.title}</strong>
+            <small>
+              {download.channel_name} · {download.duration}
+            </small>
+            {download.blocked_reason && <small>{download.blocked_reason}</small>}
+          </span>
+        </summary>
+        <div className="cv-next-actions">
+          <a
+            href={'https://www.youtube.com/watch?v=' + download.youtube_id}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            View on YouTube
+          </a>
+          {download.channel_indexed && (
+            <Link to={Routes.Channel(download.channel_id)}>View channel</Link>
+          )}
+          {ignoreAction}
+          {deleteAction}
+          {issue && (
+            <details>
+              <summary>Previous attempt · {issue[0]}</summary>
+              <code>{download.message}</code>
+            </details>
+          )}
+        </div>
+      </details>
+    );
   }
 
   return (
@@ -180,17 +245,7 @@ const DownloadListItem = ({
           )}
           {!showIgnored && !active && (
             <>
-              <div className="button-box">
-                <Button
-                  label="Ignore"
-                  onClick={async () => {
-                    await updateDownloadQueueStatusById(download.youtube_id, 'ignore');
-
-                    setRefresh();
-                  }}
-                />
-              </div>
-
+              {ignoreAction}
               <div className="button-box">
                 <Button
                   disabled={busy || !!position || !!download.blocked_reason}
@@ -216,18 +271,7 @@ const DownloadListItem = ({
             </>
           )}
 
-          {download.message && !active && (
-            <div className="button-box">
-              <Button
-                label="Delete"
-                className="danger-button"
-                onClick={async () => {
-                  await deleteDownloadById(download.youtube_id);
-                  setRefresh();
-                }}
-              />
-            </div>
-          )}
+          {deleteAction}
         </div>
       </div>
     </div>

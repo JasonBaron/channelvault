@@ -37,6 +37,7 @@ class DownloadListSerializer(serializers.Serializer):
     window = serializers.DictField(required=False, allow_null=True)
     verification = serializers.DictField(required=False, allow_null=True)
     data = DownloadItemSerializer(many=True)
+    up_next = DownloadItemSerializer(many=True, required=False)
     paginate = PaginationSerializer()
 
 
