@@ -148,11 +148,11 @@ jobs:
           trap 'docker compose ps -a' EXIT
           docker compose up -d --wait --wait-timeout 300
           test "$(docker inspect -f '{{.Image}}' "$(docker compose ps -q tubearchivist)")" = "$(cat "$RUNNER_TEMP/candidate-id")"
-          curl -fsS http://127.0.0.1:8000/api/health/ | jq -e '. == "OK"'
+          curl -4fsS http://localhost:8000/api/health/ | jq -e '. == "OK"'
           docker compose exec -T tubearchivist python manage.py migrate --check
           docker compose exec -T tubearchivist python manage.py protect_credentials --init-key
           docker compose exec -T tubearchivist sha256sum /cache/.channelvault-signing-key /cache/.channelvault-credentials/key > "$RUNNER_TEMP/key-checks"
           docker compose up -d --no-deps --force-recreate --wait --wait-timeout 300 tubearchivist
           docker compose exec -T tubearchivist sha256sum --check --status < "$RUNNER_TEMP/key-checks"
-          curl -fsS http://127.0.0.1:8000/api/health/ | jq -e '. == "OK"'
+          curl -4fsS http://localhost:8000/api/health/ | jq -e '. == "OK"'
           docker compose exec -T tubearchivist python manage.py protect_credentials
