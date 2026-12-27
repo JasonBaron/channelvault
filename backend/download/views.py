@@ -20,12 +20,12 @@ from download.serializers import (
     DownloadQueueItemUpdateSerializer,
 )
 from download.src.channel_order import remember_request
+from download.src.download_now import DownloadRun
 from download.src.queue_interact import PendingInteract
 from download.src.verification import VerificationGate
 from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework.response import Response
 from task.src.download_window import download_window
-from task.src.task_manager import TaskManager
 from task.tasks import download_pending, extrac_dl
 
 
@@ -96,7 +96,15 @@ class DownloadApiListView(ApiBaseView):
         self.response["window"] = window
         if window and window["open"]:
             self.response["verification"] = VerificationGate(window).status()
-        admission.annotate(self.response.get("data", []))
+        items = self.response.get("data", [])
+        admission.annotate(items)
+        positions = DownloadRun().positions()
+        for item in items:
+            if (
+                item.get("status") == "pending"
+                and item["youtube_id"] in positions
+            ):
+                item["now_position"] = positions[item["youtube_id"]]
         serializer = DownloadListSerializer(self.response)
 
         return Response(serializer.data)
@@ -303,14 +311,27 @@ class DownloadApiView(ApiBaseView):
                 return Response(
                     {"error": "Waiting for YouTube verification."}, status=409
                 )
-            if TaskManager().get_pending("download_pending"):
-                return Response(
-                    {"error": "A download is running. Try again later."},
-                    status=409,
-                )
-            job = download_pending.delay(single_id=video_id)
+            run = DownloadRun()
+            status = run.request(video_id)
+            if status == "requested":
+                try:
+                    download_pending.apply_async(
+                        kwargs={"single_id": video_id}, task_id=run.job
+                    )
+                except Exception:
+                    run.release()
+                    raise
+            messages = {
+                "requested": "Download requested",
+                "active": "Already downloading",
+                "queued": "Queued after the current download",
+            }
             return Response(
-                {"task_id": job.id, "message": "Download requested"},
+                {
+                    "task_id": run.job,
+                    "status": status,
+                    "message": messages[status],
+                },
                 status=202,
             )
 

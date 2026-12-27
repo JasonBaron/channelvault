@@ -5,7 +5,8 @@ Under **Downloads > Download order**, enable **Rotate channels** and choose a de
 - High goes before Normal, then Low. A large High backlog can keep lower tiers waiting.
 - Channels in a tier take turns. A channel that has never had a turn goes first, starting with the oldest queue entry. Redis remembers turns between runs. An attempted download uses a turn even if it fails.
 - Newest and oldest use the original publication date. Undated items come last. The Downloads list is a browsing view and can differ from the order the worker uses.
-- **Download now** lets an administrator request one pending video outside the schedule. It uses the configured download quality and leaves other videos and the schedule alone. Open the link in Downloads to follow the job. If a download is running or the queue is waiting on YouTube verification, wait for it to clear.
+- **Download now** runs selected pending videos in request order, even outside the schedule. The current video finishes first, then **Up next** runs before regular queue selection resumes. Repeated clicks keep the same position. Open the link in Downloads to follow the shared job. The worker rechecks pending status, exclusions and channel capacity before transfer. YouTube verification still pauses downloads.
+- Outside the download window, only the requested videos run. Stopping the job or restarting the worker clears immediate requests and leaves unsaved videos in the normal queue.
 - **Prioritize** moves an item ahead of the regular rotation and respects download windows. Automatic-only runs remain limited to auto-start items. Full scheduled runs rotate all eligible pending items, including older backlog. Ignored items and unresolved errors stay out.
 - Turn rotation off to restore auto-start first and then queue arrival order. Saved channel preferences remain available.
 

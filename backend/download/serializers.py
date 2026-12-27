@@ -13,6 +13,7 @@ class DownloadItemSerializer(serializers.Serializer):
     auto_start = serializers.BooleanField(required=False)
     channel_id = serializers.CharField()
     channel_indexed = serializers.BooleanField()
+    now_position = serializers.IntegerField(required=False)
     channel_name = serializers.CharField()
     duration = serializers.CharField()
     message = serializers.CharField(required=False)

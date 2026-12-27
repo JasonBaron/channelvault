@@ -12,6 +12,7 @@ import pytest
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
 django.setup()
 from celery.exceptions import Retry
+from download.src import download_now
 from download.src import verification as v
 from download.src import yt_dlp_base as base
 from task import tasks
@@ -38,6 +39,9 @@ class Cache:
         self.data[key] = value
         return True
 
+    def delete(self, key):
+        self.data.pop(key, None)
+
     def multi(self):
         pass
 
@@ -49,6 +53,7 @@ class Cache:
 def clock():
     with (
         patch.object(v, "RedisArchivist") as redis,
+        patch.object(download_now, "RedisArchivist", redis),
         patch.object(v, "download_window", return_value=WINDOW),
         patch.object(v.timezone, "localtime") as local,
     ):
@@ -136,6 +141,7 @@ def task(clock):
         obj.request.retries = 0
         obj.retry.side_effect = Retry()
         worker = downloader.return_value
+        worker.interrupted_id = None
         worker.run_queue.side_effect = v.VerificationRequired()
         yield obj, worker
 
@@ -237,3 +243,40 @@ def test_manual_verification_retry_stays_scoped(task):
         run(obj, single_id="abcdefghijk")
     assert obj.retry.call_args.kwargs["kwargs"]["single_id"] == "abcdefghijk"
     worker.run_queue.assert_not_called()
+
+
+@pytest.mark.parametrize("manual", [True, False])
+def test_challenge_keeps_followups_in_order(task, clock, manual):
+    obj, worker = task
+    opts = {"single_id": "first"} if manual else {}
+    worker.run_one.return_value = True
+    worker.run_queue.side_effect = None
+    worker.run_queue.return_value = (1, 0)
+
+    def challenge(video):
+        worker.interrupted_id = video
+        raise v.VerificationRequired()
+
+    worker.run_followup.side_effect = challenge
+    with pytest.raises(Retry):
+        run(obj, **opts, followups=["second", "last"])
+    retry = obj.retry.call_args.kwargs["kwargs"]
+    assert retry.get("single_id") == ("second" if manual else None)
+    assert retry["followups"] == (["last"] if manual else ["second", "last"])
+    clock.return_value += timedelta(minutes=30)
+    worker.run_followup.side_effect = None
+    worker.run_followup.return_value = 1
+    run(obj, **retry)
+    worker.run_followup.assert_called_with("last")
+    if manual:
+        worker.run_one.assert_called_with("second")
+        worker.run_queue.assert_not_called()
+
+
+def test_stop_does_not_start_followups(task):
+    obj, worker = task
+    worker.run_one.return_value = True
+    obj.is_stopped.return_value = True
+    run(obj, single_id="first", followups=["second"])
+    worker.run_followup.assert_not_called()
+    assert download_now.DownloadRun().positions() == {}

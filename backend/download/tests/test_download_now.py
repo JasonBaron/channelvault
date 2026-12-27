@@ -11,7 +11,8 @@ django.setup()
 
 import pytest
 from download import views
-from download.src import yt_dlp_handler as handler
+from download.src import download_now, yt_dlp_handler as handler
+from task import tasks
 from rest_framework.test import APIRequestFactory, force_authenticate
 
 pytestmark = pytest.mark.django_db
@@ -23,18 +24,29 @@ ITEM = dict(
 
 
 @pytest.fixture
-def api():
+def runs():
+    """Use the same in-memory state for the API and worker."""
+    with patch.object(download_now, "RedisArchivist") as cache:
+        values = {}
+        redis = cache.return_value.conn
+        cache.return_value.NAME_SPACE = "test:"
+        redis.transaction.side_effect = lambda fn, *a, **kw: fn(redis)
+        redis.get.side_effect = values.get
+        redis.set.side_effect = lambda k, v, **kw: values.update({k: v})
+        redis.delete.side_effect = lambda k: values.pop(k, None)
+        yield download_now.DownloadRun
+
+
+@pytest.fixture
+def api(runs):
     with (
         patch.object(views, "PendingInteract") as pending,
         patch.object(views, "download_pending") as task,
-        patch.object(views, "TaskManager") as manager,
         patch.object(views.VerificationGate, "current") as gate,
     ):
         pending.return_value.get_item.return_value = (ITEM, 200)
-        task.delay.return_value.id = "job"
-        manager.return_value.get_pending.return_value = False
         gate.return_value = None
-        yield pending, task, manager, gate
+        yield pending, task, runs, gate
 
 
 def request_now():
@@ -47,16 +59,47 @@ def test_request_only_one(api):
     pending, task, _, _ = api
     response = request_now()
     assert response.status_code == 202
-    assert response.data["task_id"] == "job"
-    task.delay.assert_called_once_with(single_id=VID)
+    assert response.data["status"] == "requested"
+    task.apply_async.assert_called_once_with(
+        kwargs={"single_id": VID}, task_id=response.data["task_id"]
+    )
+    assert request_now().data["status"] == "active"
+    task.apply_async.assert_called_once()
     pending.return_value.update_status.assert_not_called()
 
 
-@pytest.mark.parametrize("case", ["busy", "verify", "ignored", "missing"])
+def test_busy_joins_active_job_once(api):
+    _, task, runs, _ = api
+    run = runs("job")
+    assert run.start(None, None)
+    assert run.take("current") is None
+    for _ in range(2):
+        response = request_now()
+        assert response.status_code == 202
+        assert response.data["task_id"] == "job"
+        assert response.data["status"] == "queued"
+    task.apply_async.assert_not_called()
+    assert run.positions() == {VID: 1}
+    assert run.take(close=True) == VID
+    assert request_now().data["status"] == "active"
+    assert not run.take(close=True)
+    assert request_now().data["status"] == "requested"
+    run.release()
+    assert request_now().data["status"] == "active"
+
+
+def test_publish_failure_releases_reservation(api):
+    _, task, _, _ = api
+    task.apply_async.side_effect = ConnectionError()
+    with pytest.raises(ConnectionError):
+        request_now()
+    task.apply_async.side_effect = None
+    assert request_now().data["status"] == "requested"
+
+
+@pytest.mark.parametrize("case", ["verify", "ignored", "missing"])
 def test_unavailable(api, case):
-    pending, task, manager, gate = api
-    if case == "busy":
-        manager.return_value.get_pending.return_value = True
+    pending, task, _, gate = api
     if case == "verify":
         gate.return_value = MagicMock()
     if case == "ignored":
@@ -67,7 +110,7 @@ def test_unavailable(api, case):
     if case == "missing":
         pending.return_value.get_item.return_value = ({}, 404)
     assert request_now().status_code == (404 if case == "missing" else 409)
-    task.delay.assert_not_called()
+    task.apply_async.assert_not_called()
 
 
 @pytest.mark.parametrize("case", ["ok", "missing", "ignored", "failed"])
@@ -105,6 +148,78 @@ def test_worker(case):
             post.return_value.get_comments.assert_called_once_with([VID])
         else:
             worker._delete_from_pending.assert_not_called()
+
+
+def test_manual_chain_keeps_closed_queue_asleep(runs):
+    run = runs()
+    assert run.request("first") == "requested"
+    task = MagicMock()
+    task.request.id = run.job
+    task.is_stopped.return_value = False
+    worker = object.__new__(handler.VideoDownloader)
+    worker.task = task
+    calls = []
+
+    def transfer(video):
+        calls.append(video)
+        if video == "first":
+            for vid in [VID, "last", VID]:
+                assert runs().request(vid) == "queued"
+            assert run.positions() == {VID: 1, "last": 2}
+        return video != VID
+
+    worker.run_one = transfer
+    worker.run_queue = MagicMock()
+    with (
+        patch.object(tasks, "TaskManager"),
+        patch.object(tasks.VerificationGate, "current", return_value=None),
+        patch.object(tasks, "VideoDownloader", return_value=worker),
+        patch.object(tasks, "record"),
+        patch.object(handler, "record"),
+    ):
+        result = tasks.download_pending.run.__func__(task, single_id="first")
+    assert calls == ["first", VID, "last"]
+    assert result == "downloaded 2 video(s)."
+    worker.run_queue.assert_not_called()
+    assert runs().request("new") == "requested"
+
+
+def test_immediate_preempts_scheduled_even_during_pacing(runs):
+    worker = object.__new__(handler.VideoDownloader)
+    worker.task = MagicMock()
+    worker.task.is_stopped.return_value = False
+    worker.config = {}
+    worker.immediate = runs("owner")
+    assert worker.immediate.start(None, None)
+    assert not runs("other").start(None, None)
+    first = dict(ITEM, youtube_id="first")
+    second = dict(ITEM, youtube_id="second")
+    worker._get_next = MagicMock(side_effect=[first, second, second, None])
+    worker._reset_auto = MagicMock()
+    worker._post_process = MagicMock()
+    calls = []
+
+    def scheduled(item, observed):
+        calls.append(item["youtube_id"])
+        if item == first:
+            runs().request(VID)
+        return True
+
+    worker._download = scheduled
+    worker.run_one = lambda vid: calls.append(vid) or True
+
+    def pace(config):
+        if "late" not in calls:
+            runs().request("late")
+
+    with (
+        patch.object(handler, "download_window", return_value=None),
+        patch.object(handler, "observe_window"),
+        patch.object(handler, "record"),
+        patch.object(handler, "rand_sleep", side_effect=pace),
+    ):
+        assert worker.run_queue() == (4, 0)
+    assert calls == ["first", VID, "late", "second"]
 
 
 @patch.object(handler, "record")

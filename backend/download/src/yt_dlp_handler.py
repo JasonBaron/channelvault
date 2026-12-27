@@ -60,6 +60,8 @@ class VideoDownloader(DownloaderBase):
 
     policy_start = None
     rotating = False
+    immediate = None
+    interrupted_id = None
 
     def __init__(self, task=False):
         super().__init__(task)
@@ -70,14 +72,18 @@ class VideoDownloader(DownloaderBase):
         """setup download queue in redis loop until no more items"""
         self.paused_channels = set()
         self.skipped_ids = set()
-        downloaded = 0
+        downloaded = immediate_saved = 0
         failed = 0
         observed = None
         while True:
+            if self.immediate and not self.task.is_stopped():
+                if video := self.immediate.take():
+                    immediate_saved += self.run_followup(video)
+                    continue
             window = download_window()
             if window and not window["open"]:
                 if not downloaded and not failed:
-                    return 0, 0
+                    return immediate_saved, 0
                 break
             observed = observe_window(window, observed)
             video_data = self._get_next(auto_only)
@@ -94,6 +100,11 @@ class VideoDownloader(DownloaderBase):
 
             if self._window_closed(video_data["channel_id"]):
                 continue
+            if self.immediate:
+                # A request may have arrived during selection or pacing.
+                if video := self.immediate.take(video_data["youtube_id"]):
+                    immediate_saved += self.run_followup(video)
+                    continue
             result = self._download(video_data, observed)
             if result is None:
                 continue
@@ -104,7 +115,19 @@ class VideoDownloader(DownloaderBase):
 
         self._post_process(downloaded, failed)
 
-        return downloaded, failed
+        return downloaded + immediate_saved, failed
+
+    def run_followup(self, video_id):
+        """Keep one video's outcome and turn separate from the rest of the run."""
+        record(self.task, "manual", item=video_id)
+        self.interrupted_id = video_id
+        self.rotating = False
+        request = self.task.request
+        request.cv_skipped = request.cv_gone = False
+        request.cv_failure = ""
+        saved = self.run_one(video_id)
+        self.interrupted_id = None
+        return int(saved)
 
     def run_one(self, video_id):
         """One explicit request, independent of scheduled queue selection."""

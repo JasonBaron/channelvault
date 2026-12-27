@@ -17,6 +17,7 @@ from celery.signals import task_revoked
 from channel.src.index import YoutubeChannel
 from common.src.ta_redis import RedisArchivist
 from common.src.urlparser import ParsedURLType, Parser
+from download.src.download_now import DownloadRun
 from download.src.queue import PendingList
 from download.src.subscriptions import (
     ChannelSubscription,
@@ -37,6 +38,8 @@ from video.src.meta_embed import MetadataEmbed
 def record_revoke(request=None, **kwargs):
     """Terminated workers do not run success or failure callbacks."""
     if request:
+        if request.name == "download_pending":
+            DownloadRun(request.id).release()
         record_id(request.id, request.name, "cancelled")
 
 
@@ -193,52 +196,77 @@ def update_subscribed(self, channel_id=None):
     default_retry_delay=10,
 )
 def download_pending(
-    self, auto_only=False, policy_start=None, resume=None, single_id=None
+    self,
+    auto_only=False,
+    policy_start=None,
+    resume=None,
+    single_id=None,
+    followups=None,
 ):
-    """download latest pending videos"""
-    manager = TaskManager()
-    if manager.is_pending(self):
+    """Use the same worker for scheduled and immediate downloads."""
+    run = DownloadRun(self.request.id)
+    if not run.start(single_id, followups):
         self.request.cv_skipped = True
-        print(f"[task][{self.name}] download queue already running")
         self.send_progress(["Download Queue is already running."])
         return None
 
+    try:
+        return _run_downloads(
+            self, run, auto_only, policy_start, resume, single_id
+        )
+    finally:
+        run.release()
+
+
+def _run_downloads(task, run, auto_only, policy_start, resume, single_id):
     gate = VerificationGate.current()
     if resume and not gate:
         return "Scheduled verification retry cancelled."
     if gate and not gate.admit(
-        self.request.id, resume, stopped=bool(resume and self.is_stopped())
+        task.request.id, resume, stopped=bool(resume and task.is_stopped())
     ):
         return "Queue waiting for YouTube verification."
 
-    manager.init(self)
+    TaskManager().init(task)
     scope = {"auto_only": auto_only, "policy_start": policy_start}
+    downloader = VideoDownloader(task=task)
+    downloader.immediate = run
+    downloaded = failed = 0
     try:
-        downloader = VideoDownloader(task=self)
         if single_id is not None:
-            record(self, "manual", item=single_id)
             scope["single_id"] = single_id
-            if downloader.run_one(single_id):
-                return "downloaded 1 video."
-            return None
-        downloader.policy_start = policy_start
-        downloaded, failed = downloader.run_queue(auto_only=auto_only)
+            record(task, "manual", item=single_id)
+            downloaded = int(downloader.run_one(single_id))
+        else:
+            downloader.policy_start = policy_start
+            downloaded, failed = downloader.run_queue(auto_only=auto_only)
 
-        if failed and not self.is_stopped():
-            print(f"[task][{self.name}] Videos failed, retry.")
-            self.send_progress(["Videos failed, retry."])
-            raise self.retry(args=(), kwargs=scope)
+        # Also cover clicks during post-processing. Closing and testing the
+        # FIFO are one operation so a last-second request gets a worker.
+        while not task.is_stopped():
+            video = run.take(close=True)
+            if not video:
+                break
+            downloaded += downloader.run_followup(video)
 
     except VerificationRequired:
-        return _verification_retry(self, gate, scope)
+        return _verification_retry(
+            task, gate, scope, run, downloader.interrupted_id
+        )
 
+    if failed and not task.is_stopped():
+        task.send_progress(["Videos failed, retry."])
+        raise task.retry(args=(), kwargs=scope)
     if downloaded:
+        # A missing or failed follow-up does not invalidate earlier saves.
+        # The job log still records each individual outcome.
+        task.request.cv_skipped = task.request.cv_gone = False
+        task.request.cv_failure = ""
         return f"downloaded {downloaded} video(s)."
-
     return None
 
 
-def _verification_retry(task, gate, scope):
+def _verification_retry(task, gate, scope, run, interrupted):
     """Keep the same queue or single video on the scheduled retry."""
     current = VerificationGate.current()
     record(task, "verify")
@@ -252,6 +280,15 @@ def _verification_retry(task, gate, scope):
         raise VerificationRequired(
             "YouTube verification required. Waiting for the next window."
         ) from None
+    # Close admission before detaching the remaining manual requests.
+    waiting = run.release()
+    if interrupted:
+        if "single_id" in scope:
+            scope["single_id"] = interrupted
+        else:
+            waiting.insert(0, interrupted)
+    if waiting:
+        scope["followups"] = waiting
     note = "YouTube verification required. Queue paused for 30 minutes."
     print(f"[task][{task.name}] {note}")
     task.send_progress([note])

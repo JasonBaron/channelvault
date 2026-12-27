@@ -17,7 +17,7 @@ type DownloadListItemProps = {
   paused: boolean;
   canDownload: boolean;
   verification: boolean;
-  onStarted: (job: string) => void;
+  onStarted: (job: string, queued: boolean) => void;
   setRefresh: () => void;
 };
 
@@ -34,6 +34,7 @@ const DownloadListItem = ({
   const viewStyle = userConfig.view_style_downloads;
   const showIgnored = download.status === 'ignore';
 
+  const position = !active && !showIgnored ? download.now_position : undefined;
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState('');
   async function downloadNow() {
@@ -41,12 +42,12 @@ const DownloadListItem = ({
     setBusy(true);
     setActionError('');
     try {
-      const response = await APIClient<{ task_id: string }>(
+      const response = await APIClient<{ task_id: string; status?: string }>(
         `/api/download/${download.youtube_id}/`,
         { method: 'POST', body: { status: 'now' } },
       );
       if (response.status === 202 && response.data?.task_id) {
-        onStarted(response.data.task_id);
+        onStarted(response.data.task_id, response.data.status === 'queued');
         setRefresh();
       } else {
         setActionError(
@@ -88,11 +89,15 @@ const DownloadListItem = ({
               <span>
                 {active
                   ? 'in progress'
-                  : download.blocked_reason
-                    ? 'paused'
-                    : issue
-                      ? 'needs attention'
-                      : 'ready'}
+                  : position
+                    ? position === 1
+                      ? 'up next'
+                      : 'queued #' + position
+                    : download.blocked_reason
+                      ? 'paused'
+                      : issue
+                        ? 'needs attention'
+                        : 'ready'}
               </span>
             )}
 
@@ -129,13 +134,13 @@ const DownloadListItem = ({
         {download.blocked_reason && !active && (
           <p className="cv-queue-issue">{download.blocked_reason}</p>
         )}
-        {issue && active && (
+        {issue && (active || position !== undefined) && (
           <details>
             <summary>Previous attempt · {issue[0]}</summary>
             <code>{download.message}</code>
           </details>
         )}
-        {issue && !active && (
+        {issue && !active && !position && (
           <div className="cv-queue-issue">
             <p>
               <strong>{issue[0]}</strong> · {issue[1]}
@@ -188,7 +193,7 @@ const DownloadListItem = ({
 
               <div className="button-box">
                 <Button
-                  disabled={busy || !!download.blocked_reason}
+                  disabled={busy || !!position || !!download.blocked_reason}
                   label={paused ? 'Prioritize for next window' : 'Prioritize'}
                   onClick={prioritize}
                 />
@@ -196,8 +201,14 @@ const DownloadListItem = ({
               {canDownload && download.status === 'pending' && (
                 <div className="button-box">
                   <Button
-                    disabled={busy || verification || !!download.blocked_reason}
-                    label="Download now"
+                    disabled={busy || !!position || verification || !!download.blocked_reason}
+                    label={
+                      position
+                        ? position === 1
+                          ? 'Up next'
+                          : 'Queued #' + position
+                        : 'Download now'
+                    }
                     onClick={downloadNow}
                   />
                 </div>

@@ -21,6 +21,7 @@ from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.utils import dateformat
 from django_celery_beat.models import CrontabSchedule, PeriodicTasks
+from download.src.download_now import DownloadRun
 from task.models import CustomPeriodicTask
 from task.src.config_schedule import ScheduleBuilder
 from task.src.task_manager import TaskManager
@@ -144,6 +145,7 @@ class Command(BaseCommand):
         self.stdout.write("[3] clear task leftovers")
         TaskManager().fail_pending()
         redis_con = RedisArchivist()
+        redis_con.del_message(DownloadRun.KEY)
         to_delete = redis_con.list_keys("message:")
         if to_delete:
             for key in to_delete:

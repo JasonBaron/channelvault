@@ -36,6 +36,7 @@ type Download = {
   duration: string;
   message?: string;
   blocked_reason?: string;
+  now_position?: number;
   published: string | null;
   status: string;
   timestamp: number | null;
@@ -58,7 +59,12 @@ export type DownloadResponseType = {
 const Download = () => {
   const admin = useIsAdmin();
   const [activeVideo, setActiveVideo] = useState<string>();
-  const [requested, setRequested] = useState<{ id: string; title: string; video: string }>();
+  const [requested, setRequested] = useState<{
+    id: string;
+    title: string;
+    video: string;
+    queued: boolean;
+  }>();
   useEffect(() => {
     if (!requested) return;
     const timeout = setTimeout(() => setRequested(undefined), 30000);
@@ -197,6 +203,7 @@ const Download = () => {
     currentPage,
     showIgnored,
     searchInput,
+    activeVideo,
     refreshNonce,
   ]);
 
@@ -263,7 +270,11 @@ const Download = () => {
           requestId={requested?.id}
           onActivity={(video, job) => {
             setActiveVideo(video);
-            if (requested && job === requested.id) setRequested(undefined);
+            if (
+              requested &&
+              (video === requested.video || (!requested.queued && job === requested.id))
+            )
+              setRequested(undefined);
           }}
           setShouldRefresh={isDone => {
             setRescanPending(false);
@@ -273,7 +284,10 @@ const Download = () => {
         />
         {requested && (
           <p role="status">
-            Waiting for the worker to pick up {requested.title}.{' '}
+            {requested.queued
+              ? 'Queued after the current download'
+              : 'Waiting for the worker to pick up'}{' '}
+            {requested.title}.{' '}
             <Link to={Routes.Jobs + '?job=' + requested.id}>Follow download in Jobs</Link>
           </p>
         )}
@@ -287,7 +301,7 @@ const Download = () => {
                 {windowInfo.start} to {windowInfo.end} · {windowInfo.zone}
               </h2>
               {paused
-                ? `The queue resumes at ${windowInfo.start}. Download now runs only the selected video.`
+                ? `The queue resumes at ${windowInfo.start}. Download now runs selected videos in request order.`
                 : `Open until ${windowInfo.end}. Anything already downloading can finish.`}
             </div>
             {admin && <Link to={Routes.SettingsScheduling}>Edit schedule</Link>}
@@ -661,12 +675,14 @@ const Download = () => {
                     paused={paused}
                     verification={!!verification}
                     canDownload={!!admin}
-                    active={
-                      download.youtube_id === activeVideo ||
-                      download.youtube_id === requested?.video
-                    }
-                    onStarted={id =>
-                      setRequested({ id, title: download.title, video: download.youtube_id })
+                    active={download.youtube_id === activeVideo}
+                    onStarted={(id, queued) =>
+                      setRequested({
+                        id,
+                        queued,
+                        title: download.title,
+                        video: download.youtube_id,
+                      })
                     }
                     download={download}
                     setRefresh={refreshDownloadQueue}
