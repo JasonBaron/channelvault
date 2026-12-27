@@ -105,7 +105,8 @@ export type SponsorBlockType = {
 const Video = () => {
   const { videoId } = useParams() as VideoParams;
   const navigate = useNavigate();
-  const queue: Playback | undefined = useLocation().state?.playback;
+  const { state } = useLocation();
+  const queue: Playback | undefined = state?.playback;
   const playback = queue?.ids[queue.position] === videoId ? queue : undefined;
   function step(direction: 1 | -1) {
     const next = playback && stepPlayback(playback, direction);
@@ -117,11 +118,9 @@ const Video = () => {
   const { userConfig } = useUserConfigStore();
 
   const [seekToTimestamp, setSeekToTimestamp] = useState<number>();
-  const [playlistAutoplay, setPlaylistAutoplay] = useState(
-    localStorage.getItem('playlistAutoplay') === 'true',
-  );
+  const [playlistAutoplay, setPlaylistAutoplay] = useState(!!state?.playlistIdForAutoplay);
   const [playlistIdForAutoplay, setPlaylistIDForAutoplay] = useState<string | undefined>(
-    localStorage.getItem('playlistIdForAutoplay') ?? '',
+    state?.playlistIdForAutoplay ?? '',
   );
   const [descriptionExpanded, setDescriptionExpanded] = useState(false);
   const [excludeDeleted, setExcludeDeleted] = useState(true);
@@ -181,18 +180,6 @@ const Video = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [videoId, refreshVideoList]);
 
-  useEffect(() => {
-    localStorage.setItem('playlistAutoplay', playlistAutoplay.toString());
-
-    if (!playlistAutoplay) {
-      localStorage.setItem('playlistIdForAutoplay', '');
-
-      return;
-    }
-
-    localStorage.setItem('playlistIdForAutoplay', playlistIdForAutoplay || '');
-  }, [playlistAutoplay, playlistIdForAutoplay]);
-
   const errorMessage = videoResponseError?.error;
 
   if (errorMessage) {
@@ -211,8 +198,6 @@ const Video = () => {
   const starRating = convertStarRating(video?.stats?.average_rating);
   const comments = commentsResponseData;
   const useSiUnits = userConfig.file_size_unit === FileSizeUnits.Metric;
-
-  console.log('playlistNav', playlistNav);
 
   const cast = appSettingsConfig.application.enable_cast;
 
@@ -270,7 +255,7 @@ const Video = () => {
           const nextYoutubeId = playlist?.playlist_next?.youtube_id;
 
           if (nextYoutubeId) {
-            navigate(Routes.Video(nextYoutubeId));
+            navigate(Routes.Video(nextYoutubeId), { state: { playlistIdForAutoplay } });
           }
         }}
       />
@@ -641,15 +626,15 @@ const Video = () => {
           </div>
         </div>
 
-        {video.comment_count == 0 && (
+        {(commentsResponse?.status === 404 || comments?.length === 0) && (
           <div className="comments-section">
-            <span>Video has no comments</span>
+            <span>No comments are indexed for this video.</span>
           </div>
         )}
 
-        {video.comment_count && (
+        {!!comments?.length && (
           <div className="comments-section">
-            <h3>Comments: {video.comment_count}</h3>
+            <h3>Comments: {video.comment_count || comments.length}</h3>
             <div id="comments-list" className="comments-list">
               {comments?.map(comment => {
                 return (
@@ -669,4 +654,7 @@ const Video = () => {
   );
 };
 
-export default Video;
+export default function VideoPage() {
+  const { videoId } = useParams();
+  return <Video key={videoId} />;
+}

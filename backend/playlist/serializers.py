@@ -28,6 +28,9 @@ class PlaylistSerializer(serializers.Serializer):
         allow_null=True, required=False
     )
     playlist_entries = PlaylistEntrySerializer(many=True)
+    playlist_counts = serializers.DictField(
+        child=serializers.IntegerField(), required=False
+    )
     playlist_id = serializers.CharField()
     playlist_last_refresh = serializers.CharField()
     playlist_published = serializers.DateField(required=False)
@@ -68,6 +71,7 @@ class PlaylistListQuerySerializer(serializers.Serializer):
     visibility = serializers.ChoiceField(
         choices=["visible", "all"], required=False
     )
+    counts = serializers.BooleanField(required=False, default=False)
     subscribed = serializers.BooleanField(required=False, allow_null=True)
     type = serializers.ChoiceField(
         choices=["regular", "custom"], required=False

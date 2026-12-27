@@ -18,6 +18,9 @@ const SettingsUser = () => {
   const isAdmin = useIsAdmin();
   const { startInLibrary, setStartInLibrary } = useOutletContext<OutletContextType>();
 
+  const [missing, setMissing] = useState(
+    () => localStorage.getItem('channelvault.missing') || 'disabled',
+  );
   const [player, setPlayer] = useState(() =>
     localStorage.getItem('channelvault.player') === 'native' ? 'native' : 'enhanced',
   );
@@ -136,6 +139,28 @@ const SettingsUser = () => {
                   <option value="enhanced">Enhanced with chapter markers</option>
                   <option value="native">Browser controls</option>
                 </select>
+              </div>
+            </div>
+
+            <div className="settings-box-wrapper">
+              <div>
+                <label htmlFor="missing-behavior">Missing playlist videos on this browser</label>
+              </div>
+              <div>
+                <select
+                  id="missing-behavior"
+                  value={missing}
+                  onChange={event => {
+                    localStorage.setItem('channelvault.missing', event.target.value);
+                    setMissing(event.target.value);
+                  }}
+                >
+                  <option value="disabled">Gray out the title</option>
+                  {isAdmin && <option value="now">Download now and play when ready</option>}
+                  {isAdmin && <option value="queue">Add to scheduled queue</option>}
+                  <option value="youtube">Open on YouTube</option>
+                </select>
+                <p>Applies when you click a missing title. Play all skips missing videos.</p>
               </div>
             </div>
 

@@ -133,7 +133,8 @@ class VideoCommentView(ApiBaseView):
         responses={
             200: CommentItemSerializer(),
             404: OpenApiResponse(
-                ErrorResponseSerializer(), description="video not found"
+                ErrorResponseSerializer(),
+                description="No indexed comments for this video.",
             ),
         }
     )
@@ -142,7 +143,9 @@ class VideoCommentView(ApiBaseView):
         # pylint: disable=unused-argument
         self.get_document(video_id)
         if self.status_code == 404:
-            error = ErrorResponseSerializer({"error": "video not found"})
+            error = ErrorResponseSerializer(
+                {"error": "No indexed comments for this video."}
+            )
             return Response(error.data, status=404)
 
         serializer = CommentItemSerializer(self.response, many=True)

@@ -119,11 +119,11 @@ const Playlist = () => {
 
   const playlist = playlistResponseData;
   const channel = channelResponseData;
-  const videos = videoResponseData?.data;
+
   const pagination = videoResponseData?.paginate;
 
   const playlistEntries = playlistResponseData?.playlist_entries;
-  const videoArchivedCount = Number(playlistEntries?.filter(video => video.downloaded).length);
+
   const videoInPlaylistCount = Number(playlistEntries?.length);
 
   const viewStyle = userConfig.view_style_home; // its a list of videos, so view_style_home
@@ -184,7 +184,12 @@ const Playlist = () => {
   if (!playlist || !playlistId || playlist.playlist_id !== playlistId) return [];
 
   const isCustomPlaylist = playlist.playlist_type === 'custom';
-  const saved = playlist.playlist_entries.filter(e => e.downloaded);
+  const playback = startPlayback(playlist, false);
+  const playable = new Set(playback.ids);
+  const saved = playlist.playlist_entries.filter(e => playable.has(e.youtube_id));
+  const videoArchivedCount = saved.length;
+  const watchedCount = saved.filter(e => e.watched).length;
+  const videos = videoResponseData?.data?.filter(video => playable.has(video.youtube_id));
   const allWatched = saved.every(e => e.watched);
   const verified = playlist.playlist_entries.every(e => e.availability);
   const missingCount = playlist.playlist_entries.filter(e => e.availability === 'missing').length;
@@ -215,12 +220,17 @@ const Playlist = () => {
       <div className="boxed-content">
         <section className="cv-pl-head">
           <div className="cv-pl-top">
+            <span>Playlist</span>
             <h1>{playlist.playlist_name}</h1>
-            <strong>
-              {videoArchivedCount}/{videoInPlaylistCount} saved
-            </strong>
-            {verified && !!saved.length && (
-              <span>{saved.filter(e => e.watched).length} watched</span>
+            {verified && (
+              <>
+                <strong>
+                  {videoArchivedCount}/{videoInPlaylistCount} saved
+                </strong>
+                <span>
+                  {watchedCount} watched · {videoArchivedCount - watchedCount} unwatched
+                </span>
+              </>
             )}
             {!isCustomPlaylist && (
               <Link to={Routes.Channel(playlist.playlist_channel_id)}>
@@ -376,10 +386,8 @@ const Playlist = () => {
       </div>
 
       <div className={`boxed-content ${gridView}`}>
-        {playlist.playlist_type === 'regular' && (
-          <MissingVideos playlist={playlist} admin={!!isAdmin} />
-        )}
-        {(!!saved.length || !verified) && (
+        {verified && <MissingVideos playlist={playlist} admin={!!isAdmin && !isCustomPlaylist} />}
+        {!!saved.length && (
           <Filterbar
             playlistEntries={saved}
             onPlaySelected={ids => play(false, ids)}
@@ -393,12 +401,13 @@ const Playlist = () => {
         )}
       </div>
 
-      <EmbeddableVideoPlayer videoId={videoId} />
+      <EmbeddableVideoPlayer videoId={videoId && playable.has(videoId) ? videoId : null} />
 
       <div className={`boxed-content ${gridView}`}>
         <div className={`video-list ${viewStyle} ${gridViewGrid}`}>
-          {(!!saved.length || !verified) && (
+          {!!saved.length && (
             <VideoList
+              playback={playback}
               videoList={videos}
               viewStyle={viewStyle}
               playlistId={playlistId}

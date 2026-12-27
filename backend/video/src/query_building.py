@@ -1,5 +1,7 @@
 """build query for video fetching"""
 
+from functools import cached_property
+
 from common.src.ta_redis import RedisArchivist
 from playlist.src.index import YoutubePlaylist
 from video.src.constants import OrderEnum, SortEnum, VideoTypeEnum
@@ -32,7 +34,7 @@ class QueryBuilder:
 
         playlist = self.request_params.get("playlist")
         if playlist:
-            must_list.append({"match": {"playlist.keyword": playlist}})
+            must_list.append({"ids": {"values": list(self.playlist_scores)}})
 
         watch = self.request_params.get("watch")
         if watch is not None:
@@ -98,7 +100,7 @@ class QueryBuilder:
         playlist = self.request_params.get("playlist")
         if playlist:
             # overwrite sort based on idx in playlist
-            return self._get_playlist_sort(playlist_id=playlist)
+            return self._get_playlist_sort()
 
         sort = self.request_params.get("sort")
         if not sort:
@@ -117,18 +119,23 @@ class QueryBuilder:
 
         return {"sort": [{sort_field: {"order": order_by}}]}
 
-    def _get_playlist_sort(self, playlist_id: str):
-        """get sort for playlist"""
+    @cached_property
+    def playlist_scores(self):
+        """Use one snapshot for both membership and order."""
+        playlist_id = self.request_params["playlist"]
         playlist = YoutubePlaylist(playlist_id)
         playlist.get_from_es()
         if not playlist.json_data:
             raise ValueError(f"playlist {playlist_id} not found")
 
-        sort_score = {
+        return {
             i["youtube_id"]: i["idx"]
             for i in playlist.json_data["playlist_entries"]
-            if i["downloaded"]
+            if i.get("youtube_id")
         }
+
+    def _get_playlist_sort(self):
+        sort_score = self.playlist_scores
         script = (
             "if(params.scores.containsKey(doc['youtube_id'].value)) "
             + "{return params.scores[doc['youtube_id'].value];} "

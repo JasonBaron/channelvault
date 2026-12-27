@@ -25,6 +25,7 @@ _FIXED = frozenset(
         "_mget?_source=false",
         "_mget?_source=status",
         "_mget?_source=status,player.watched",
+        "_mget?_source=status,player.watched,channel.channel_id,media_url",
         "_bulk?refresh=true",
         "_nodes/_all/settings",
         "_pit",

@@ -95,6 +95,7 @@ const PlaylistList = ({ playlistList, setRefresh, rules }: PlaylistListProps) =>
     <>
       {batch.bar}
       {playlistList.map((playlist: PlaylistType) => {
+        const counts = playlist.playlist_counts;
         return (
           <div
             key={playlist.playlist_id}
@@ -102,24 +103,26 @@ const PlaylistList = ({ playlistList, setRefresh, rules }: PlaylistListProps) =>
           >
             {batch.pick(playlist.playlist_id)}
             <div className="playlist-thumbnail">
-              <Link to={Routes.Playlist(playlist.playlist_id)}>
-                <PlaylistThumbnail
-                  playlistId={playlist.playlist_id}
-                  playlistThumbnail={playlist.playlist_thumbnail}
-                />
-              </Link>
+              <PlaylistThumbnail
+                playlistId={playlist.playlist_id}
+                playlistThumbnail={playlist.playlist_thumbnail}
+              />
             </div>
             <div className={`playlist-desc ${viewStyle}`}>
-              {playlist.playlist_type != 'custom' && (
-                <Link to={Routes.Channel(playlist.playlist_channel_id)}>
-                  <h3>{playlist.playlist_channel}</h3>
-                </Link>
-              )}
-
-              <Link to={Routes.Playlist(playlist.playlist_id)}>
+              <Link className="cv-playlist-open" to={Routes.Playlist(playlist.playlist_id)}>
+                {playlist.playlist_type !== 'custom' && <h3>{playlist.playlist_channel}</h3>}
                 <h2>{playlist.playlist_name}</h2>
               </Link>
-
+              {counts ? (
+                <p>
+                  <strong>
+                    {counts.downloaded}/{counts.total} downloaded
+                  </strong>{' '}
+                  · {counts.watched} watched · {counts.unwatched} unwatched
+                </p>
+              ) : (
+                rules && <p>Download counts unavailable</p>
+              )}
               <PlaylistDates playlist={playlist} />
 
               {playlist.playlist_type != 'custom' && (

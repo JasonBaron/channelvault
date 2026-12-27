@@ -8,7 +8,9 @@ from common.serializers import (
     AsyncTaskResponseSerializer,
     ErrorResponseSerializer,
 )
+from common.src.env_settings import EnvironmentSettings
 from common.src.es_connect import ElasticWrap
+from common.src.file_paths import indexed_video
 from common.views_base import AdminWriteOnly, ApiBaseView
 from drf_spectacular.utils import OpenApiResponse, extend_schema
 from playlist.management_api import apply_visibility
@@ -197,6 +199,8 @@ class PlaylistApiListView(ApiBaseView):
         if rules is not None:
             self.response["hidden_rules"] = rules
 
+        if validated_query.get("counts"):
+            add_counts(self.response["data"] or [])
         add_saved_upload_dates(self.response["data"] or [])
         response_serializer = PlaylistListSerializer(self.response)
 
@@ -342,6 +346,66 @@ def selected_entries(entries, data):
     return rows
 
 
+def playable(source, vid):
+    """Only final, nonempty media at the indexed path can be played."""
+    try:
+        path = indexed_video(EnvironmentSettings.MEDIA_DIR, source, vid)
+        return path.is_file() and path.stat().st_size > 0
+    except (ValueError, OSError):
+        return False
+
+
+def apply_hit(expected, hit, states, watched):
+    vid = expected["_id"]
+    if (
+        hit.get("_id") != vid
+        or hit.get("error")
+        or type(hit.get("found")) is not bool
+    ):
+        return False
+    if not hit["found"]:
+        return True
+    source = hit.get("_source") or {}
+    if expected["_index"] == "ta_video":
+        states[vid] = "saved"
+        if watched is not None:
+            if playable(source, vid):
+                watched[vid] = bool(source.get("player", {}).get("watched"))
+            else:
+                states[vid] = "unavailable"
+    elif states[vid] == "missing":
+        pending = source.get("status") == "pending"
+        states[vid] = "queued" if pending else "ignored"
+    return True
+
+
+def add_counts(playlists):
+    """Deduplicate lookups across the page, count repeated slots per list."""
+    entries = [r for p in playlists for r in p.get("playlist_entries") or []]
+    watched = {}
+    try:
+        states = PlaylistMissingView.availability(
+            entries, watched, saved_only=True
+        )
+    except RequestException:
+        return
+    if states is None:
+        return
+    for playlist in playlists:
+        rows = playlist.get("playlist_entries") or []
+        saved = [
+            watched[r["youtube_id"]]
+            for r in rows
+            if r.get("youtube_id") in watched
+        ]
+        playlist["playlist_counts"] = {
+            "downloaded": len(saved),
+            "watched": sum(saved),
+            "unwatched": len(saved) - sum(saved),
+            "total": len(rows),
+        }
+
+
 class PlaylistMissingView(ApiBaseView):
     """Queue the indexed playlist once without changing its subscription."""
 
@@ -349,8 +413,8 @@ class PlaylistMissingView(ApiBaseView):
     permission_classes = [AdminWriteOnly]
 
     @staticmethod
-    def availability(entries, watched=None):
-        # Cached downloaded flags can lag behind a save or a deletion.
+    def availability(entries, watched=None, *, saved_only=False):
+        # Queue admission uses indexed ownership even if a mount is offline.
         ids = list(
             dict.fromkeys(
                 row["youtube_id"]
@@ -360,42 +424,53 @@ class PlaylistMissingView(ApiBaseView):
                 and re.fullmatch(r"[A-Za-z0-9_-]{11}", row["youtube_id"])
             )
         )
-        skip = excluded_ids(ids)
+        skip = set() if saved_only else excluded_ids(ids)
         states = {vid: "excluded" if vid in skip else "missing" for vid in ids}
+        indices = ("ta_video",) if saved_only else ("ta_video", "ta_download")
+        path = "_mget?_source=status"
+        if watched is not None:
+            path += ",player.watched,channel.channel_id,media_url"
         for start in range(0, len(ids), 500):
             end = start + 500
-            batch = ids[start:end]
             docs = [
                 {"_index": index, "_id": vid}
-                for vid in batch
-                for index in ("ta_video", "ta_download")
+                for vid in ids[start:end]
+                for index in indices
             ]
-            path = "_mget?_source=status"
-            if watched is not None:
-                path += ",player.watched"
             result, status = ElasticWrap(path).post({"docs": docs})
             hits = result.get("docs", [])
             if status != 200 or len(hits) != len(docs):
                 return None
             for expected, hit in zip(docs, hits):
-                if (
-                    hit.get("_id") != expected["_id"]
-                    or type(hit.get("found")) is not bool
-                ):
+                if not apply_hit(expected, hit, states, watched):
                     return None
-                if hit["found"]:
-                    vid = hit["_id"]
-                    if expected["_index"] == "ta_video":
-                        states[vid] = "saved"
-                        if watched is not None:
-                            player = hit.get("_source", {}).get("player", {})
-                            watched[vid] = bool(player.get("watched"))
-                    elif states[vid] == "missing":
-                        status = hit.get("_source", {}).get("status")
-                        states[vid] = (
-                            "queued" if status == "pending" else "ignored"
-                        )
         return states
+
+    def get(self, request, playlist_id, video_id=None):
+        """Check a single member while waiting for a download to finish."""
+        if not video_id:
+            return Response(status=405)
+        try:
+            self.get_document(playlist_id)
+            if self.status_code != 200 or not self.response:
+                return Response(status=404 if self.status_code == 404 else 503)
+            rows = [
+                r
+                for r in self.response.get("playlist_entries") or []
+                if r.get("youtube_id") == video_id
+            ]
+            if not rows:
+                return Response(
+                    {"error": "Video no longer in playlist."}, status=404
+                )
+            states = self.availability(rows, {})
+        except RequestException:
+            states = None
+        if states is None:
+            return Response(
+                {"error": "Availability check failed."}, status=503
+            )
+        return Response({"availability": states.get(video_id, "unavailable")})
 
     @staticmethod
     def single(entries, vid, mode):

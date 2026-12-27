@@ -11,6 +11,7 @@ export type PlaylistEntryType = {
 };
 
 export type PlaylistType = {
+  playlist_counts?: { downloaded: number; total: number; watched: number; unwatched: number };
   playlist_active: boolean;
   playlist_channel: string;
   playlist_channel_id: string;

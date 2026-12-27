@@ -212,7 +212,11 @@ def test_single_request_uses_manual_download_after_admission():
         backlog.delay.assert_not_called()
 
 
-def test_selected_subset_and_watched_state(playlist):
+def test_selected_subset_and_watched_state(playlist, tmp_path, monkeypatch):
+    monkeypatch.setattr(views.EnvironmentSettings, "MEDIA_DIR", str(tmp_path))
+    (tmp_path / "UCtest").mkdir()
+    media = tmp_path / "UCtest" / "00000000001.mp4"
+    media.write_bytes(b"video")
     data, lookup, worker = playlist
     vid = "00000000001"
     gap = "00000000005"
@@ -230,7 +234,11 @@ def test_selected_subset_and_watched_state(playlist):
                 dict(
                     row,
                     found=row["_index"] == "ta_video" and row["_id"] == vid,
-                    _source={"player": {"watched": True}},
+                    _source={
+                        "player": {"watched": True},
+                        "channel": {"channel_id": "UCtest"},
+                        "media_url": "UCtest/00000000001.mp4",
+                    },
                 )
                 for row in body["docs"]
             ]
@@ -249,6 +257,42 @@ def test_selected_subset_and_watched_state(playlist):
         data["playlist_entries"], watched
     )
     assert states[vid] == "saved" and watched == {vid: True}
+    rows = [{"playlist_entries": [{"youtube_id": i} for i in [vid, gap, vid]]}]
+    views.add_counts(rows)
+    assert rows[0]["playlist_counts"] == dict(
+        downloaded=2, total=3, watched=2, unwatched=0
+    )
+    media.unlink()
+    views.add_counts(rows)
+    assert rows[0]["playlist_counts"]["downloaded"] == 0
+    assert (
+        views.PlaylistMissingView.availability([{"youtube_id": vid}], {})[vid]
+        == "unavailable"
+    )
+    assert selected([vid]).status_code == 204
+
+
+def test_playlist_membership_and_order_share_snapshot():
+    from video.src import query_building
+
+    with patch.object(query_building, "YoutubePlaylist") as source:
+        source.return_value.json_data = {
+            "playlist_entries": [
+                dict(youtube_id="00000000002", idx=0, downloaded=False),
+                dict(youtube_id="00000000001", idx=1, downloaded=True),
+            ]
+        }
+        query = query_building.QueryBuilder(1, playlist=PID).build_data()
+        source.return_value.get_from_es.assert_called_once()
+    assert query["query"]["bool"]["must"] == [
+        {"ids": {"values": ["00000000002", "00000000001"]}}
+    ]
+    assert (
+        query["sort"][0]["_script"]["script"]["params"]["scores"][
+            "00000000002"
+        ]
+        == 0
+    )
 
 
 def test_reverse_order_reindexes_positions_once():
@@ -267,3 +311,57 @@ def test_reverse_order_reindexes_positions_once():
             {"youtube_id": "b", "idx": 0},
             {"youtube_id": "a", "idx": 1},
         ]
+
+
+def test_readiness_checks_membership_without_starting_jobs(playlist):
+    _, lookup, worker = playlist
+
+    def get(vid):
+        request = APIRequestFactory().get("/")
+        force_authenticate(request, user=MagicMock(is_staff=True))
+        return views.PlaylistMissingView.as_view()(
+            request, playlist_id=PID, video_id=vid
+        )
+
+    assert get("11111111111").status_code == 404
+    lookup.assert_not_called()
+    lookup.return_value = ({"docs": []}, 200)
+    assert get("00000000001").status_code == 503
+    lookup.side_effect = lambda body: (
+        {"docs": [dict(r, found=False) for r in body["docs"]]},
+        200,
+    )
+    assert get("00000000001").data == {"availability": "missing"}
+    worker.delay.assert_not_called()
+
+
+def test_playlist_watched_uses_current_members_only():
+    from common.src.watched import WatchState
+
+    with (
+        patch("playlist.src.index.YoutubePlaylist") as source,
+        patch.object(WatchState, "_reset_list") as reset,
+    ):
+        source.return_value.json_data = {
+            "playlist_entries": [
+                {"youtube_id": "a"},
+                {"youtube_id": "b"},
+                {"youtube_id": "a"},
+            ]
+        }
+        watch = WatchState(PID, True, 1)
+        ids = watch.reset_playlist_progress()
+        reset.assert_called_once_with({"a", "b"})
+        scope = watch._build_update_data(ids)["query"]["bool"]["must"][0]
+        assert scope == {"ids": {"values": ["a", "b"]}}
+
+
+def test_comments_404_identifies_missing_comments():
+    from video.views import VideoCommentView
+
+    request = APIRequestFactory().get("/")
+    force_authenticate(request, user=MagicMock(is_staff=True))
+    with patch.object(ElasticWrap, "get", return_value=({}, 404)):
+        result = VideoCommentView.as_view()(request, video_id="00000000001")
+    assert result.status_code == 404
+    assert result.data == {"error": "No indexed comments for this video."}

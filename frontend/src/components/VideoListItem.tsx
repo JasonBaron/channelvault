@@ -1,4 +1,5 @@
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { playbackState, type Playback } from '../functions/playlistPlayback';
+import { Link, useSearchParams } from 'react-router-dom';
 import Routes from '../configuration/routes/RouteList';
 import { VideoType } from '../pages/Home';
 import iconPlay from '/img/icon-play.svg';
@@ -14,6 +15,7 @@ import { ViewStylesType } from '../configuration/constants/ViewStyle';
 import { useVideoSelectionStore } from '../stores/VideoSelectionStore';
 
 type VideoListItemProps = {
+  playback?: Playback;
   video: VideoType;
   viewStyle: ViewStylesType;
   playlistId?: string;
@@ -23,6 +25,7 @@ type VideoListItemProps = {
 };
 
 const VideoListItem = ({
+  playback,
   video,
   viewStyle,
   playlistId,
@@ -30,7 +33,6 @@ const VideoListItem = ({
   allowInlinePlay = true,
   refreshVideoList,
 }: VideoListItemProps) => {
-  const navigate = useNavigate();
   const [, setSearchParams] = useSearchParams();
 
   const [showReorderMenu, setShowReorderMenu] = useState(false);
@@ -56,16 +58,24 @@ const VideoListItem = ({
           />
         </div>
       )}
-      <a
-        onClick={() => {
-          if (allowInlinePlay) {
+      <Link
+        to={Routes.Video(video.youtube_id)}
+        state={playbackState(playback, video.youtube_id)}
+        onClick={event => {
+          if (
+            !playback &&
+            allowInlinePlay &&
+            !event.metaKey &&
+            !event.ctrlKey &&
+            !event.shiftKey &&
+            !event.altKey
+          ) {
+            event.preventDefault();
             setSearchParams(params => {
               const newParams = new URLSearchParams(params);
               newParams.set('videoId', video.youtube_id);
               return newParams;
             });
-          } else {
-            navigate(Routes.Video(video.youtube_id));
           }
         }}
       >
@@ -96,7 +106,7 @@ const VideoListItem = ({
             </div>
           )}
         </div>
-      </a>
+      </Link>
       <div className={`video-desc ${viewStyle}`}>
         <div className="video-desc-player" id={`video-info-${video.youtube_id}`}>
           {(!showSelection || !!playlistId) && (
@@ -131,7 +141,11 @@ const VideoListItem = ({
             <Link to={Routes.Channel(video.channel.channel_id)}>
               <h3>{video.channel.channel_name}</h3>
             </Link>
-            <Link className="video-more" to={Routes.Video(video.youtube_id)}>
+            <Link
+              state={playbackState(playback, video.youtube_id)}
+              className="video-more"
+              to={Routes.Video(video.youtube_id)}
+            >
               <h2>{video.title}</h2>
             </Link>
           </div>

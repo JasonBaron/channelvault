@@ -17,7 +17,13 @@ export function startPlayback(
 ): Playback {
   const selected = selection && new Set(selection);
   const ids = playlist.playlist_entries
-    .filter(e => e.downloaded && e.youtube_id && (!selected || selected.has(e.youtube_id)))
+    .filter(
+      e =>
+        e.availability === 'saved' &&
+        e.downloaded &&
+        e.youtube_id &&
+        (!selected || selected.has(e.youtube_id)),
+    )
     .map(e => e.youtube_id);
   if (shuffled) {
     for (let i = ids.length - 1; i > 0; i--) {
@@ -32,4 +38,11 @@ export function stepPlayback(queue: Playback, delta: 1 | -1) {
   const position = queue.position + delta;
   if (!queue.ids[position]) return;
   return { ...queue, position };
+}
+
+export function playbackState(playback: Playback | undefined, videoId: string) {
+  if (!playback) return;
+  const position = playback.ids.indexOf(videoId);
+  if (position < 0) return;
+  return { playback: { ...playback, position } };
 }

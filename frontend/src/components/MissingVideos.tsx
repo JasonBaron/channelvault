@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import type { PlaylistEntryType, PlaylistType } from '../api/loader/loadPlaylistById';
 import APIClient from '../functions/APIClient';
 import Routes from '../configuration/routes/RouteList';
@@ -8,12 +8,68 @@ import { Eye } from './WatchedCheckBox';
 
 type Props = { playlist: PlaylistType; admin: boolean };
 export default function MissingVideos({ playlist, admin }: Props) {
-  const missing = playlist.playlist_entries.filter(entry => !entry.downloaded);
+  const missing = playlist.playlist_entries.filter(entry => entry.availability !== 'saved');
+  const preference = localStorage.getItem('channelvault.missing');
+  const navigate = useNavigate();
+  const [waiting, setWaiting] = useState<PlaylistEntryType>();
+  const base = '/api/playlist/' + encodeURIComponent(playlist.playlist_id) + '/missing/';
+  const { playlist_id, playlist_name } = playlist;
   const dialog = useRef<HTMLDialogElement>(null);
   const [selected, select] = useState<PlaylistEntryType>();
   const [busy, setBusy] = useState(false);
   const [jobs, setJobs] = useState<Record<string, string>>({});
   const [error, setError] = useState('');
+  useEffect(() => {
+    if (!waiting) return;
+    const id = waiting.youtube_id;
+    let active = true;
+    let timer: number;
+    const until = Date.now() + 30 * 60 * 1000;
+    async function check() {
+      if (!active) return;
+      if (Date.now() >= until) {
+        setWaiting(undefined);
+        setError('Stopped waiting after 30 minutes. Check Jobs for download progress.');
+        return;
+      }
+      if (!document.hidden) {
+        try {
+          const result = await APIClient<Pick<PlaylistEntryType, 'availability'>>(
+            base + encodeURIComponent(id) + '/',
+          );
+          if (!active) return;
+          const state = result.data?.availability;
+          if (state === 'saved' && !document.hidden) {
+            const playback = {
+              id: playlist_id,
+              name: playlist_name,
+              ids: [id],
+              position: 0,
+              shuffled: false,
+            };
+            navigate(Routes.Video(id), { state: { playback } });
+            return;
+          }
+          if (result.status !== 200 || !state || !['missing', 'queued', 'saved'].includes(state)) {
+            setWaiting(undefined);
+            setError('Could not confirm playback is available. Check Jobs for details.');
+            return;
+          }
+        } catch {
+          if (!active) return;
+          setWaiting(undefined);
+          setError('Could not check download progress. Check Jobs for details.');
+          return;
+        }
+      }
+      timer = window.setTimeout(check, 5000);
+    }
+    timer = window.setTimeout(check, 5000);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [base, navigate, playlist_id, playlist_name, waiting]);
   const eligible = missing
     .filter(e => admin && !jobs[e.youtube_id] && e.availability === 'missing')
     .map(e => ({ id: e.youtube_id, title: e.title }));
@@ -38,20 +94,15 @@ export default function MissingVideos({ playlist, admin }: Props) {
     () => {},
     true,
   );
-  if (!missing.length) return null;
-  async function request(mode: 'now' | 'queue') {
-    if (!selected || busy) return;
-    const id = selected.youtube_id;
+  if (!missing.length && !waiting && !error) return null;
+  async function request(mode: 'now' | 'queue', entry = selected, play = false) {
+    if (!entry || busy || !admin) return;
+    const id = entry.youtube_id;
     setBusy(true);
     setError('');
     try {
       const response = await APIClient<{ task_id: string }>(
-        '/api/playlist/' +
-          encodeURIComponent(playlist.playlist_id) +
-          '/missing/' +
-          encodeURIComponent(id) +
-          '/?mode=' +
-          mode,
+        base + encodeURIComponent(id) + '/?mode=' + mode,
         { method: 'POST' },
       );
       if (response.status !== 202 || !response.data?.task_id) {
@@ -60,6 +111,7 @@ export default function MissingVideos({ playlist, admin }: Props) {
       }
       const job = response.data.task_id;
       setJobs(prev => ({ ...prev, [id]: job }));
+      if (play) setWaiting(entry);
       dialog.current?.close();
     } catch {
       setError('Couldn’t confirm this request. Check Jobs before retrying.');
@@ -70,12 +122,23 @@ export default function MissingVideos({ playlist, admin }: Props) {
   return (
     <details className="cv-missing">
       <summary>Missing videos · {missing.length}</summary>
+      {waiting && (
+        <div role="status">
+          Waiting for {waiting.title} to finish downloading. Keep this page open.{' '}
+          <button onClick={() => setWaiting(undefined)}>Stop waiting</button>
+        </div>
+      )}
+      {error && !selected && <p role="alert">{error}</p>}
       {batch.bar}
       <ol>
         {missing.map((entry, index) => {
           const { youtube_id: id, title, availability: status } = entry;
           const job = jobs[id];
           const canRequest = admin && !job && (status === 'missing' || status === 'queued');
+          const label = entry.idx + 1 + '. ' + title;
+          const direct =
+            canRequest &&
+            (preference === 'now' || (preference === 'queue' && status === 'missing'));
           function open() {
             select(entry);
             setError('');
@@ -96,7 +159,29 @@ export default function MissingVideos({ playlist, admin }: Props) {
                 </button>
               )}
               <span>
-                {entry.idx + 1}. {title}
+                {preference === 'youtube' && /^[A-Za-z0-9_-]{11}$/.test(id) ? (
+                  <a
+                    href={'https://www.youtube.com/watch?v=' + id}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    {label} ↗
+                  </a>
+                ) : direct ? (
+                  <button
+                    type="button"
+                    className="cv-missing-action"
+                    disabled={busy || (!!waiting && preference === 'now')}
+                    onClick={() => request(preference, entry, preference === 'now')}
+                  >
+                    {label} ·{' '}
+                    {preference === 'now' ? 'Download and play' : 'Add to scheduled queue'}
+                  </button>
+                ) : (
+                  <span className="cv-missing-title" title="Not available for local playback">
+                    {label}
+                  </span>
+                )}
               </span>
               {job ? (
                 <Link to={Routes.Jobs + '?job=' + job}>Requested · View job</Link>
@@ -114,6 +199,10 @@ export default function MissingVideos({ playlist, admin }: Props) {
       <dialog
         ref={dialog}
         aria-labelledby="missing-title"
+        onClose={() => {
+          select(undefined);
+          setError('');
+        }}
         onCancel={e => {
           if (busy) e.preventDefault();
         }}

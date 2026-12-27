@@ -108,10 +108,36 @@ const handleTimeUpdate =
     }
   };
 
+// A new play event takes ownership from other players in this tab or another tab.
+let currentPlayer: HTMLVideoElement | undefined;
+const playbackChannel =
+  typeof BroadcastChannel === 'function'
+    ? new BroadcastChannel('channelvault.playback')
+    : undefined;
+playbackChannel?.addEventListener('message', () => currentPlayer?.pause());
+
+function claimPlayback(element: HTMLVideoElement) {
+  if (!element.isConnected) {
+    element.pause();
+    return;
+  }
+  if (element.paused) return;
+  if (currentPlayer !== element) currentPlayer?.pause();
+  currentPlayer = element;
+  playbackChannel?.postMessage('playing');
+}
+
 // React can reattach a ref during the same commit. Only stop detached media.
 function pauseIfRemoved(element: HTMLVideoElement) {
   queueMicrotask(() => {
-    if (!element.isConnected) element.pause();
+    if (element.isConnected) return;
+    if (currentPlayer === element) currentPlayer = undefined;
+    // Cancel pending autoplay and network activity as well as playing audio.
+    element.autoplay = false;
+    element.pause();
+    element.removeAttribute('src');
+    element.querySelectorAll('source').forEach(source => source.removeAttribute('src'));
+    element.load();
   });
 }
 
@@ -410,7 +436,7 @@ const VideoPlayer = ({
       });
 
       // A slow progress write must not reopen a player we already left.
-      if (element.isConnected) onVideoEnd?.();
+      if (element.isConnected && element === videoRef.current && element.ended) onVideoEnd?.();
     };
 
   return (
@@ -441,6 +467,7 @@ const VideoPlayer = ({
               setSkippedSegments,
               onWatchStateChanged,
             )}
+            onPlay={event => claimPlayback(event.currentTarget)}
             onPause={async (videoTag: VideoTag) => {
               const currentTime = Number(videoTag.currentTarget.currentTime);
 
@@ -567,25 +594,9 @@ const VideoPlayer = ({
         {sponsorBlock?.is_enabled && (
           <>
             {sponsorBlock.segments.length == 0 && (
-              <h4>
-                This video doesn't have any sponsor segments added. To add a segment go to{' '}
-                <u>
-                  <a
-                    href={`https://www.youtube.com/watch?v=${videoId}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    this video on YouTube
-                  </a>
-                </u>{' '}
-                and add a segment using the{' '}
-                <u>
-                  <a href="https://sponsor.ajay.app/" target="_blank" rel="noopener noreferrer">
-                    SponsorBlock
-                  </a>
-                </u>{' '}
-                extension.
-              </h4>
+              <p>
+                No SponsorBlock timestamps available. Playback continues without automatic skips.
+              </p>
             )}
             {sponsorBlock.has_unlocked && (
               <h4>

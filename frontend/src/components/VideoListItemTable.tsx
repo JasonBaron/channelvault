@@ -1,3 +1,4 @@
+import { playbackState, type Playback } from '../functions/playlistPlayback';
 import WatchedCheckBox from './WatchedCheckBox';
 import { Link } from 'react-router-dom';
 import Routes from '../configuration/routes/RouteList';
@@ -15,6 +16,7 @@ const StreamsTypeEmun = {
 };
 
 type VideoListItemProps = {
+  playback?: Playback;
   selectable?: boolean;
   videoList: VideoType[] | undefined;
   viewStyle: ViewStylesType;
@@ -22,6 +24,7 @@ type VideoListItemProps = {
 };
 
 const VideoListItemTable = ({
+  playback,
   selectable,
   videoList,
   viewStyle,
@@ -105,7 +108,12 @@ const VideoListItemTable = ({
                         watched={player.watched}
                         onDone={() => refreshVideoList(true)}
                       />
-                      <Link to={Routes.Video(youtube_id)}>{title}</Link>
+                      <Link
+                        state={playbackState(playback, youtube_id)}
+                        to={Routes.Video(youtube_id)}
+                      >
+                        {title}
+                      </Link>
                     </div>
                   </td>
                   <td className="no-nowrap">

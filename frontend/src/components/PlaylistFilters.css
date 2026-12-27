@@ -219,3 +219,21 @@
 .cv-hidden-rules [role='alert'] {
   color: var(--highlight-error-light);
 }
+
+.playlist-item.cv-pick-container {
+  position: relative;
+  isolation: isolate;
+}
+.cv-playlist-open::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+.cv-playlist-open:focus-visible::after {
+  outline: 2px solid var(--accent-font-light);
+}
+.playlist-item .playlist-desc :is(button, details) {
+  position: relative;
+  z-index: 2;
+}

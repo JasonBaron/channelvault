@@ -29,7 +29,11 @@ const loadPlaylistList = async ({
 }: LoadPlaylistListProps) => {
   const searchParams = new URLSearchParams();
 
-  if (showHidden !== undefined) searchParams.set('visibility', showHidden ? 'all' : 'visible');
+  if (showHidden !== undefined) {
+    searchParams.set('visibility', showHidden ? 'all' : 'visible');
+    // Only the catalog and channel cards need media checks, not the video editor.
+    searchParams.set('counts', 'true');
+  }
   if (channel) {
     for (const id of Array.isArray(channel) ? channel : [channel])
       searchParams.append('channel', id);

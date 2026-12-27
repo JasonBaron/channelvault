@@ -70,3 +70,19 @@ button.cv-eye:is(:hover, :focus-visible) {
 .cv-missing dialog .button-box {
   flex-wrap: wrap;
 }
+
+.cv-missing-title {
+  color: var(--cv-muted);
+}
+.cv-missing .cv-missing-action {
+  background: transparent;
+  color: var(--accent-font-light);
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  text-align: left;
+  white-space: normal;
+}
+.cv-missing-action:hover {
+  text-decoration: underline;
+}

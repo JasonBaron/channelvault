@@ -81,11 +81,15 @@ When publication is unknown, the dates of saved videos give a sense of the playl
 
 ## Playlists and watch status
 
-Open a playlist and choose **Play all** or **Shuffle**. Both use all saved entries in the indexed playlist, including other pages and entries hidden by the video filters. Playback stops after the last entry. Previous and Next follow the current play order. **Stop autoplay** leaves the current video open.
+Click the thumbnail, channel name, title or background of a playlist card to open the playlist. Checkboxes and management controls work independently. Watched and unwatched counts cover downloaded entries only. A missing or empty media file cannot be played. If a video is indexed but its file is unavailable, check the media mount before trying to download it again.
+
+Click a saved video title or thumbnail to start at that video in playlist order. Starting a video pauses previous ChannelVault playback in the same browser profile and origin. Open a playlist and choose **Play all** or **Shuffle**. Both use all saved entries in the indexed playlist, including other pages and entries hidden by the video filters. Playback stops after the last entry. Previous and Next follow the current play order. **Stop autoplay** leaves the current video open.
 
 The gray slashed eye marks an unwatched saved video. The highlighted eye marks a watched video. Select the eye to change the status. Marking a video watched clears its resume position and can make it eligible for configured watched cleanup.
 
 Administrators can expand **Missing videos** and select the slashed eye for an unsaved entry. **Add to queue** uses the regular schedule. **Download now** requests one video outside the schedule and waits for an active transfer. An already queued item can be promoted. Ignored and excluded entries stay blocked. Follow the job to check extraction, channel limits and availability. A submitted request does not guarantee a successful download.
+
+In **User settings → Appearance → Missing playlist videos on this browser**, choose gray titles (default) or YouTube links. Admins can also use titles to add missing YouTube videos to the scheduled queue or download and play. Stay on the playlist while waiting for playback. The page checks for completed media for up to 30 minutes and waits for the tab to be visible. Leaving the page or choosing **Stop waiting** leaves the download queued. Browser autoplay rules may require pressing Play. Partial files are never streamed.
 
 ## Download all missing
 

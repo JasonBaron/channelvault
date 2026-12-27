@@ -31,6 +31,7 @@ async function check(page) {
       stylesheet: 'midnight.css',
       page_size: 20,
       view_style_home: 'table',
+      view_style_playlist: 'list',
       grid_items: 3,
     },
     '/api/user/account/': { id: 1, is_staff: true, is_superuser: true, groups: [] },
@@ -43,6 +44,15 @@ async function check(page) {
     '/api/video/': { data: [] },
     ['/api/channel/' + channel.channel_id + '/']: channel,
     '/api/playlist/PL12345/': playlist,
+    '/api/playlist/': {
+      data: [
+        {
+          ...playlist,
+          playlist_counts: { downloaded: 0, total: 33, watched: 0, unwatched: 0 },
+        },
+      ],
+      hidden_rules: [],
+    },
   };
   let updates = 0;
   const jobs = [];
@@ -72,9 +82,20 @@ async function check(page) {
     return route.fulfill({ json: data[pathname] || {} });
   });
   const button = (name) => page.getByRole('button', { name, exact: true });
-  await page.goto('http://cv.test/playlist/PL12345');
+  await page.goto('http://cv.test/playlist/');
+  const card = page.locator('.playlist-item');
+  await card.getByText(/0\/33 downloaded/).waitFor();
+  await card.locator('input').check();
+  assert.equal(new URL(page.url()).pathname, '/playlist/');
+  await card.locator('h3').scrollIntoViewIfNeeded();
+  const owner = await card.locator('h3').boundingBox();
+  await page.mouse.click(owner.x + owner.width / 2, owner.y + owner.height / 2);
+  await page.waitForURL('**/playlist/PL12345');
+  await page.getByText('0 watched · 0 unwatched').waitFor();
   await page.getByText('0/33 saved').waitFor();
   await page.locator('.cv-missing summary').click();
+  assert.equal(await page.locator('.cv-missing-title').count(), 33);
+  assert.equal(await button('Play all').isDisabled(), true);
   await page.getByLabel('Select all (33)').check();
   for (let i = 0; i < 8; i++) {
     await button(i % 2 ? 'Unsubscribe' : 'Subscribe').click();

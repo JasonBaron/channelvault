@@ -75,7 +75,9 @@ Local checks covered a 500-upload selection, two simulated 5,000-upload inventor
 - [ ] Check scheduled moves on a trial queue with a closed channel, a restart and an active transfer. Verify both ends of the queue and restoration to automatic order.
 - [x] Add **Download missing** to individual YouTube playlists. Check the full indexed playlist against the library, queue and deletion exclusions. Submit one regular queue job without changing the subscription.
 - [ ] Evaluate automatic playlist discovery for new channels. Measure scan cost on large channels and keep automatic checks separate from downloads and subscriptions. Coordinate with playback and library architecture Phase 6.
-- [ ] Play saved videos in order from the thumbnail. Open details from the title. Offer Play all, Resume and Shuffle. Show availability and gaps, explain Subscribe and preserve order, membership and exclusions in plugin sync.
+- [x] Open playlists from the whole card. Show downloaded, watched and unwatched counts. Start at the selected video. Verify local files and offer browser preferences for missing titles.
+- [ ] Validate switching playlists and tabs in deployed browsers. Check audio stops and delayed playback waits for the selected download.
+- [ ] Add Resume, explain Subscribe and preserve order, membership and exclusions in plugin sync.
 
 ### UI Phase 4. Downloads and Jobs
 

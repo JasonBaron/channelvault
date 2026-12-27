@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { startPlayback, stepPlayback } from '../src/functions/playlistPlayback.ts';
+import { playbackState, startPlayback, stepPlayback } from '../src/functions/playlistPlayback.ts';
 
 const playlist = {
   playlist_id: 'abc',
@@ -8,6 +8,7 @@ const playlist = {
   playlist_entries: ['first', 'gap', 'second', 'third'].map(youtube_id => ({
     youtube_id,
     downloaded: youtube_id !== 'gap',
+    availability: youtube_id === 'gap' ? 'missing' : 'saved',
   })),
 };
 test('play saved entries in playlist order, skipping missing videos and stopping at the end', () => {
@@ -33,4 +34,30 @@ test('play only the selected saved entries in playlist order across pages', () =
   assert.equal(stepPlayback(subset, 1).ids[1], 'third');
   assert.deepEqual(startPlayback(playlist, false, []).ids, []);
   assert.deepEqual(startPlayback(playlist, false).ids, ['first', 'second', 'third']);
+});
+
+test('a direct click uses the selected video and current playlist only', () => {
+  const queue = startPlayback(playlist, false);
+  assert.equal(playbackState(queue, 'second').playback.position, 1);
+  assert.equal(playbackState(queue, 'gap'), undefined);
+  assert.equal(playbackState(queue, 'unknown'), undefined);
+  const other = startPlayback(
+    { ...playlist, playlist_id: 'other', playlist_entries: playlist.playlist_entries.slice(2) },
+    false,
+  );
+  assert.equal(playbackState(other, 'second').playback.position, 0);
+  assert.equal(playbackState(other, 'second').playback.id, 'other');
+  assert.equal(playbackState(other, 'first'), undefined);
+  assert.equal(queue.position, 0);
+});
+test('stale downloaded flags never make unavailable or unverified entries playable', () => {
+  const playlist_entries = [
+    undefined,
+    'queued',
+    'missing',
+    'unavailable',
+    'excluded',
+    'ignored',
+  ].map(availability => ({ youtube_id: 'stale', downloaded: true, availability }));
+  assert.deepEqual(startPlayback({ ...playlist, playlist_entries }, false).ids, []);
 });

@@ -1,3 +1,4 @@
+import type { Playback } from '../functions/playlistPlayback';
 import { ViewStylesEnum, ViewStylesType } from '../configuration/constants/ViewStyle';
 import { VideoType } from '../pages/Home';
 import VideoListItem from './VideoListItem';
@@ -8,6 +9,7 @@ type VideoListProps = {
   videoList: VideoType[] | undefined;
   viewStyle: ViewStylesType;
   playlistId?: string;
+  playback?: Playback;
   showReorderButton?: boolean;
   allowInlinePlay?: boolean;
   refreshVideoList: (refresh: boolean) => void;
@@ -17,6 +19,7 @@ const VideoList = ({
   videoList,
   viewStyle,
   playlistId,
+  playback,
   showReorderButton = false,
   allowInlinePlay = true,
   refreshVideoList,
@@ -32,6 +35,7 @@ const VideoList = ({
     return (
       <VideoListItemTable
         selectable={!!playlistId}
+        playback={playback}
         refreshVideoList={refreshVideoList}
         videoList={videoList}
         viewStyle={viewStyle}
@@ -48,6 +52,7 @@ const VideoList = ({
             video={video}
             viewStyle={viewStyle}
             playlistId={playlistId}
+            playback={playback}
             showReorderButton={showReorderButton}
             allowInlinePlay={allowInlinePlay}
             refreshVideoList={refreshVideoList}

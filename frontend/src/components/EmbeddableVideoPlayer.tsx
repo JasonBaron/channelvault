@@ -37,6 +37,7 @@ const EmbeddableVideoPlayer = ({ videoId }: EmbeddableVideoPlayerProps) => {
   const { data: videoResponseData } = videoResponse ?? {};
 
   useEffect(() => {
+    let active = true;
     (async () => {
       if (!videoId) {
         return;
@@ -49,6 +50,7 @@ const EmbeddableVideoPlayer = ({ videoId }: EmbeddableVideoPlayerProps) => {
 
         const { data: videoResponseData } = videoResponse ?? {};
 
+        if (!active || videoResponseData?.youtube_id !== videoId) return;
         const playlistIds = videoResponseData?.playlist || [];
         if (playlistIds !== undefined) {
           const playlists = await Promise.all(
@@ -72,6 +74,7 @@ const EmbeddableVideoPlayer = ({ videoId }: EmbeddableVideoPlayerProps) => {
               };
             });
 
+          if (!active) return;
           setPlaylists(playlistsFiltered);
         }
 
@@ -79,10 +82,13 @@ const EmbeddableVideoPlayer = ({ videoId }: EmbeddableVideoPlayerProps) => {
         setRefresh(false);
       }
     })();
+    return () => {
+      active = false;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [videoId, refresh]);
 
-  if (videoResponseData === undefined || videoId === null) {
+  if (videoResponseData?.youtube_id !== videoId || !videoId) {
     return <div ref={inlinePlayerRef} className="player-wrapper" />;
   }
 
