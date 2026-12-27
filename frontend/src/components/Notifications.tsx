@@ -75,7 +75,20 @@ export default function Notifications({
   return (
     <section className="cv-live cv-queue-activity" aria-label="Download activity">
       <div>
-        <strong title={title}>{title}</strong>
+        <strong title={title}>
+          {!stale && t?.video_id && t.title ? (
+            <a
+              href={'https://www.youtube.com/watch?v=' + encodeURIComponent(t.video_id)}
+              target="_blank"
+              rel="noopener noreferrer"
+              title="Watch on YouTube"
+            >
+              {title}
+            </a>
+          ) : (
+            title
+          )}
+        </strong>
         <span title={stats}>
           {!stale && run ? stats : 'Activity shows transfers, scans and other background tasks.'}
         </span>

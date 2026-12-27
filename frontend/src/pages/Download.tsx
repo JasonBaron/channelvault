@@ -336,7 +336,18 @@ const Download = () => {
         <div className="cv-heading">
           <h1>
             Downloads{' '}
-            {channelFilterFromUrl && ` for ${channel_filter_name || channelFilterFromUrl}`}
+            {channelFilterFromUrl && (
+              <>
+                for{' '}
+                {downloadResponseData?.data?.[0]?.channel_indexed ? (
+                  <Link to={Routes.Channel(channelFilterFromUrl)}>
+                    {channel_filter_name || channelFilterFromUrl}
+                  </Link>
+                ) : (
+                  channel_filter_name || channelFilterFromUrl
+                )}
+              </>
+            )}
           </h1>
           <div className="cv-queue-links">
             {admin && (

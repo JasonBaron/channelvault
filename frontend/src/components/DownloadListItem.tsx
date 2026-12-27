@@ -105,6 +105,22 @@ const DownloadListItem = ({
     </div>
   );
 
+  const channelLink = download.channel_indexed ? (
+    <Link to={Routes.Channel(download.channel_id)}>{download.channel_name}</Link>
+  ) : download.channel_id ? (
+    <a
+      href={'https://www.youtube.com/channel/' + encodeURIComponent(download.channel_id)}
+      target="_blank"
+      rel="noopener noreferrer"
+      title="Open channel on YouTube"
+    >
+      {download.channel_name}
+    </a>
+  ) : (
+    <span>{download.channel_name}</span>
+  );
+  const videoUrl = 'https://www.youtube.com/watch?v=' + encodeURIComponent(download.youtube_id);
+
   if (pinnedPosition) {
     return (
       <details id={'dl-' + download.youtube_id}>
@@ -112,25 +128,19 @@ const DownloadListItem = ({
           <b>{pinnedPosition}</b>
           <VideoThumbnail videoThumbUrl={download.vid_thumb_url} />
           <span>
-            <strong>{download.title}</strong>
+            <strong>
+              <a href={videoUrl} target="_blank" rel="noopener noreferrer" title="Watch on YouTube">
+                {download.title}
+              </a>
+            </strong>
             <small>
-              {download.channel_name} · {download.duration}
+              {channelLink} · {download.duration}
             </small>
             {download.blocked_reason && <small>{download.blocked_reason}</small>}
           </span>
         </summary>
         {queueControls}
         <div className="cv-next-actions">
-          <a
-            href={'https://www.youtube.com/watch?v=' + download.youtube_id}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            View on YouTube
-          </a>
-          {download.channel_indexed && (
-            <Link to={Routes.Channel(download.channel_id)}>View channel</Link>
-          )}
           {ignoreAction}
           {deleteAction}
           {issue && (
@@ -178,17 +188,8 @@ const DownloadListItem = ({
 
       <div className={`video-desc ${viewStyle}`}>
         <div>
-          {download.channel_indexed && (
-            <Link to={Routes.Channel(download.channel_id)}>{download.channel_name}</Link>
-          )}
-
-          {!download.channel_indexed && <span>{download.channel_name}</span>}
-
-          <a
-            href={`https://www.youtube.com/watch?v=${download.youtube_id}`}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
+          {channelLink}
+          <a href={videoUrl} target="_blank" rel="noopener noreferrer" title="Watch on YouTube">
             <h3>{download.title}</h3>
           </a>
         </div>

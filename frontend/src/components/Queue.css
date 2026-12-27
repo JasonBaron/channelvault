@@ -138,6 +138,17 @@
 .cv-up-next li > details[open] > summary::after {
   transform: rotate(225deg);
 }
+.cv-up-next summary a,
+.cv-queue-activity strong a {
+  color: inherit;
+  font: inherit;
+  text-underline-offset: 0.18em;
+}
+.cv-up-next summary a:is(:hover, :focus-visible),
+.cv-queue-activity strong a:is(:hover, :focus-visible) {
+  color: var(--accent-font-light);
+  text-decoration: underline;
+}
 .cv-up-next b {
   color: var(--accent-font-dark);
   font-variant-numeric: tabular-nums;

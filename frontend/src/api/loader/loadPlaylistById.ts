@@ -17,6 +17,10 @@ export type PlaylistType = {
   playlist_sort_order: 'top' | 'bottom';
   playlist_id: string;
   playlist_last_refresh: string;
+  playlist_published?: string;
+  playlist_updated?: string;
+  first_saved_upload?: string;
+  last_saved_upload?: string;
   playlist_name: string;
   playlist_subscribed: boolean;
   playlist_thumbnail: string;

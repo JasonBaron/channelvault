@@ -17,7 +17,7 @@ import {
 import updatePlaylistSubscription from '../api/actions/updatePlaylistSubscription';
 import deletePlaylist from '../api/actions/deletePlaylist';
 import Routes from '../configuration/routes/RouteList';
-import formatDate from '../functions/formatDates';
+import PlaylistDates from '../components/PlaylistDates';
 import ReindexActions from '../components/ReindexActions';
 import updateWatchedState from '../api/actions/updateWatchedState';
 import ScrollToTopOnNavigate from '../components/ScrollToTop';
@@ -195,7 +195,7 @@ const Playlist = () => {
 
           <div className="info-box-item">
             <div>
-              <p>Last refreshed: {formatDate(playlist.playlist_last_refresh)}</p>
+              <PlaylistDates playlist={playlist} />
               {!isCustomPlaylist && (
                 <>
                   <p>

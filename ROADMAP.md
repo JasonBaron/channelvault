@@ -42,6 +42,8 @@ This milestone has its own phase numbers, independent of the playback and catalo
 
 ### UI Phase 3. Playlists and synchronization
 
+- [x] Show playlist publication and YouTube update dates separately from the local refresh. Label the date range of saved videos when the publication date is unavailable.
+
 - [x] Explain the current saved-video requirement on the channel and in Activity. Distinguish the item being checked from finished work in playlist scans and reindex jobs.
 
 - [x] Add **Download all missing** to individual YouTube playlists. Check the full indexed playlist against the library, queue and deletion exclusions. Submit one regular queue job without changing the subscription.
@@ -49,6 +51,8 @@ This milestone has its own phase numbers, independent of the playback and catalo
 - [ ] Play saved videos in order from the thumbnail. Open details from the title. Offer Play all, Resume and Shuffle. Show availability and gaps, explain Subscribe and preserve order, membership and exclusions in plugin sync.
 
 ### UI Phase 4. Downloads and Jobs
+
+- [x] Link the title and channel directly in **Up next**. Open pending videos on YouTube and use the local channel page when indexed. Keep the expansion control for queue actions.
 
 - [ ] Link Queue, Download history and Jobs as tabs while keeping Jobs independently available for all tasks. Show the next opening in local schedule time. Display scan scope, cost, last results and a direct run link.
 - [ ] Add searchable channel ordering and drag or keyboard reordering for individual videos. Separate Skip this turn from persistent Ignore.

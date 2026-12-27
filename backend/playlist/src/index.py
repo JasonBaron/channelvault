@@ -5,7 +5,7 @@ functionality:
 """
 
 import json
-from datetime import datetime
+from datetime import datetime, timezone
 
 from common.src.es_connect import ElasticWrap, IndexPaginate
 from common.src.index_generic import YouTubeItem
@@ -73,6 +73,7 @@ class YoutubePlaylist(YouTubeItem):
         if not self.youtube_meta.get("channel_id"):
             raise ValueError("Failed to extract Channel ID for Playlist")
 
+        previous = self.json_data or {}
         self.json_data = {
             "playlist_id": self.youtube_id,
             "playlist_active": True,
@@ -83,6 +84,22 @@ class YoutubePlaylist(YouTubeItem):
             "playlist_last_refresh": int(datetime.now().timestamp()),
             "playlist_type": "regular",
         }
+        # Playlist-level dates only. A video's upload date and the local
+        # refresh time say nothing about when the playlist was published.
+        for field, key in (
+            ("playlist_published", "upload_date"),
+            ("playlist_updated", "modified_date"),
+        ):
+            value = self.youtube_meta.get(key)
+            if isinstance(value, str) and len(value) == 8 and value.isdigit():
+                try:
+                    day = datetime.strptime(value, "%Y%m%d").date()
+                    self.json_data[field] = day.isoformat()
+                    continue
+                except ValueError:
+                    pass
+            if previous.get(field):
+                self.json_data[field] = previous[field]
         if self.youtube_meta.get("description"):
             self.json_data["playlist_description"] = self.youtube_meta[
                 "description"
@@ -356,6 +373,9 @@ class YoutubePlaylist(YouTubeItem):
             "playlist_id": self.youtube_id,
             "playlist_active": False,
             "playlist_name": name,
+            "playlist_published": datetime.now(timezone.utc)
+            .date()
+            .isoformat(),
             "playlist_last_refresh": int(datetime.now().timestamp()),
             "playlist_entries": [],
             "playlist_type": "custom",

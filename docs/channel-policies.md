@@ -10,6 +10,12 @@ Start with one subscribed channel. You need an administrator account to make the
 
 **Download order** counts pending items without errors separately from those with errors. A channel can have zero ready items and still have failed downloads under **Needs attention**. **Subscribers unknown** means no positive count is available. Older records used zero for missing counts.
 
+## Playlist dates
+
+**Published** and **Updated on YouTube** come from the playlist metadata when available. Refresh an existing playlist to pick up those dates. **Created** records the creation date of new custom playlists. **Last refreshed** is when ChannelVault checked the playlist.
+
+When publication is unknown, the dates of saved videos give a sense of the playlist's age. They cover only indexed videos marked as downloaded. A video can predate its playlist.
+
 ## Download all missing
 
 Open a YouTube playlist and select **Download all missing** to check the full indexed playlist, including entries outside the visible page. Refresh the playlist first if its membership changed. The button skips saved, pending, ignored and excluded videos and checks repeated entries once. It works on subscribed and unsubscribed playlists.

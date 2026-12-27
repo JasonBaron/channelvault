@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import Routes from '../configuration/routes/RouteList';
 import updatePlaylistSubscription from '../api/actions/updatePlaylistSubscription';
-import formatDate from '../functions/formatDates';
+import PlaylistDates from './PlaylistDates';
 import Button from './Button';
 import PlaylistThumbnail from './PlaylistThumbnail';
 import LoadingIndicator from './LoadingIndicator';
@@ -48,7 +48,7 @@ const PlaylistList = ({ playlistList, setRefresh }: PlaylistListProps) => {
                 <h2>{playlist.playlist_name}</h2>
               </Link>
 
-              <p>Last refreshed: {formatDate(playlist.playlist_last_refresh)}</p>
+              <PlaylistDates playlist={playlist} />
 
               {playlist.playlist_type != 'custom' && (
                 <>

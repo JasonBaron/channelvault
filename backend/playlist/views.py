@@ -29,6 +29,61 @@ from task.tasks import extrac_dl, subscribe_to
 from user.src.user_config import UserConfig
 
 
+def add_saved_upload_dates(playlists):
+    """One optional lookup per page for playlists without a publication date."""
+    filters = {}
+    for index, playlist in enumerate(playlists):
+        if playlist.get("playlist_published"):
+            continue
+        ids = [
+            entry["youtube_id"]
+            for entry in playlist.get("playlist_entries") or []
+            if entry.get("downloaded") and entry.get("youtube_id")
+        ]
+        if ids:
+            filters[str(index)] = {"ids": {"values": ids}}
+    if not filters:
+        return
+
+    metric = {"field": "published", "format": "strict_date"}
+    query = {
+        "size": 0,
+        "query": {"range": {"published": {"gt": 0}}},
+        "aggs": {
+            "ranges": {
+                "filters": {"filters": filters},
+                "aggs": {
+                    "first": {"min": metric},
+                    "last": {"max": metric},
+                },
+            }
+        },
+    }
+    try:
+        result, code = ElasticWrap("ta_video/_search").get(
+            data=query, timeout=3, print_error=False
+        )
+    except RequestException:
+        return
+    if (
+        code != 200
+        or result.get("timed_out")
+        or result.get("_shards", {}).get("failed")
+    ):
+        return
+    buckets = (
+        result.get("aggregations", {}).get("ranges", {}).get("buckets", {})
+    )
+    for index in filters:
+        bucket = buckets.get(index, {})
+        first = bucket.get("first", {}).get("value_as_string")
+        last = bucket.get("last", {}).get("value_as_string")
+        if first and last:
+            playlists[int(index)].update(
+                first_saved_upload=first, last_saved_upload=last
+            )
+
+
 class PlaylistApiListView(ApiBaseView):
     """resolves to /api/playlist/
     GET: returns list of indexed playlists
@@ -67,6 +122,7 @@ class PlaylistApiListView(ApiBaseView):
         self.data = data
         self.get_document_list(request)
 
+        add_saved_upload_dates(self.response["data"] or [])
         response_serializer = PlaylistListSerializer(self.response)
 
         return Response(response_serializer.data)
@@ -303,6 +359,7 @@ class PlaylistApiView(ApiBaseView):
             error = ErrorResponseSerializer({"error": "playlist not found"})
             return Response(error.data, status=404)
 
+        add_saved_upload_dates([self.response])
         response_serializer = PlaylistSerializer(self.response)
 
         return Response(response_serializer.data)
