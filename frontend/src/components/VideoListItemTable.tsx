@@ -60,6 +60,7 @@ const VideoListItemTable = ({
               <th>
                 <input
                   type="checkbox"
+                  name="select-page-videos"
                   aria-label={
                     allSelected ? 'Clear selections on this page' : 'Select all videos on this page'
                   }
@@ -92,6 +93,8 @@ const VideoListItemTable = ({
                     <td>
                       <input
                         type="checkbox"
+                        name="selected-video"
+                        value={youtube_id}
                         aria-label={`Select ${title}`}
                         checked={selectedVideoIds.includes(youtube_id)}
                         onChange={e =>

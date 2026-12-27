@@ -99,6 +99,8 @@ class BaseTask(Task):
             else:
                 summary = retval or "Download run finished"
             message["api_stop"] = False
+        if self.name == "check_reindex" and retval:
+            summary = retval
         message.update({"messages": [summary]})
 
     def before_start(self, task_id, args, kwargs):
@@ -363,8 +365,11 @@ def extrac_dl(
 
 
 @shared_task(bind=True, name="check_reindex", base=BaseTask)
-def check_reindex(self, data=False, extract_videos=False):
+def check_reindex(self, data=False, extract_videos=False, scope=None):
     """run the reindex main command"""
+    if scope:
+        # A narrow request must not drain the shared full-refresh queue.
+        return Reindex(task=self).refresh_fields(data["video"][0], scope)
     if data:
         # started from frontend through API
         print(f"[task][{self.name}] reindex {data}")

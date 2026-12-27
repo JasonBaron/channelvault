@@ -79,6 +79,10 @@ Local checks covered a 500-upload selection, two simulated 5,000-upload inventor
 - [ ] Validate switching playlists and tabs in deployed browsers. Check audio stops and delayed playback waits for the selected download.
 - [ ] Add Resume, explain Subscribe and preserve order, membership and exclusions in plugin sync.
 
+- [x] Compact [video actions](docs/library.md#video-actions), choose icons or labels, refresh details or comments separately and save personal ratings. Add optional explicit YouTube rating submission and Listen for supported audio tracks.
+- [ ] Verify Google authorization with a configured account and test Listen in deployed browsers. Check long files, audio formats, chapter jumps and switching back during playlist playback.
+- [ ] Evaluate personal ratings as an optional input to recommendations.
+
 ### UI Phase 4. Downloads and Jobs
 
 - [x] Link the title and channel directly in **Up next**. Open pending videos on YouTube and use the local channel page when indexed. Keep the expansion control for queue actions.

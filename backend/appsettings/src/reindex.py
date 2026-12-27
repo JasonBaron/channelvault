@@ -326,6 +326,59 @@ class Reindex(ReindexBase):
         """clear from active key"""
         RedisArchivist().del_message(key=f"{queue_name}:active")
 
+    def refresh_fields(self, vid, scope):
+        """Update only selected fields, without touching local media."""
+        if scope not in {"details", "comments"}:
+            raise ValueError("Unknown video refresh scope")
+        if not self.cookie_is_valid():
+            record(self.task, "invalid_cookie")
+            raise ValueError("Cannot refresh with invalid cookies")
+        record(self.task, "video", item=vid, current=1, total=1)
+        self.task.send_progress([f"Refreshing {scope} for {vid}"])
+        if scope == "comments":
+            comments = Comments(vid, config=self.config)
+            comments.reindex_comments()
+            if not comments.is_activated:
+                return "Comment indexing disabled or video unavailable."
+            if not comments.comments_format:
+                return "No comments returned. Existing comments preserved."
+            return "Comments refreshed."
+        return self._refresh_details(vid)
+
+    @staticmethod
+    def _refresh_details(vid):
+        """Merge remote metadata into the existing document."""
+        video = YoutubeVideo(vid)
+        video.get_from_es()
+        if not video.json_data:
+            raise ValueError("Video no longer in library")
+        video.get_from_youtube()
+        meta = video.youtube_meta
+        if not meta or meta.get("id") != vid:
+            raise ValueError("Could not verify video details")
+        # Merge available fields only. Missing counts are not zeroes.
+        details = {
+            key: meta[key]
+            for key in ("title", "description", "tags")
+            if meta.get(key) is not None
+        }
+        stats = {
+            key: meta[key]
+            for key in ("like_count", "view_count")
+            if meta.get(key) is not None
+        }
+        if stats:
+            details["stats"] = stats
+        if not details:
+            raise ValueError("No video details returned")
+        details["vid_last_refresh"] = int(datetime.now().timestamp())
+        _, code = ElasticWrap(f"ta_video/_update/{vid}?refresh=true").post(
+            data={"doc": details}
+        )
+        if code != 200:
+            raise ValueError("Unable to save video details")
+        return "Video details refreshed."
+
     def reindex_single_video(
         self, youtube_id: str, from_download=False
     ) -> YoutubeVideo | None:

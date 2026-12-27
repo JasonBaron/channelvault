@@ -7,6 +7,11 @@ from video.preview_view import PreviewView
 
 urlpatterns = [
     path(
+        "<slug:video_id>/rating/",
+        views.VideoRatingView.as_view(),
+        name="api-video-rating",
+    ),
+    path(
         "<slug:video_id>/preview/<slug:key>/<str:filename>",
         PreviewView.as_view(),
         name="api-video-preview",

@@ -11,6 +11,7 @@ import SettingsNavigation from '../components/SettingsNavigation';
 import useIsAdmin from '../functions/useIsAdmin';
 import { useUserConfigStore } from '../stores/UserConfigStore';
 import { useEffect, useState } from 'react';
+import { validClientId } from '../functions/youtubeRating';
 import ToggleConfig from '../components/ToggleConfig';
 
 const SettingsUser = () => {
@@ -18,6 +19,12 @@ const SettingsUser = () => {
   const isAdmin = useIsAdmin();
   const { startInLibrary, setStartInLibrary } = useOutletContext<OutletContextType>();
 
+  const [actions, setActions] = useState(
+    () => localStorage.getItem('channelvault.actions') || 'both',
+  );
+  const [client, setClient] = useState(
+    () => localStorage.getItem('channelvault.youtubeClient') || '',
+  );
   const [missing, setMissing] = useState(
     () => localStorage.getItem('channelvault.missing') || 'disabled',
   );
@@ -144,6 +151,55 @@ const SettingsUser = () => {
 
             <div className="settings-box-wrapper">
               <div>
+                <label htmlFor="video-actions">Video actions on this browser</label>
+              </div>
+              <div>
+                <select
+                  id="video-actions"
+                  value={actions}
+                  onChange={e => {
+                    localStorage.setItem('channelvault.actions', e.target.value);
+                    setActions(e.target.value);
+                  }}
+                >
+                  <option value="buttons">Buttons</option>
+                  <option value="icons">Icons</option>
+                  <option value="both">Icons and text</option>
+                </select>
+              </div>
+            </div>
+            <div className="settings-box-wrapper">
+              <div>
+                <label htmlFor="youtube-client">YouTube ratings (optional)</label>
+              </div>
+              <div>
+                <input
+                  type="text"
+                  id="youtube-client"
+                  autoComplete="off"
+                  placeholder="Google web client ID"
+                  value={client}
+                  onChange={e => {
+                    const value = e.target.value.trim();
+                    setClient(value);
+                    if (validClientId(value))
+                      localStorage.setItem('channelvault.youtubeClient', value);
+                    else localStorage.removeItem('channelvault.youtubeClient');
+                  }}
+                />
+                {client && !validClientId(client) && (
+                  <p role="alert">Invalid client ID. YouTube sharing is off.</p>
+                )}
+                <p>
+                  Thumbs save to your ChannelVault account. Enter a public Google OAuth web client
+                  ID to enable sending ratings separately on this browser. Never enter a client
+                  secret. Clear to disable.
+                </p>
+              </div>
+            </div>
+
+            <div className="settings-box-wrapper">
+              <div>
                 <label htmlFor="missing-behavior">Missing playlist videos on this browser</label>
               </div>
               <div>
@@ -207,10 +263,11 @@ const SettingsUser = () => {
               title="Metric (SI) units, aka powers of 1000. Binary (IEC), aka powers of 1024."
             >
               <div>
-                <p>File size units:</p>
+                <label htmlFor="file-size-unit">File size units</label>
               </div>
 
               <select
+                id="file-size-unit"
                 value={selectedFileSizeUnit}
                 onChange={event => {
                   handleFileSizeUnitChange('file_size_unit', event.currentTarget.value);

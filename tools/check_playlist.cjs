@@ -57,6 +57,9 @@ async function check(page) {
   let updates = 0;
   const jobs = [];
   const errors = [];
+  page.on('console', (event) => {
+    if (/HydrateFallback|isConnected false|after reload/.test(event.text())) errors.push(event.text());
+  });
   page.on('pageerror', (e) => errors.push(e.message));
   await page.route('**/*', (route) => {
     const req = route.request();
@@ -105,6 +108,9 @@ async function check(page) {
     assert.equal(await button('Download missing (33)').count(), 1);
     assert.equal(await page.getByText('33 selected', { exact: true }).count(), 1);
   }
+  const unnamed = 'input:not([name],[id]), select:not([name],[id]), textarea:not([name],[id])';
+  const unsized = 'img[loading=lazy]:not([width][height])';
+  assert.equal(await page.locator(unnamed + ', ' + unsized).count(), 0);
   assert.equal(updates, 8);
   assert.equal(jobs.length, 0);
   await button('Reindex').click();

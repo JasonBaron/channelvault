@@ -1,5 +1,7 @@
 """all API views for video endpoints"""
 
+import re
+
 from common.serializers import ErrorResponseSerializer
 from common.src.helper import calc_is_watched
 from common.src.ta_redis import RedisArchivist
@@ -8,10 +10,12 @@ from common.views_base import AdminWriteOnly, ApiBaseView
 from drf_spectacular.utils import OpenApiResponse, extend_schema
 from playlist.src.index import YoutubePlaylist
 from rest_framework.response import Response
+from video.models import VideoRating
 from video.serializers import (
     CommentItemSerializer,
     PlayerSerializer,
     PlaylistNavItemSerializer,
+    RatingSerializer,
     VideoDetailSerializer,
     VideoListQuerySerializer,
     VideoListSerializer,
@@ -97,6 +101,12 @@ class VideoApiView(ApiBaseView):
             video["preview_url"] = (
                 f"/api/video/{video_id}/preview/{key}/track.vtt"
             )
+        video["my_rating"] = (
+            VideoRating.objects.filter(user=request.user, video_id=video_id)
+            .values_list("rating", flat=True)
+            .first()
+            or "none"
+        )
         serializer = VideoDetailSerializer(video)
         return Response(serializer.data)
 
@@ -301,3 +311,27 @@ class VideoSimilarView(ApiBaseView):
         self.get_document_list(request, pagination=False)
         serializer = VideoSerializer(self.response["data"], many=True)
         return Response(serializer.data)
+
+
+class VideoRatingView(ApiBaseView):
+    """Save or clear a private rating for the authenticated account."""
+
+    @extend_schema(request=RatingSerializer, responses={200: RatingSerializer})
+    def post(self, request, video_id):
+        data = RatingSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        if not re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id):
+            return Response({"error": "Invalid video ID."}, status=400)
+        rating = data.validated_data["rating"]
+        key = {"user": request.user, "video_id": video_id}
+        if rating == "none":
+            VideoRating.objects.filter(**key).delete()
+        else:
+            from video.src.comments import video_fields
+
+            if not video_fields(video_id):
+                return Response({"error": "Video not found."}, status=404)
+            VideoRating.objects.update_or_create(
+                **key, defaults={"rating": rating}
+            )
+        return Response(data.data)

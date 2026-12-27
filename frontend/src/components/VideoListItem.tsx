@@ -49,6 +49,8 @@ const VideoListItem = ({
         <div className="video-item-select-wrapper">
           <input
             type="checkbox"
+            name="selected-video"
+            value={video.youtube_id}
             className="cv-pick"
             aria-label={`Select ${video.title}`}
             checked={selectedVideoIds.includes(video.youtube_id)}

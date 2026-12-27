@@ -132,6 +132,9 @@ class ChapterItemSerializer(serializers.Serializer):
 class VideoDetailSerializer(VideoSerializer):
     """Send chapter cues on playback requests only."""
 
+    my_rating = serializers.ChoiceField(
+        choices=["like", "dislike", "none"], read_only=True
+    )
     chapters = serializers.SerializerMethodField()
     preview_url = serializers.CharField(read_only=True)
 
@@ -234,3 +237,9 @@ class VideoProgressUpdateSerializer(serializers.Serializer):
     """serialize progress update data"""
 
     position = serializers.FloatField(default=0)
+
+
+class RatingSerializer(serializers.Serializer):
+    """The viewer's personal vote, separate from public statistics."""
+
+    rating = serializers.ChoiceField(choices=["like", "dislike", "none"])

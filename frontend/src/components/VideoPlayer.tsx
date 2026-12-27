@@ -10,6 +10,9 @@ import {
   useRef,
   useState,
 } from 'react';
+import { useListen } from './useListen';
+import useIsAdmin from '../functions/useIsAdmin';
+import VaultIcon from './VaultIcon';
 import PlaybackSurface from './PlaybackSurface';
 import formatTime from '../functions/formatTime';
 import { useSearchParams } from 'react-router-dom';
@@ -163,6 +166,15 @@ const VideoPlayer = ({
   setSeekToTimestamp,
 }: VideoPlayerProps) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const admin = useIsAdmin();
+  const listen = useListen(videoRef, video.youtube_id, video.media_url);
+  const audioFile =
+    video.streams?.some(s => s.type === 'audio') && !video.streams.some(s => s.type === 'video');
+  const canListen =
+    !embed &&
+    admin &&
+    !audioFile &&
+    (!video.streams?.length || video.streams.some(s => s.type === 'audio'));
   const [ready, setReady] = useState(false);
   const [preferences] = useState(() => {
     const volume = Number(localStorage.getItem('playerVolume') ?? 1);
@@ -443,6 +455,7 @@ const VideoPlayer = ({
     <>
       <div
         id="player"
+        data-listening={listen.active || audioFile}
         className={embed ? '' : `player-wrapper ${isTheaterMode ? 'theater-mode' : ''}`}
       >
         <div className={embed ? '' : `video-main ${isTheaterMode ? 'theater-mode' : ''}`}>
@@ -479,7 +492,7 @@ const VideoPlayer = ({
               });
             }}
             onEnded={handleVideoEnd(videoId, watched)}
-            autoPlay={autoplay}
+            autoPlay={autoplay && !listen.switched}
             width="100%"
             playsInline
             id="video-item"
@@ -493,29 +506,46 @@ const VideoPlayer = ({
             />
             {videoSubtitles && <Subtitles subtitles={videoSubtitles} />}
           </PlaybackSurface>
-          {!!video.chapters?.length && !isTheaterMode && (
+          {(canListen || !!video.chapters?.length) && !isTheaterMode && (
             <div className="cv-chapters">
-              <select
-                aria-label="Jump to chapter"
-                disabled={!ready}
-                value=""
-                onChange={event => {
-                  const player = videoRef.current;
-                  if (!player || !event.target.value) return;
-                  player.currentTime = Number(event.target.value);
-                  if (player.paused)
-                    void player.play().catch(() => infoDialog('Press play to continue'));
-                }}
-              >
-                <option value="" disabled>
-                  Jump to chapter ({video.chapters.length})
-                </option>
-                {video.chapters.map(({ startTime, text }, index) => (
-                  <option key={startTime} value={startTime}>
-                    {formatTime(startTime)} · {text || `Chapter ${index + 1}`}
+              {canListen && (
+                <button
+                  type="button"
+                  className="cv-listen"
+                  aria-pressed={listen.active}
+                  title="Play the first audio track only, up to 256 MiB"
+                  onClick={listen.toggle}
+                  disabled={!ready || listen.busy}
+                >
+                  <VaultIcon name="audio" />
+                  {listen.busy ? 'Preparing…' : listen.active ? 'Back to video' : 'Listen'}
+                </button>
+              )}
+              {!!video.chapters?.length && (
+                <select
+                  name="chapter"
+                  aria-label="Jump to chapter"
+                  disabled={!ready}
+                  value=""
+                  onChange={event => {
+                    const player = videoRef.current;
+                    if (!player || !event.target.value) return;
+                    player.currentTime = Number(event.target.value);
+                    if (player.paused)
+                      void player.play().catch(() => infoDialog('Press play to continue'));
+                  }}
+                >
+                  <option value="" disabled>
+                    Jump to chapter ({video.chapters.length})
                   </option>
-                ))}
-              </select>
+                  {video.chapters.map(({ startTime, text }, index) => (
+                    <option key={startTime} value={startTime}>
+                      {formatTime(startTime)} · {text || `Chapter ${index + 1}`}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {listen.message && <small role="status">{listen.message}</small>}
             </div>
           )}
         </div>

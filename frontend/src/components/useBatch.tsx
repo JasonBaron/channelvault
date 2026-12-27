@@ -38,6 +38,8 @@ export default function useBatch(
     return (
       <input
         type="checkbox"
+        name="selected-item"
+        value={id}
         className="cv-bulk-pick"
         aria-label={'Select ' + available.get(id)?.title}
         disabled={busy}
@@ -103,6 +105,7 @@ export default function useBatch(
           <label>
             <input
               type="checkbox"
+              name="select-all-items"
               ref={input => {
                 if (input) input.indeterminate = !!ids.length && !all;
               }}
@@ -116,6 +119,7 @@ export default function useBatch(
             <>
               <strong>{ids.length} selected</strong>
               <select
+                name="bulk-action"
                 aria-label={'Bulk ' + label}
                 value={action ? choice : ''}
                 disabled={busy}

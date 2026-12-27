@@ -149,6 +149,9 @@ class RefreshResponseSerializer(serializers.Serializer):
 class RefreshAddQuerySerializer(serializers.Serializer):
     """serialize add to refresh queue"""
 
+    scope = serializers.ChoiceField(
+        choices=["details", "comments", "all"], required=False
+    )
     extract_videos = serializers.BooleanField(required=False)
 
 

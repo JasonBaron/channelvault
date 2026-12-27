@@ -118,6 +118,7 @@ export default function PlaylistChannels({ revision, selected, change }: Props) 
         <div id={menu} className="cv-owner-menu" role="group" aria-label="Playlist channels">
           <input
             type="search"
+            name="channel-search"
             autoFocus
             aria-label="Search channels"
             placeholder="Search channels"
@@ -154,6 +155,8 @@ export default function PlaylistChannels({ revision, selected, change }: Props) 
               <label key={id}>
                 <input
                   type="checkbox"
+                  name="playlist-channel"
+                  value={id}
                   checked={draft.includes(id)}
                   onChange={e => {
                     const checked = e.target.checked;

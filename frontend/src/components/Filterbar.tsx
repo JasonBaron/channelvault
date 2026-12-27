@@ -193,6 +193,7 @@ const Filterbar = ({
       <label>
         <input
           type="checkbox"
+          name="select-video-page"
           disabled={busy || !pageIds.length}
           ref={input => {
             if (input)
@@ -238,6 +239,7 @@ const Filterbar = ({
           </Button>
           <select
             disabled={busy}
+            name="video-action"
             aria-label="Apply action"
             value={action}
             onChange={e => setAction(e.target.value)}
@@ -285,6 +287,8 @@ const Filterbar = ({
                 <div>
                   <span>Filter:</span>
                   <select
+                    name="watched-status"
+                    aria-label="Watched status"
                     value={currentHideWatched === null ? '' : currentHideWatched.toString()}
                     onChange={event => {
                       handleUserConfigUpdate({
@@ -299,6 +303,8 @@ const Filterbar = ({
                   </select>
                   {showTypeFilter && (
                     <select
+                      name="video-type"
+                      aria-label="Video type"
                       value={userConfig.vid_type_filter === null ? '' : userConfig.vid_type_filter}
                       onChange={event => {
                         handleUserConfigUpdate({
@@ -314,6 +320,8 @@ const Filterbar = ({
                     </select>
                   )}
                   <input
+                    name="filter-height"
+                    aria-label="Height in pixels"
                     placeholder="height in px"
                     value={filterHeight}
                     onChange={e => setFilterHeight(e.target.value)}

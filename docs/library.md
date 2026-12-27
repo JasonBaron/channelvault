@@ -47,7 +47,24 @@ History starts when the updated worker runs. The page lists up to 200 recent run
 
 Administrators can use Overview → Download history to review the latest overnight window or a time range. History records queue attempts separately from the current queue. A retry can produce another entry for the same video.
 
+## Video actions
+
+In **Settings → User → Video actions on this browser**, choose Buttons, Icons or Icons and text (default). The video page shows the publication date, file size and public counts below the title. **Show more** reveals tags, stream information and the last refresh date.
+
+Admins can use **Refresh** for one saved video. **Details only** merges available titles, descriptions, tags, likes and views. **Comments only** respects channel settings and retains existing comments if the source returns none. **Refresh all** runs the existing full reindex, including artwork, chapters and enabled comments. Follow progress in Jobs.
+
+Like and Dislike save one personal rating per account and video in the application database. Press the selected thumb again to clear it. Ratings survive reindexing and removing a media file. The normal startup migration creates the ratings table.
+
+### Optional YouTube ratings
+
+Local votes stay in ChannelVault. To send a separate [YouTube rating](https://developers.google.com/youtube/data/reference/rest/v3/videos/rate), enable YouTube Data API v3 for a Google Cloud project. Configure [Google Identity Services](https://developers.google.com/identity/oauth2/web/guides/use-token-model) with a web application OAuth client. Register the exact ChannelVault origin (scheme, hostname and port if needed) under authorized JavaScript origins. Add your account as a test user if required.
+
+Enter only the public client ID in **Settings → User → YouTube ratings**. Clear it to disable sharing in that browser. Choose a thumb, then the matching YouTube action and **Continue with Google**. To remove a rating on YouTube, clear the local vote and choose **Remove YouTube rating**. The browser requests permission for that action and sends the rating directly to Google. ChannelVault does not store the access token. YouTube updates your personal rating and Likes playlist without changing public counts.
+
 ## Audio and channel quality
+
+On a saved video, administrators can select **Listen** beside the chapter picker. The original player continues while the server prepares a temporary copy of the first audio track. The browser receives the whole track before switching. **Back to video** returns to the original picture. Switching preserves position, speed and pause state. The option applies to the current item in this browser and uses the audio export limits below. Your browser must support the audio format. Audio-only library files already use the compact player.
+
 
 Keep your usual video preset in Settings → Application. For a sleep or music channel, open Channels → About → Channel settings → Quality and audio, choose **Audio only (AAC)** and save. Clear any saved channel format first if present, then select **Use application settings** to inherit the global format. The global format sort still applies. Maximum quality, Up to 1080p, Compatibility and Custom are also available.
 

@@ -4,6 +4,7 @@ import { createBrowserRouter, redirect, RouterProvider } from 'react-router-dom'
 import Routes from './configuration/routes/RouteList';
 import './style.css';
 import JobHistory from './pages/JobHistory';
+import LoadingIndicator from './components/LoadingIndicator';
 import Base from './pages/Base';
 import About from './pages/About';
 import Channels from './pages/Channels';
@@ -36,9 +37,8 @@ const router = createBrowserRouter(
   [
     {
       path: Routes.Home,
+      HydrateFallback: LoadingIndicator,
       loader: async () => {
-        console.log('------------ after reload');
-
         let authData;
 
         try {

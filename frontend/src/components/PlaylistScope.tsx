@@ -11,6 +11,7 @@ export default function PlaylistScope({
 }) {
   return (
     <select
+      name="subscription-status"
       className="cv-playlist-status"
       aria-label="Subscription status"
       value={value === null ? 'all' : String(value)}

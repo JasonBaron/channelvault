@@ -16,6 +16,8 @@ const ChannelBanner = ({ channelId, channelBannerUrl }: ChannelIconProps) => {
   return (
     <img
       loading="lazy"
+      width={1200}
+      height={200}
       src={src}
       alt={`${channelId}-banner`}
       onError={({ currentTarget }) => {
