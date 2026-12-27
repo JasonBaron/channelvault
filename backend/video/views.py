@@ -109,10 +109,11 @@ class VideoApiView(ApiBaseView):
         }
     )
     def delete(self, request, video_id):
-        # pylint: disable=unused-argument
-        """delete video"""
+        """Delete the video and exclude it unless allow_redownload=true."""
         try:
-            YoutubeVideo(video_id).delete_media_file()
+            YoutubeVideo(video_id).delete_media_file(
+                exclude=request.query_params.get("allow_redownload") != "true"
+            )
         except FileNotFoundError:
             error = ErrorResponseSerializer({"error": "video not found"})
             return Response(error.data, status=404)

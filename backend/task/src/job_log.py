@@ -43,6 +43,9 @@ STAGES = {
     "pacing": "Scheduled pause",
     "manual": "Download now requested",
     "gone": "Video no longer pending",
+    "excluded": "Skipped deleted video",
+    "full": "Paused at saved-video limit",
+    "capacity_unknown": "Channel capacity unavailable or busy",
     "fetch": "Preparing download",
     "transfer": "Transferring media",
     "index": "Indexing video",
@@ -119,6 +122,8 @@ OUTCOMES = {
     "added": "Added to queue",
     "ignore": "Marked ignored",
     "unknown": "No addition confirmed",
+    "excluded": "Deleted · Do not download again",
+    "limited": "Channel limit reached or unavailable",
 }
 
 

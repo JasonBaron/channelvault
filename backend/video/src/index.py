@@ -333,7 +333,7 @@ class YoutubeVideo(YouTubeItem, YoutubeSubtitle):
             self.json_data["youtube_id"] + ".mp4",
         )
 
-    def delete_media_file(self):
+    def delete_media_file(self, *, exclude=False):
         """delete video file, meta data"""
         print(f"{self.youtube_id}: delete video")
         self.get_from_es()
@@ -344,7 +344,17 @@ class YoutubeVideo(YouTubeItem, YoutubeSubtitle):
         media_url = self.json_data.get("media_url")
         file_path = indexed_video(video_base, self.json_data, self.youtube_id)
         try:
-            os.remove(file_path)
+            if exclude:
+                from channel.src.admission import remove_media
+
+                remove_media(
+                    file_path,
+                    self.json_data["channel"]["channel_id"],
+                    self.youtube_id,
+                    self.json_data.get("title"),
+                )
+            else:
+                os.remove(file_path)
         except FileNotFoundError:
             print(f"{self.youtube_id}: failed {media_url}, continue.")
 

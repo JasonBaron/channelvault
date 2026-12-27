@@ -45,7 +45,7 @@ def match_title(title, words):
     )
 
 
-def reason(p, item, local, when, now):
+def reason(p, item, local, when, now, cutoff):
     if item.get("live_status") in ("is_live", "is_upcoming") or when > now:
         return "Upcoming or live"
     access = item.get("availability")
@@ -55,8 +55,10 @@ def reason(p, item, local, when, now):
         return "Members only"
     if p["skip_watched"] and (local.get("player") or {}).get("watched"):
         return "Already watched"
-    if p["days"] and not when:
+    if (p["days"] or cutoff is not None) and not when:
         return "Unknown upload date"
+    if cutoff is not None and when < cutoff:
+        return "Before publication cutoff"
     if p["days"] and now - when > p["days"] * 86400:
         return "Outside date range"
     return content_reason(p, item, local)
@@ -82,7 +84,7 @@ def content_reason(p, item, local):
     return ""
 
 
-def choose(p, items, known, now=None):
+def choose(p, items, known, now=None, channel=None):
     now = int(time()) if now is None else now
     rows = []
     seen = set()
@@ -98,15 +100,35 @@ def choose(p, items, known, now=None):
     chosen = []
     report = []
     slots = 0
+    cap = p.get("saved_limit", 0)
+    window = min(filter(None, (cap, p["limit"])), default=0)
+    occupied = 0
+    if cap:
+        for row in known.values():
+            owner = row.get("channel_id") or (row.get("channel") or {}).get(
+                "channel_id"
+            )
+            if owner and channel and owner != channel:
+                continue
+            if row.get("_state") in ("Saved", "Queued"):
+                occupied += 1
+    cutoff = None
+    if p.get("published_from"):
+        cutoff = date_timestamp(p["published_from"], "%Y-%m-%d")
     for when, item, local in rows:
-        status = reason(p, item, local, when, now)
-        if not status and p["limit"] and slots >= p["limit"]:
+        status = reason(p, item, local, when, now, cutoff)
+        if not status and window and slots >= window:
             status = "Outside newest limit"
         if not status:
             slots += 1
             status = local.get("_state", "New")
-            if status == "New":
-                chosen.append(item)
+            if local.get("_excluded"):
+                status = "Deleted · Do not download again"
+            elif status == "New":
+                if cap and occupied + len(chosen) >= cap:
+                    status = "Saved-video limit reached or reserved"
+                else:
+                    chosen.append(item)
         report.append(
             {
                 "id": item["id"],
@@ -137,7 +159,7 @@ def discover(channel, queries, config, rules, known, stopped=lambda: False):
     if rules["playlists"]:
         ids = playlist_members(channel, rules["playlists"])
         items = [item for item in items if item.get("id") in ids]
-    return choose(rules, items, known)
+    return choose(rules, items, known, channel=channel)
 
 
 def playlist_members(channel, names):
@@ -170,8 +192,8 @@ def playlist_members(channel, names):
     }
 
 
-def catalog(saved, pending, ignored):
-    return {
+def catalog(saved, pending, ignored, excluded=()):
+    result = {
         row["youtube_id"]: {**row, "_state": state}
         for state, rows in (
             ("Ignored", ignored),
@@ -180,6 +202,9 @@ def catalog(saved, pending, ignored):
         )
         for row in rows
     }
+    for vid in excluded:
+        result.setdefault(vid, {})["_excluded"] = True
+    return result
 
 
 def protected(v, rule):

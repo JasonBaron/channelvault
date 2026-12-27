@@ -13,39 +13,6 @@ from common.src.env_settings import EnvironmentSettings
 from django.core.management.base import BaseCommand, CommandError
 from user.models import Account
 
-LOGO = """
-
-                         ....  .....
-                  ...'',;:cc,. .;::;;,'...
-               ..,;:cccllclc,  .:ccllllcc;,..
-            ..,:cllcc:;,'.',.  ....'',;ccllc:,..
-          ..;cllc:,'..                ...,:cccc:'.
-         .;cccc;..                        ..,:ccc:'.
-       .ckkkOkxollllllllllllc.      .,:::;.  .,cclc;
-      .:0MMMMMMMMMMMMMMMMMMMX:     .cNMMMWx.   .;clc:
-     .;lOXK0000KNMMMMX00000KO;     ;KMMMMMNl.   .;ccl:,.
-     .;:c:'.....kMMMNo........    'OMMMWMMMK:    '::;;'.
-   .......     .xMMMNl           .dWMMXdOMMMO'   ........
-   .:cc:;.     .xMMMNc          .lNMMNo.:XMMWx.    .:cl:.
-   .:llc,.     .:xxxd,          ;KMMMk. .oWMMNl.   .:llc'
-   .cll:.     .;:;;:::,.       'OMMMK:';''kWMMK:   .;llc,
-   .cll:.     .,;;;;;;,.     .,xWMMNl.:l:.;KMMMO'  .;llc'
-   .:llc.      .cOOOk;      .lKNMMWx..:l:..lNMMWx. .:llc'
-   .;lcc,.     .xMMMNc      :KMMMM0, .:lc. .xWMMNl.'ccl:.
-    .cllc.     .xMMMNc     'OMMMMXc...:lc...,0MMMKl:lcc,.
-    .,ccl:.    .xMMMNc    .xWMMMWo.,;;:lc;;;.cXMMMXdcc;.
-     .,clc:.   .xMMMNc   .lNMMMWk. .':clc:,. .dWMMW0o;.
-      .,clcc,. .ckkkx;   .okkkOx,    .';,.    'kKKK0l.
-       .':lcc:'.....      .  ..            ..,;cllc,.
-         .,cclc,....                     ....;clc;..
-          ..,:,..,c:'..              ...';:,..,:,.
-            ....:lcccc:;,'''.....'',;;:clllc,....
-               .'',;:cllllllccccclllllcc:,'..
-                   ...'',,;;;;;;;;;,''...
-                            .....
-
-"""
-
 TOPIC = """
 #######################
 #  Environment Setup  #
@@ -83,7 +50,6 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         """run all commands"""
-        self.stdout.write(LOGO)
         self.stdout.write(TOPIC)
         self._additional_auth_vars_expectations()
         self._expected_vars()

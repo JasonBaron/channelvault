@@ -1,6 +1,8 @@
 """Administrator profile editing and preview."""
 
 from appsettings.src.config import AppConfig
+from channel.src import admission
+from channel.src.inventory import add_inventory
 from channel.src.policies import (
     BASE,
     DEFAULT_QUEUE,
@@ -24,6 +26,7 @@ from channel.src.selection import catalog, discover, retention
 from common.src.es_connect import ElasticWrap, IndexPaginate
 from common.src.helper import get_channels
 from common.views_base import AdminOnly, ApiBaseView
+from django.core import signing
 from django.utils import timezone
 from download.src.channel_order import overview
 from rest_framework.permissions import IsAuthenticated
@@ -45,7 +48,16 @@ def get_channel(cid):
 def preview(book, data):
     cid = data.get("channel")
     doc = get_channel(cid)
-    rules = validate(data.get("rules", effective(book, cid)))
+    rules = effective(book, cid)
+    if data["action"] == "newest":
+        count = data.get("count")
+        require(
+            type(count) is int and 1 <= count <= 500,
+            "Choose 1 to 500 uploads.",
+        )
+        rules["limit"] = min(count, rules["limit"] or count)
+    else:
+        rules = validate(data.get("rules", rules))
     saved = IndexPaginate(
         "ta_video",
         {
@@ -76,6 +88,7 @@ def preview(book, data):
         saved,
         [v for v in queue if v["status"] == "pending"],
         [v for v in queue if v["status"] == "ignore"],
+        admission.excluded_ids(),
     )
     config = AppConfig().config
     tabs = channel_video_types(doc)
@@ -86,12 +99,83 @@ def preview(book, data):
     return report
 
 
+PREVIEW_SALT = "channel.newest"
+
+
+def newest(book, data):
+    rows = preview(book, data)
+    ids = [r["id"] for r in rows if r["reason"] == "New"]
+    token = signing.dumps(
+        [data["channel"], book["revision"], ids],
+        salt=PREVIEW_SALT,
+        compress=True,
+    )
+    return {"rows": rows, "token": token}
+
+
+def queue_newest(book, data):
+    from task.tasks import extrac_dl
+
+    token = data.get("token")
+    require(isinstance(token, str))
+    try:
+        cid, revision, allowed = signing.loads(
+            token, salt=PREVIEW_SALT, max_age=900
+        )
+    except signing.BadSignature as exc:
+        raise InputError("Preview expired or invalid. Preview again.") from exc
+    require(revision == book["revision"], "Policies changed. Preview again.")
+    ids = data.get("ids")
+    require(isinstance(ids, list) and 0 < len(ids) <= len(allowed))
+    require(all(isinstance(i, str) and i in allowed for i in ids))
+    selected = set(ids)
+    require(len(selected) == len(ids))
+    require(
+        not admission.exclusions().filter(video_id__in=ids).exists(),
+        "A selected video was deleted. Preview again.",
+    )
+    get_channel(cid)
+    items = [
+        {
+            "type": "video",
+            "url": vid,
+            "vid_type": None,
+            "expected_channel": cid,
+        }
+        for vid in allowed
+        if vid in selected
+    ]
+    job = extrac_dl.delay(items, auto_start=False)
+    return {"task_id": job.id}
+
+
 class PolicyView(ApiBaseView):
     """Manage policy settings and preview subscription scans."""
 
     permission_classes = [IsAuthenticated, AdminOnly]
 
     def get(self, request):
+        if request.query_params.get("exclusions") == "1":
+            entries = admission.exclusions().order_by("-pk")
+            if cid := request.query_params.get("channel"):
+                entries = entries.filter(channel_id=cid)
+            if before := request.query_params.get("before"):
+                if (
+                    not before.isascii()
+                    or not before.isdigit()
+                    or len(before) > 18
+                ):
+                    return Response({"error": "Invalid page."}, status=400)
+                entries = entries.filter(pk__lt=int(before))
+            rows = list(
+                entries.values(
+                    "id", "channel_id", "video_id", "title", "created_at"
+                )[:51]
+            )
+            return Response(
+                {"rows": rows[:50], "more": len(rows) > 50},
+                headers={"Cache-Control": "private, no-store"},
+            )
         if request.query_params.get("queue") == "1":
             book = read_book()
             order = book.get("queue_order", DEFAULT_QUEUE)
@@ -107,9 +191,19 @@ class PolicyView(ApiBaseView):
         if request.query_params.get("channels") == "1":
             channels = get_channels(False, ["channel_id", "channel_name"])
             return Response({"channels": channels})
+        usage = {}
+        if cid := request.query_params.get("inventory"):
+            try:
+                check_channel(cid)
+            except InputError as exc:
+                return Response({"error": exc.public_message}, status=400)
+            channel = {"channel_id": cid}
+            add_inventory([channel], include_queue=True)
+            usage = channel["inventory"]
         return Response(
             {
                 **read_book(),
+                "inventory": usage,
                 "base": BASE,
                 "window": download_window(),
                 "zone": str(timezone.get_default_timezone()),
@@ -120,6 +214,20 @@ class PolicyView(ApiBaseView):
         try:
             data = request.data
             require(isinstance(data, dict))
+            if data.get("action") == "newest":
+                return Response(newest(read_book(), data))
+            if data.get("action") == "queue_newest":
+                return Response(queue_newest(read_book(), data))
+            if data.get("action") == "restore":
+                require(type(data.get("id")) is int and 0 < data["id"] < 2**63)
+                require(isinstance(data.get("video_id"), str))
+                removed, _ = (
+                    admission.exclusions()
+                    .filter(pk=data["id"], video_id=data["video_id"])
+                    .delete()
+                )
+                require(removed == 1, "Exclusion changed. Reload the list.")
+                return Response({"restored": data["video_id"]})
             if data.get("action") in ("preview", "retention"):
                 return Response({"rows": preview(read_book(), data)})
             if data.get("action") == "apply":

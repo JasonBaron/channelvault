@@ -393,3 +393,45 @@ def test_indexed_calendar_dates_count_towards_limit():
         "Saved",
         "Outside newest limit",
     ]
+
+
+def test_fixed_cutoff_inclusive_persistent_and_combined_with_newest():
+    assign(days=0, published_from="2026-12-01", limit=2)
+    rule = p.effective(p.read_book(), CID)
+    assert p.effective(p.read_book(), OTHER)["published_from"] == ""
+    with patch.object(s.EnvironmentSettings, "TZ", "America/New_York"):
+        midnight = 1796101200  # December 1 at 00:00 Eastern
+        rows = [
+            dict(id="old", vid_type="videos", timestamp=midnight - 1),
+            dict(id="first", vid_type="videos", upload_date="20261201"),
+            dict(id="new", vid_type="videos", timestamp=midnight + 86400),
+            dict(id="unknown", vid_type="videos"),
+        ]
+        chosen, report = s.choose(rule, rows, {}, midnight + 2 * 86400)
+        assert [item["id"] for item in chosen] == ["new", "first"]
+        assert [item["reason"] for item in report] == [
+            "New",
+            "New",
+            "Before publication cutoff",
+            "Unknown upload date",
+        ]
+        rule["days"] = 1
+        chosen, _ = s.choose(rule, rows, {}, midnight + 2 * 86400)
+        assert [item["id"] for item in chosen] == ["new"]
+
+
+def test_old_profiles_still_work_and_cutoffs_can_be_cleared():
+    legacy = dict(p.BASE)
+    del legacy["published_from"]
+    assert p.validate(legacy) == p.BASE
+    book = action(
+        "profile", name="Test", rules=dict(p.BASE, published_from="2024-02-29")
+    )
+    book = assign(profile=book["saved"], published_from="")
+    assert p.effective(book, CID)["published_from"] == ""
+
+
+@pytest.mark.parametrize("invalid", ["2025-02-29", "20261201", "yesterday", 1])
+def test_reject_invalid_cutoff(invalid):
+    with pytest.raises(p.InputError):
+        assign(published_from=invalid)

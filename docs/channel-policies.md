@@ -10,6 +10,46 @@ Start with one subscribed channel. You need an administrator account to make the
 4. Choose **Save channel policy**. Verify it after reloading. The next subscription scan uses the new rules. Changing a policy does not remove pending items or start a backfill.
 5. For channels you want to keep, open **Library → Channel archive protection**, select the channel and turn on **Always archive this channel**. This switch saves immediately, independently of the selected profile. You can also change it on the channel's About page.
 
+## Check a date cutoff
+
+1. On the channel's **About** page, set **Published on or after** to a date with known uploads on both sides. Set **Published within (days)** to 0 to disable the rolling window. If both filters are active, the upload must pass both. The fixed cutoff includes the selected day in the server timezone.
+2. Set **Newest uploads** to 10 and click **Preview uploads**. Check that older titles show **Before publication cutoff** and undated titles show **Unknown upload date**. YouTube can supply approximate dates, so check titles near the boundary. The preview leaves the queue unchanged.
+3. Save, reload and preview again. Check the next subscription scan against the preview. The newest limit applies within each scan. Without a saved-video limit, a channel can accumulate more than 10 saved videos as new uploads arrive.
+
+## Limit a channel or download a set once
+
+Open **Channels → select a channel → About → Channel policy**. These are separate controls.
+
+| Control | What it does |
+| --- | --- |
+| **Saved-video limit** | Caps new downloads across all video types for that uploader. Pending items, including failed attempts, reserve space. Set 0 for unlimited. |
+| **Newest uploads** | Restricts each subscription scan to the newest matching titles. Set 0 to use the available scan depth. The smaller active limit applies when both are set. |
+| **Download newest videos once** | Previews up to 500 titles using saved filters and limits. Select the exact titles to queue without changing subscriptions or the schedule. |
+
+For a gaming channel, set **Saved-video limit** to 10 and save. Eight saved and one pending leave one space. At ten saved, the worker pauses further downloads for that channel and continues with other channels. Lowering a limit leaves the existing library and queue intact. Review existing pending titles before enabling a cap. They keep their place in the queue. A transfer already underway can finish.
+
+For a one-time copy, save or cancel any edits, open **Download newest videos once**, enter 10 and choose **Preview newest**. Check the titles, deselect any unwanted matches and choose **Queue selected**. Confirm within 15 minutes. The job rechecks the uploader, available space and exclusions. Follow it in **Jobs** to see how many were added. For ongoing subscriptions, preview selections apply only to that one request. Use saved filters to restrict future scans.
+
+The count is a window over eligible uploads visible in the configured scan depth. Saved, queued, ignored and excluded matches keep their places. If the second of ten matches was deleted, the preview skips it without substituting number eleven. A later scan sees the current source list, which can change when the uploader removes a title. Set **Published on or after** to keep older uploads out of channel scans permanently.
+
+## Prevent repeat downloads
+
+**Delete Video** selects **Do not download again** by default. Clear it to permit future downloads. Bulk library deletion, channel deletion and playlist deletion with videos also exclude the removed videos. Removing only playlist metadata, clearing a pending item, automatic cleanup and finding a missing file do not create exclusions. Deletions from before this upgrade cannot be inferred.
+
+To allow a title again, open **Do not download again** on the channel's About page or **Settings → Application → Channel profiles** for all channels, including removed channels. Select **Allow again**. This removes the exclusion. Future scans or retries can pick up the video. It does not recover the deleted file, start a download or clear a separate ignored status.
+
+### Deployment checks
+
+- [ ] Use an existing test channel with more than ten eligible titles. Save a cap of 10, reload and compare the saved and pending counts.
+- [ ] Preview the newest ten on a channel with free space. Deselect a title and confirm that only the checked IDs are submitted. Verify that the subscription and schedule stay unchanged.
+- [ ] At capacity, confirm that a rescan and **Download now** cannot add another video. Verify that a second channel still downloads.
+- [ ] Delete one disposable video with the default checked. Scan the same channel and a playlist containing the deleted ID. Confirm the ID stays excluded and the channel scan does not substitute an older title.
+- [ ] Restart the app, check the exclusion list, then use **Allow again** and preview. Confirm that no immediate transfer starts. Repeat after an index rebuild on an isolated copy.
+
+## Check local totals
+
+Open **Channels** in Compact, Large list or Cards. Compare the saved count, size and last download with a known channel. Size is omitted if any indexed video lacks a size. Admins also see queued and ignored counts. These numbers come from the local indexes. Opening the list does not contact YouTube, check files on disk or change the queue.
+
 ## Which settings win?
 
 A channel's explicit policy changes take precedence over the linked profile. A blank format falls back to your existing channel and application settings. A profile with an explicit format takes precedence while active. Global format sorting still applies. Detach the profile, clear its overrides and save to return to the original settings.
@@ -18,9 +58,9 @@ Editing or resetting a profile updates all linked channels except their explicit
 
 ## What gets downloaded?
 
-- These discovery rules apply to channel subscription scans. Direct imports and separate playlist subscriptions have their own paths. An assigned format and active window can still affect downloads for that channel.
+- These discovery rules apply to channel subscription scans. Direct imports and separate playlist subscriptions use their own discovery rules. Saved-video limits and deletion exclusions still apply. An assigned format and active window can still affect downloads for that channel.
 - Your existing scan depth controls how far ChannelVault looks on each available tab. Zero disables that tab. Increasing the age range does not increase the scan depth. YouTube can return approximate dates. Items without a usable date are skipped when an age limit is active.
-- Filters narrow the list before the newest limit is applied. Eligible saved, queued and ignored items within the scanned results count toward that limit. Use comma-separated title phrases or exact indexed playlist names or IDs. A playlist filter requires the playlist to be indexed first.
+- Filters narrow the list before the newest limit is applied. Eligible saved, queued, excluded and ignored items within the scanned results count toward that limit. Use comma-separated title phrases or exact indexed playlist names or IDs. A playlist filter requires the playlist to be indexed first.
 - Live and upcoming items wait. Members-only items identified by the source require opt-in and an account with access. The source may only report restrictions when a download starts.
 - Manual imports only skips automatic channel discovery. It leaves existing queue entries alone. With a custom daily window, both the global and channel windows must permit a new transfer. Times use the server timezone. Check for overlap again after changing the global window. A transfer in progress can finish.
 
@@ -32,6 +72,6 @@ The general retention default starts at **Keep everything**. Choose inheritance 
 
 ## Deployment notes
 
-Back up SQLite and the Elasticsearch index before deployment. Start all app and worker processes from the same build. The Django migration adds a separate channel policy table. Existing Elasticsearch channel settings are left in place. Verify the migration with `python manage.py showmigrations channel` in the app container. Check for a marked 0001_initial entry.
+Back up SQLite and the Elasticsearch index before deployment. Start all app and worker processes from the same build. Django stores profiles and exclusions in SQLite. Keep the persistent cache and SQLite backup alongside Elasticsearch backups. Elasticsearch snapshots alone do not contain these settings. Existing Elasticsearch channel settings are left in place. Verify the migration with `python manage.py showmigrations channel` in the app container. Check that both 0001_initial and 0002_videoexclusion are marked applied.
 
 Before rolling back, remove custom channel windows while running the new build so their scheduled tasks are removed. Check existing automatic deletion settings first. Older builds do not enforce the new protection switch.

@@ -1,5 +1,6 @@
 """all download API views"""
 
+from channel.src import admission
 from channel.src.policies import read_book
 from common.serializers import (
     AsyncTaskResponseSerializer,
@@ -95,6 +96,7 @@ class DownloadApiListView(ApiBaseView):
         self.response["window"] = window
         if window and window["open"]:
             self.response["verification"] = VerificationGate(window).status()
+        admission.annotate(self.response.get("data", []))
         serializer = DownloadListSerializer(self.response)
 
         return Response(serializer.data)
@@ -283,6 +285,11 @@ class DownloadApiView(ApiBaseView):
             )
             return Response(error.data, status=404)
 
+        if item_status in ("now", "priority", "pending"):
+            cap = admission.limits().get(item.get("channel_id"))
+            if reason := admission.blocked(item, cap, reserve=True):
+                return Response({"error": reason}, status=409)
+
         if item_status == "now":
             if (
                 item.get("status") != "pending"
@@ -308,7 +315,20 @@ class DownloadApiView(ApiBaseView):
             )
 
         print(f"{video_id}: change status to {item_status}")
-        PendingInteract(video_id, item_status).update_status()
+        handler = PendingInteract(video_id, item_status)
+        if (
+            item_status in ("priority", "pending")
+            and item.get("status") == "ignore"
+        ):
+            with admission.admit([item]) as (accepted, _):
+                if not accepted:
+                    return Response(
+                        {"error": "Video excluded or channel full."},
+                        status=409,
+                    )
+                handler.update_status()
+        else:
+            handler.update_status()
         if item_status == "priority":
             if read_book().get("queue_order", {}).get("enabled"):
                 remember_request(video_id)

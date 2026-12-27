@@ -8,7 +8,6 @@ import { useOutletContext } from 'react-router-dom';
 import type { OutletContextType } from './Base';
 import SettingsNavigation from '../components/SettingsNavigation';
 
-import Button from '../components/Button';
 import useIsAdmin from '../functions/useIsAdmin';
 import { useUserConfigStore } from '../stores/UserConfigStore';
 import { useEffect, useState } from 'react';
@@ -200,18 +199,11 @@ const SettingsUser = () => {
         </div>
 
         {isAdmin && (
-          <>
-            <div className="settings-group">
-              <h2>User Management</h2>
-              <p>
-                Access the admin interface for basic user management functionality like adding and
-                deleting users, changing passwords and more.
-              </p>
-              <a href="/admin/">
-                <Button label="Admin Interface" />
-              </a>
-            </div>
-          </>
+          <div className="settings-group">
+            <h2>User Management</h2>
+            <p>Manage accounts and passwords in Django admin.</p>
+            <a href="/admin/">Open Django admin</a>
+          </div>
         )}
       </div>
     </>

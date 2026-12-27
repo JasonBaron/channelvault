@@ -29,7 +29,7 @@ ChannelVault adds those controls, a sidebar for browsing and a way to [search in
 
 **Already running Tube Archivist or ChannelVault?** Back up your data first. Keep your existing stack, credentials, service names and mounts. Change only the application image in the `tubearchivist` service. In Portainer, edit that line in the existing stack. Avoid running two instances against the same data.
 
-For a new install, start with [docker-compose.yml](docker-compose.yml). The sample uses ChannelVault from GHCR. From the repository root, make a private copy outside the checkout.
+For a new install, start with [docker-compose.yml](docker-compose.yml). The sample uses ChannelVault from GHCR and the [official Elasticsearch image](https://www.docker.elastic.co/r/elasticsearch/elasticsearch) pinned to 9.5.5. For an existing cluster, match its running version before changing registries. Plan version upgrades separately and verify a restorable snapshot first. From the repository root, make a private copy outside the checkout.
 
 ```bash
 mkdir -p "$HOME/channelvault-stack" &&

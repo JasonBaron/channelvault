@@ -3,6 +3,8 @@ import { ChannelType } from '../pages/Channels';
 import Routes from '../configuration/routes/RouteList';
 import updateChannelSubscription from '../api/actions/updateChannelSubscription';
 import formatDate from '../functions/formatDates';
+import humanFileSize from '../functions/humanFileSize';
+import { FileSizeUnits } from '../api/actions/updateUserConfig';
 import FormattedNumber from './FormattedNumber';
 import Button from './Button';
 import ChannelIcon from './ChannelIcon';
@@ -14,6 +16,22 @@ type ChannelListProps = {
   channelList: ChannelType[] | undefined;
   refreshChannelList: (refresh: boolean) => void;
 };
+
+function ChannelInventory({ inventory }: Pick<ChannelType, 'inventory'>) {
+  const metric = useUserConfigStore(
+    state => state.userConfig.file_size_unit === FileSizeUnits.Metric,
+  );
+  if (!inventory) return null;
+  const { saved, media_size, last_download_ms, queued, ignored } = inventory;
+  const details = [
+    saved === undefined ? 'Library totals unavailable' : saved.toLocaleString() + ' saved',
+    media_size !== undefined && saved ? humanFileSize(media_size, metric) : null,
+    queued !== undefined ? queued.toLocaleString() + ' queued' : null,
+    ignored !== undefined ? ignored.toLocaleString() + ' ignored' : null,
+    last_download_ms !== undefined ? 'Last download ' + formatDate(last_download_ms) : null,
+  ];
+  return <p className="cv-channel-inventory">{details.filter(Boolean).join(' · ')}</p>;
+}
 
 const ChannelList = ({ channelList, refreshChannelList }: ChannelListProps) => {
   const { userConfig } = useUserConfigStore();
@@ -53,9 +71,12 @@ const ChannelList = ({ channelList, refreshChannelList }: ChannelListProps) => {
                   <h3>
                     <Link to={Routes.Channel(channel.channel_id)}>{channel.channel_name}</Link>
                   </h3>
-                  {channel.channel_subs !== null && (
+                  {channel.channel_subs == null ? (
+                    <p>Subscribers unknown</p>
+                  ) : (
                     <FormattedNumber text="Subscribers:" number={channel.channel_subs} />
                   )}
+                  <ChannelInventory inventory={channel.inventory} />
                 </div>
               </div>
               <div className="info-box-item">

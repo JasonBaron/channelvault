@@ -14,6 +14,8 @@ from download import views
 from download.src import yt_dlp_handler as handler
 from rest_framework.test import APIRequestFactory, force_authenticate
 
+pytestmark = pytest.mark.django_db
+
 VID = "abcdefghijk"
 ITEM = dict(
     youtube_id=VID, channel_id="abc", status="pending", vid_type="videos"

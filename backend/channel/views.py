@@ -10,10 +10,11 @@ from channel.serializers import (
     ChannelUpdateSerializer,
 )
 from channel.src.index import YoutubeChannel, channel_overwrites
+from channel.src.inventory import add_inventory
 from channel.src.nav import ChannelNav
 from common.serializers import ErrorResponseSerializer
 from common.src.urlparser import Parser
-from common.views_base import AdminWriteOnly, ApiBaseView
+from common.views_base import AdminWriteOnly, ApiBaseView, check_admin
 from drf_spectacular.utils import (
     OpenApiParameter,
     OpenApiResponse,
@@ -59,6 +60,8 @@ class ChannelApiListView(ApiBaseView):
 
         self.data["query"] = {"bool": {"must": must_list}}
         self.get_document_list(request)
+        if validated_data["inventory"]:
+            add_inventory(self.response["data"], check_admin(request.user))
         serializer = ChannelListSerializer(self.response)
 
         return Response(serializer.data)

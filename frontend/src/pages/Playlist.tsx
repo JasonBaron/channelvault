@@ -211,7 +211,10 @@ const Playlist = () => {
 
               {showDeleteConfirm && (
                 <div className="delete-confirm">
-                  <span>Delete {playlist.playlist_name}?</span>
+                  <span>
+                    Delete {playlist.playlist_name}? Delete all also excludes deleted videos from
+                    future downloads.
+                  </span>
 
                   <Button
                     label="Delete metadata"

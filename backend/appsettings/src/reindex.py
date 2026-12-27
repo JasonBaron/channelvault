@@ -310,8 +310,9 @@ class Reindex(ReindexBase):
 
     def _notify(self, name: str, total: int, idx: int) -> None:
         """send notification back to task"""
-        message = [f"Reindexing {name.title()}s {idx}/{total}"]
-        progress = idx / total
+        message = [f"Refreshing {name} {idx} of {total}"]
+        # Notification precedes the refresh. Count only previous items.
+        progress = (idx - 1) / total
         self.task.send_progress(message, progress=progress)
 
     def _mark_active(self, youtube_id: str, queue_name: str) -> None:

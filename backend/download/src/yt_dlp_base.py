@@ -49,12 +49,12 @@ class YtWrap:
         self.obs = self.OBS_BASE.copy()
         deep_merge(self.obs, self.obs_request)
         if self.config:
-            self._add_cookie()
+            if "cookiefile" not in self.obs_request:
+                self._add_cookie()
             self._add_potoken_url()
 
         if getattr(settings, "DEBUG", False):
             del self.obs["quiet"]
-            print(self.obs)
 
     def _add_cookie(self):
         """add cookie if enabled"""
@@ -139,9 +139,9 @@ class YtWrap:
         with yt_dlp.YoutubeDL(self.obs) as ydl:
             try:
                 response = ydl.extract_info(url)
-            except cookiejar.LoadError as err:
-                print(f"cookie file is invalid: {err}")
-                return None, str(err)
+            except cookiejar.LoadError:
+                # Parser errors can include an entire cookie line.
+                return None, "Invalid YouTube cookie file."
             except yt_dlp.utils.ExtractorError as err:
                 if any(m in str(err).lower() for m in self.BOT_MESSAGES):
                     raise VerificationRequired(self.BOT_ERROR_LOG) from None
@@ -160,7 +160,9 @@ class YtWrap:
                 print(f"{url}: failed to get info from youtube: {err}")
                 return None, str(err)
 
-        self._validate_cookie()
+        # A candidate session must stay private until validation succeeds.
+        if "cookiefile" not in self.obs_request:
+            self._validate_cookie()
 
         return response, None
 
@@ -206,6 +208,7 @@ class CookieHandler:
     def set_cookie(self, cookie):
         """set cookie str and activate in config"""
         cookie_clean = cookie.strip("\x00")
+        RedisArchivist().del_message("cookie:valid")
         RedisArchivist().set_message("cookie", cookie_clean, save=True)
         AppConfig().update_config({"downloads": {"cookie_import": True}})
         self.config["downloads"]["cookie_import"] = True
@@ -219,27 +222,32 @@ class CookieHandler:
         AppConfig().update_config({"downloads": {"cookie_import": False}})
         print("[cookie]: revoked")
 
-    def validate(self) -> bool:
-        """validate cookie using the liked videos playlist"""
-        validation = RedisArchivist().get_message_dict("cookie:valid")
-        if validation:
-            print("[cookie]: used cached cookie validation")
-            return True
+    def validate(self, *, force=False, candidate: str | None = None) -> bool:
+        """Only background checks may reuse a previous result."""
+        if not force and candidate is None:
+            validation = RedisArchivist().get_message_dict("cookie:valid")
+            if "status" in validation:
+                return bool(validation["status"])
 
         print("[cookie] validating cookie")
-        obs_request = {
+        obs_request: dict = {
             "skip_download": True,
             "extract_flat": True,
         }
+        if candidate is not None:
+            obs_request["cookiefile"] = StringIO(candidate.strip("\x00"))
         validator = YtWrap(obs_request, self.config)
         response, error = validator.extract("LL")
+        modified = validator.obs["cookiefile"].getvalue().strip("\x00")
+        if candidate is not None:
+            if not response or not modified:
+                return False
+            self.set_cookie(modified)
         self.store_validation(bool(response))
 
         # update in redis to avoid expiring
-        modified = validator.obs["cookiefile"].getvalue().strip("\x00")
-        if modified:
-            cookie_clean = modified.strip("\x00")
-            RedisArchivist().set_message("cookie", cookie_clean)
+        if candidate is None and modified:
+            RedisArchivist().set_message("cookie", modified)
 
         if not response:
             mess_dict = {

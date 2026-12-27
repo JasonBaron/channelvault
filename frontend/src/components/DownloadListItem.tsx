@@ -85,7 +85,15 @@ const DownloadListItem = ({
             {showIgnored && <span>ignored</span>}
 
             {!showIgnored && (
-              <span>{active ? 'in progress' : issue ? 'needs attention' : 'ready'}</span>
+              <span>
+                {active
+                  ? 'in progress'
+                  : download.blocked_reason
+                    ? 'paused'
+                    : issue
+                      ? 'needs attention'
+                      : 'ready'}
+              </span>
             )}
 
             <span>{download.vid_type}</span>
@@ -118,6 +126,9 @@ const DownloadListItem = ({
           <span>{download.youtube_id}</span>
         </p>
 
+        {download.blocked_reason && !active && (
+          <p className="cv-queue-issue">{download.blocked_reason}</p>
+        )}
         {issue && active && (
           <details>
             <summary>Previous attempt · {issue[0]}</summary>
@@ -152,6 +163,7 @@ const DownloadListItem = ({
 
               <div className="button-box">
                 <Button
+                  disabled={!!download.blocked_reason}
                   label="Add to queue"
                   onClick={async () => {
                     await updateDownloadQueueStatusById(download.youtube_id, 'pending');
@@ -176,7 +188,7 @@ const DownloadListItem = ({
 
               <div className="button-box">
                 <Button
-                  disabled={busy}
+                  disabled={busy || !!download.blocked_reason}
                   label={paused ? 'Prioritize for next window' : 'Prioritize'}
                   onClick={prioritize}
                 />
@@ -184,7 +196,7 @@ const DownloadListItem = ({
               {canDownload && download.status === 'pending' && (
                 <div className="button-box">
                   <Button
-                    disabled={busy || verification}
+                    disabled={busy || verification || !!download.blocked_reason}
                     label="Download now"
                     onClick={downloadNow}
                   />

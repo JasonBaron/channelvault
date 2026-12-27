@@ -11,7 +11,6 @@ import PaginationDummy from '../components/PaginationDummy';
 import SettingsNavigation from '../components/SettingsNavigation';
 import restoreSnapshot from '../api/actions/restoreSnapshot';
 import queueSnapshot from '../api/actions/queueSnapshot';
-// import updateCookie, { ValidatedCookieType } from '../api/actions/updateCookie';
 import deleteApiToken from '../api/actions/deleteApiToken';
 import Button from '../components/Button';
 import loadAppsettingsConfig, { AppSettingsConfigType } from '../api/loader/loadAppsettingsConfig';
@@ -69,6 +68,8 @@ const SettingsApplication = () => {
   // Cookie
   const [cookieFormData, setCookieFormData] = useState<string>('');
   const [showCookieForm, setShowCookieForm] = useState<boolean>(false);
+  const [cookieBusy, setCookieBusy] = useState(false);
+  const [cookieError, setCookieError] = useState('');
   const [potProviderUrl, setPotProviderUrl] = useState<string | null>(null);
 
   // Integrations
@@ -142,25 +143,39 @@ const SettingsApplication = () => {
   ) => {
     const [group, key] = configKey.split('.');
     const updatedConfig = { [group]: { [key]: configValue } } as Partial<AppSettingsConfigType>;
-    await updateAppsettingsConfig(updatedConfig);
+    const result = await updateAppsettingsConfig(updatedConfig);
+    if (configKey === 'downloads.pot_provider_url') {
+      if (result.status !== 200 || result.error) throw new Error();
+      const check = await loadAppsettingsConfig();
+      if (check.data?.downloads?.pot_provider_url !== configValue) throw new Error();
+    }
     setRefresh(true);
   };
 
-  const handleCookieUpdate = async () => {
-    await updateCookie(cookieFormData);
-    setCookieFormData('');
-    setShowCookieForm(false);
-    setRefresh(true);
-  };
-
-  const handleCookieRevoke = async () => {
-    await deleteCookie();
-    setRefresh(true);
-  };
-
-  const handleCookieValidate = async () => {
-    await validateCookie();
-    setRefresh(true);
+  const handleCookieAction = async (action: 'save' | 'validate' | 'revoke') => {
+    setCookieBusy(true);
+    setCookieError('');
+    try {
+      const result = await (action === 'save'
+        ? updateCookie(cookieFormData)
+        : action === 'validate'
+          ? validateCookie()
+          : deleteCookie());
+      if (result.status !== (action === 'revoke' ? 204 : 200) || result.error) {
+        throw new Error();
+      }
+      setShowCookieForm(false);
+      setCookieFormData('');
+      setRefresh(true);
+    } catch {
+      setCookieError(
+        action === 'save'
+          ? 'Could not verify the new cookies. Check the file format and YouTube session.'
+          : 'Could not complete the request. Check the connection and try again.',
+      );
+    } finally {
+      setCookieBusy(false);
+    }
   };
 
   useEffect(() => {
@@ -538,95 +553,139 @@ const SettingsApplication = () => {
             </details>
             <details className="info-box-item" id="cookie">
               <summary>
-                <strong>Cookie</strong>
-                <span>YouTube sign-in</span>
+                <strong>YouTube access</strong>
+                <span>Cookies and optional PO tokens</span>
               </summary>
               {userConfig.show_help_text && (
                 <div className="help-text">
                   <p>
-                    Importing your cookie will authenticate requests to YT with your user account.
+                    ChannelVault uses your YouTube session for requests that need sign-in. Only
+                    import cookies from an account you control. Treat them like a password.
                   </p>
-                  <ul>
-                    <li>Adding your cookie can avoid your requests getting blocked.</li>
-                    <li>This expects your cookie in Netscape format.</li>
-                    <li>
-                      For automatic cookie import use Tube Archivist Companion{' '}
-                      <a href="https://github.com/tubearchivist/browser-extension" target="_blank">
-                        browser extension
-                      </a>
-                      .
-                    </li>
-                    <li>
-                      The PO Token Provider URL running external to tubearchivist. Make sure to
-                      review{' '}
-                      <a
-                        target="_blank"
-                        href="https://docs.tubearchivist.com/settings/application/#po-token-provider-url"
-                      >
-                        User Guide
-                      </a>
-                    </li>
-                  </ul>
+                  <p>
+                    Paste the contents of a Netscape-format cookie file, then save. Validate checks
+                    the saved session with YouTube. Revoke removes it from ChannelVault.
+                  </p>
                 </div>
               )}
               <div className="settings-box-wrapper">
                 <div>
-                  <p>Use your cookie for yt-dlp</p>
+                  <p>YouTube cookies</p>
                 </div>
                 <div>
                   {response?.cookieState?.cookie_enabled ? (
                     <>
                       <p>
-                        Cookie enabled. Last validation:{' '}
-                        <span className="settings-current">
-                          {response.cookieState.validated_str}
-                        </span>
-                        .
+                        Cookies enabled
+                        {response.cookieState.status !== undefined && (
+                          <span
+                            className={
+                              response.cookieState.status ? 'settings-current' : 'danger-zone'
+                            }
+                          >
+                            {response.cookieState.status
+                              ? ' · Validation passed'
+                              : ' · Validation failed'}
+                            {response.cookieState.validated_str &&
+                              ' · ' + response.cookieState.validated_str}
+                          </span>
+                        )}
                       </p>
                       <div className="button-box">
-                        <button className="danger-button" onClick={handleCookieRevoke}>
+                        <button
+                          className="danger-button"
+                          disabled={cookieBusy}
+                          onClick={() => handleCookieAction('revoke')}
+                        >
                           Revoke
                         </button>
-                        <button onClick={handleCookieValidate}>Validate</button>
+                        <button
+                          disabled={cookieBusy}
+                          onClick={() => handleCookieAction('validate')}
+                        >
+                          Validate
+                        </button>
                       </div>
                     </>
                   ) : (
-                    <p>Cookie disabled</p>
+                    <p>
+                      {response?.cookieState ? 'Cookies disabled' : 'Cookie status unavailable'}
+                    </p>
                   )}
+                  {cookieBusy && <p role="status">Updating YouTube access…</p>}
+                  {cookieError && <p role="alert">{cookieError}</p>}
                   {showCookieForm ? (
                     <>
                       <textarea
                         rows={4}
+                        disabled={cookieBusy}
+                        aria-label="YouTube cookies in Netscape format"
+                        autoComplete="off"
+                        spellCheck={false}
                         value={cookieFormData}
                         onChange={e => {
                           setCookieFormData(e.currentTarget.value);
                         }}
                       />
                       <div className="button-box">
-                        <button onClick={handleCookieUpdate} type="submit">
-                          Submit
+                        <button
+                          onClick={() => handleCookieAction('save')}
+                          disabled={cookieBusy || !cookieFormData.trim()}
+                          type="button"
+                        >
+                          Save cookies
                         </button>
-                        <button onClick={() => setShowCookieForm(false)}>Cancel</button>
+                        <button
+                          disabled={cookieBusy}
+                          onClick={() => {
+                            setCookieError('');
+                            setCookieFormData('');
+                            setShowCookieForm(false);
+                          }}
+                        >
+                          Cancel
+                        </button>
                       </div>
                     </>
                   ) : (
                     <div>
-                      <button onClick={() => setShowCookieForm(true)}>Update Cookie</button>
+                      <button disabled={cookieBusy} onClick={() => setShowCookieForm(true)}>
+                        {response?.cookieState?.cookie_enabled
+                          ? 'Update cookies'
+                          : 'Import cookies'}
+                      </button>
                     </div>
                   )}
                 </div>
               </div>
               <div className="settings-box-wrapper">
                 <div>
-                  <p>PO Token Provider URL</p>
+                  <label htmlFor="po-provider">PO token provider URL (optional)</label>
+                  <p id="po-provider-help">
+                    Leave blank unless you run a trusted BGUtil service. Enter its base URL here.
+                  </p>
+                  {userConfig.show_help_text && (
+                    <p>
+                      YouTube requires a Proof of Origin (PO) token for some requests. This service
+                      supplies tokens to yt-dlp. It works separately from sign-in and has no effect
+                      on playback of saved videos.
+                    </p>
+                  )}
                 </div>
                 <InputConfig
+                  id="po-provider"
+                  describedBy="po-provider-help"
                   type="text"
                   name="downloads.pot_provider_url"
                   value={potProviderUrl}
                   setValue={setPotProviderUrl}
                   oldValue={appSettingsConfig.downloads.pot_provider_url}
-                  updateCallback={handleUpdateConfig}
+                  updateCallback={(name, value) =>
+                    handleUpdateConfig(
+                      name,
+                      typeof value === 'string' ? value.trim() || null : value,
+                    )
+                  }
                 />
               </div>
             </details>

@@ -35,6 +35,7 @@ type Download = {
   channel_name: string;
   duration: string;
   message?: string;
+  blocked_reason?: string;
   published: string | null;
   status: string;
   timestamp: number | null;

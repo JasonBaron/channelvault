@@ -10,7 +10,7 @@ export type ChannelsListResponse = {
 };
 
 const loadChannelList = async (page: number, showSubscribed: boolean | null) => {
-  const searchParams = new URLSearchParams();
+  const searchParams = new URLSearchParams({ inventory: 'true' });
 
   if (page) searchParams.append('page', page.toString());
   if (showSubscribed !== null) {

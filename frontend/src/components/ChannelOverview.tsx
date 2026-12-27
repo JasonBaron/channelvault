@@ -9,7 +9,7 @@ import useIsAdmin from '../functions/useIsAdmin';
 type ChannelOverviewProps = {
   channelId: string;
   channelname: string;
-  channelSubs: number;
+  channelSubs: number | null;
   channelSubscribed: boolean;
   channelThumbUrl: string;
   setRefresh: (status: boolean) => void;

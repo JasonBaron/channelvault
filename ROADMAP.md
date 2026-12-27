@@ -4,6 +4,14 @@ Start with a question most people have when they subscribe to a channel. **Which
 
 Checked items describe the indicated branch or candidate. Test the channel policies on a sample library before promoting the branch. The remaining ideas have no release dates.
 
+## Tube Archivist compatibility
+
+ChannelVault owns the interface, task descriptions and help. Keep upstream credits and links to the original project in About. Label optional third-party integrations clearly. Preserve existing API routes, task identifiers, configuration keys, media paths and index mappings while the two projects share these workflows.
+
+- [x] Replace upstream instructions for YouTube access, channel playlist indexing, imports, filesystem rescans and advanced search with help inside ChannelVault. Keep the optional PO provider and cookie API.
+- [ ] Before replacing the pinned BGUtil plugin, compare it with the maintained provider release using the bundled yt-dlp version. Test an empty provider setting, a configured service, a failed service and both signed-in and anonymous sessions.
+- [ ] Verify the Tube Archivist Companion cookie workflow and existing client integrations on an isolated instance. Test upgrades with a restored library and document any limits before claiming compatibility. Use separate data copies for rollback tests.
+
 ## UI and workflow continuity
 
 This milestone has its own phase numbers, independent of the playback and catalog work below. Preserve existing settings, saved files and URLs as each workflow moves.
@@ -17,14 +25,20 @@ This milestone has its own phase numbers, independent of the playback and catalo
 
 ### UI Phase 2. Channels, selective downloads and retention
 
-- [ ] Inventory accessible uploads independently of subscriptions and downloads. Show saved, queued, excluded and missing counts, local size and most recent download. Label incomplete inventories and only report a coverage percentage against a known total. A catalog scan must never enqueue media by itself.
-- [ ] Let a user copy just the newest **N** eligible videos once, select specific titles, or follow future uploads with a published-on-or-after cutoff. Allow a channel to have a hard saved-video limit as well as a scan limit. When full, pause new additions for review. Never silently delete older files or fill a gap with unwanted older uploads. Preview the exact list before queuing. Test a gaming channel capped at 10 and a channel where early uploads are excluded permanently by date.
-- [ ] Default intentional library deletions to **Do not download again**. Persist exclusions by provider and video ID across channel scans, playlist subscriptions, backfills, retries, restarts and index rebuilds. Check again before transfer. Show the reason and allow explicit restoration. Distinguish a user deletion from unavailable storage, a failed scan or a missing file. Test deletion from a capped channel and rediscovery through another playlist.
+- [x] Show saved counts, indexed size and last download on Channels. Include pending and ignored counts for admins. Preserve known subscriber totals on refresh when YouTube omits the count.
+- [x] Add an inclusive publication cutoff to [channel profiles and overrides](docs/channel-policies.md). Use the same date rules for preview and channel subscription scans.
+- [ ] Inventory accessible uploads independently of subscriptions and downloads. Distinguish exclusions and missing files from ignored items. Label incomplete inventories and only report a coverage percentage against a known total. A catalog scan must never enqueue media by itself.
+- [x] Preview the newest eligible uploads once and queue selected titles. Apply separate per-scan and saved-video limits. Pending items reserve space. Pause at capacity without evicting files.
+- [x] Default intentional library deletions to **Do not download again**. Store provider and video ID in SQLite, enforce exclusions during queueing and before transfer, and allow explicit restoration from About or Settings.
+- [ ] Run the [selective download deployment checks](docs/channel-policies.md#deployment-checks) on a capped gaming channel, a channel with a date cutoff and a playlist containing a deleted video. Verify restart and index rebuild on a test copy.
+- [ ] Add a dedicated option to follow only future uploads and inventory uploads beyond the current scan depth.
 - [ ] Combine profiles, quality, audio, retention, scan depth and download rules in one editor. Explain title, playlist and duration filters with examples and a preview. Inherit global SponsorBlock settings unless overridden. Keep individual archive protection and move bulk protection and profile assignment to Settings.
 - [ ] Surface existing tag and category suggestions when adding or editing channels. Explain each match and require approval by default. Allow optional automatic assignment and opt-in AI suggestions later. Preserve overrides unless a change is confirmed.
-- [ ] Show creator support links where supplied. Preserve last known subscriber totals or show unknown when a refresh omits the count.
+- [ ] Show creator support links where supplied.
 
 ### UI Phase 3. Playlists and synchronization
+
+- [x] Explain the current saved-video requirement on the channel and in Activity. Distinguish the item being checked from finished work in playlist scans and reindex jobs.
 
 - [ ] Enable playlist discovery by default for new channels. Show all accessible playlists on the channel, even with no local videos. Keep metadata discovery, one-time downloads and following new additions separate. Coordinate with playback and library architecture Phase 6.
 - [ ] Play saved videos in order from the thumbnail. Open details from the title. Offer Play all, Resume and Shuffle. Show availability and gaps, explain Subscribe and preserve order, membership and exclusions in plugin sync.
@@ -53,6 +67,7 @@ This milestone has its own phase numbers, independent of the playback and catalo
 - [x] Adapt the [Tube Archivist player](https://github.com/tubearchivist/tubearchivist/commit/40549d39) and [chapter support](https://github.com/tubearchivist/tubearchivist/commit/a912e589). Load enhanced controls on demand. Allow browser controls under Settings > User. Keep the chapter menu available in either mode when actual cues exist.
 - [x] Keep fractional times when indexing, restoring embedded metadata and returning video details. Preserve existing chapters during partial refreshes. Older items without cues still play. No automatic library backfill.
 - [x] Handle missing channel tabs in subscription scans and policy previews. Respect an explicit empty list and disabled content types. Update downloader and notification dependencies.
+- [ ] Investigate intermittent same-tab audio continuing at the original position after a seek and pause. Test chapter jumps, scrubbing and timestamp links with both players. Check that pausing stops all playback and leaving the page stops the previous element. The working HAR and isolated browser checks did not reproduce the failure.
 - [ ] Test a fresh image and a restored v0.6.1 index before promotion. Verify playback, seeking, resume, casting, shortcuts, subtitles, SponsorBlock, playlist advance, vertical clips and audio-only files on desktop and mobile. Confirm notification delivery and the installed yt-dlp version after startup.
 - [ ] Offer a missing-only chapter scan. Prefer local metadata or embedded chapters, then allow selective provider refresh. Show which files were checked and avoid downloading media again.
 

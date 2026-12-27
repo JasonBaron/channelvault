@@ -108,6 +108,13 @@ const handleTimeUpdate =
     }
   };
 
+// React can reattach a ref during the same commit. Only stop detached media.
+function pauseIfRemoved(element: HTMLVideoElement) {
+  queueMicrotask(() => {
+    if (!element.isConnected) element.pause();
+  });
+}
+
 type VideoPlayerProps = {
   video: VideoResponseType;
   sponsorBlock?: SponsorBlockType;
@@ -143,7 +150,10 @@ const VideoPlayer = ({
   // A cached source may already have metadata when Suspense commits the player.
   const attachPlayer = useCallback(
     (element: HTMLVideoElement | null) => {
+      const previous = videoRef.current;
       videoRef.current = element;
+      // Some player wrappers detach refs with null instead of calling cleanup.
+      if (previous && previous !== element) pauseIfRemoved(previous);
       if (!element) return;
       element.volume = preferences.volume;
       const onReady = () => {
@@ -154,7 +164,8 @@ const VideoPlayer = ({
       else element.addEventListener('loadedmetadata', onReady, { once: true });
       return () => {
         element.removeEventListener('loadedmetadata', onReady);
-        videoRef.current = null;
+        pauseIfRemoved(element);
+        if (videoRef.current === element) videoRef.current = null;
       };
     },
     [preferences],

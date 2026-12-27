@@ -222,3 +222,17 @@
   overflow: auto;
   padding: 3px;
 }
+
+.cvp .cvp-choices {
+  max-height: 24rem;
+  overflow: auto;
+  margin: 10px 0;
+}
+.cvp .cvp-choices label {
+  border-bottom: 1px solid var(--edge);
+  cursor: pointer;
+  padding: 8px 0;
+}
+.cvp .cvp-choices input {
+  margin-right: 8px;
+}

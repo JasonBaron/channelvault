@@ -22,6 +22,7 @@ _FIXED = frozenset(
         "/",
         "_aliases",
         "_bulk",
+        "_bulk?refresh=true",
         "_nodes/_all/settings",
         "_pit",
         "_search",

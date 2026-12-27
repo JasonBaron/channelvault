@@ -148,7 +148,10 @@ const ChannelAbout = () => {
 
                     {showDeleteConfirm && (
                       <div className="delete-confirm">
-                        <span>Delete {channel.channel_name} including all videos? </span>
+                        <span>
+                          Delete {channel.channel_name} including all videos? Deleted videos will be
+                          excluded from future downloads.{' '}
+                        </span>
 
                         <Button
                           label="Delete"
@@ -220,20 +223,9 @@ const ChannelAbout = () => {
                   <ul>
                     <li>Autodelete watched after x days overwrites the global setting.</li>
                     <li>
-                      Indexing playlists indexes all playlists from that channel.
-                      <ul>
-                        <li>
-                          Only activate that for channels you care about the playlists. This is
-                          slow.
-                        </li>
-                        <li>
-                          More details{' '}
-                          <a target="_blank" href="https://docs.tubearchivist.com/channels/#about">
-                            here
-                          </a>
-                          .
-                        </li>
-                      </ul>
+                      The scan checks one playlist at a time. ChannelVault saves a playlist only if
+                      it contains a video already in your library. The scan does not download
+                      missing videos or subscribe you to the playlist.
                     </li>
                     <li>
                       Once you click on <i>Configure</i>, this will activate sponsorblock settings.
@@ -264,7 +256,7 @@ const ChannelAbout = () => {
               </div>
               <div className="settings-box-wrapper">
                 <div>
-                  <p>Index playlists</p>
+                  <p>Index channel playlists</p>
                 </div>
                 <ToggleConfig
                   name="index_playlists"

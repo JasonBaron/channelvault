@@ -16,6 +16,7 @@ class DownloadItemSerializer(serializers.Serializer):
     channel_name = serializers.CharField()
     duration = serializers.CharField()
     message = serializers.CharField(required=False)
+    blocked_reason = serializers.CharField(required=False)
     published = serializers.CharField(allow_null=True)
     status = serializers.ChoiceField(
         choices=["pending", "ignore"], required=False

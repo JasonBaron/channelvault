@@ -8,11 +8,12 @@ functionality:
 
 import os
 import shutil
+from contextlib import nullcontext
 from datetime import datetime
 from time import monotonic
 
 from appsettings.src.config import AppConfig
-from channel.src import policies
+from channel.src import admission, policies
 from channel.src.index import YoutubeChannel
 from common.src.env_settings import EnvironmentSettings
 from common.src.es_connect import ElasticWrap, IndexPaginate
@@ -67,6 +68,8 @@ class VideoDownloader(DownloaderBase):
 
     def run_queue(self, auto_only=False) -> tuple[int, int]:
         """setup download queue in redis loop until no more items"""
+        self.paused_channels = set()
+        self.skipped_ids = set()
         downloaded = 0
         failed = 0
         observed = None
@@ -91,7 +94,10 @@ class VideoDownloader(DownloaderBase):
 
             if self._window_closed(video_data["channel_id"]):
                 continue
-            if not self._download(video_data, observed):
+            result = self._download(video_data, observed)
+            if result is None:
+                continue
+            if not result:
                 failed += 1
                 continue
             downloaded += 1
@@ -124,6 +130,38 @@ class VideoDownloader(DownloaderBase):
         return True
 
     def _download(self, video_data, observed, single=False):
+        """Recheck before transfer, including retries and Download now."""
+        cid = video_data["channel_id"]
+        vid = video_data["youtube_id"]
+        cap = admission.limits().get(cid)
+        guard = (
+            admission.lock("transfer-" + cid, wait=False)
+            if cap
+            else nullcontext(True)
+        )
+        with guard as acquired:
+            reason = (
+                admission.blocked(video_data, cap)
+                if acquired
+                else "Channel busy"
+            )
+            if not reason:
+                return self._transfer(video_data, observed, single)
+            print(f"{vid}: skipped, {reason}")
+            stage = {
+                admission.EXCLUDED: "excluded",
+                admission.FULL: "full",
+            }.get(reason, "capacity_unknown")
+            record(self.task, stage, item=vid)
+            if single:
+                self.task.request.cv_skipped = True
+            elif reason == admission.EXCLUDED:
+                self.skipped_ids.add(vid)
+            else:
+                self.paused_channels.add(cid)
+            return None
+
+    def _transfer(self, video_data, observed, single):
         """Download, index and archive one video with history."""
         youtube_id = video_data["youtube_id"]
         channel_id = video_data["channel_id"]
@@ -211,7 +249,11 @@ class VideoDownloader(DownloaderBase):
         book = policies.read_book()
         gates = policies.windows(book)
         self.has_windows = bool(gates)
-        closed = policies.blocked(book)
+        closed = list(policies.blocked(book)) + sorted(
+            getattr(self, "paused_channels", ())
+        )
+        if getattr(self, "skipped_ids", None):
+            must_not_list.append({"ids": {"values": sorted(self.skipped_ids)}})
         if closed:
             must_not_list.append({"terms": {"channel_id": closed}})
         if self.policy_start:

@@ -1,6 +1,7 @@
 """interact with queue items"""
 
-from common.src.es_connect import ElasticWrap
+from channel.src import admission
+from common.src.es_connect import ElasticWrap, IndexPaginate
 
 
 class PendingInteract:
@@ -70,7 +71,32 @@ class PendingInteract:
         }
 
         path = "ta_download/_update_by_query?refresh=true"
-        _, _ = ElasticWrap(path).post(data)
+        if new_status in ("pending", "priority"):
+            if self.status == "ignore":
+                rows = IndexPaginate(
+                    "ta_download",
+                    {
+                        "query": data["query"],
+                        "_source": ["youtube_id", "channel_id"],
+                        "sort": [{"published": {"order": "desc"}}],
+                    },
+                ).get_results()
+                with admission.admit(rows) as (accepted, _):
+                    if accepted:
+                        must_list.append(
+                            {
+                                "ids": {
+                                    "values": [
+                                        v["youtube_id"] for v in accepted
+                                    ]
+                                }
+                            }
+                        )
+                        ElasticWrap(path).post(data)
+                return
+            if ids := admission.excluded_ids():
+                must_not_list.append({"ids": {"values": list(ids)}})
+        ElasticWrap(path).post(data)
 
     def update_status(self):
         """update status of pending item"""

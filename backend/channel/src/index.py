@@ -6,6 +6,7 @@ functionality:
 
 from datetime import datetime
 
+from channel.src.admission import remove_media
 from channel.src.remote_query import get_last_channel_videos
 from common.src.env_settings import EnvironmentSettings
 from common.src.es_connect import ElasticWrap, IndexPaginate
@@ -61,6 +62,9 @@ class YoutubeChannel(YouTubeItem):
 
     def process_youtube_meta(self):
         """extract relevant fields"""
+        subscribers = self.youtube_meta.get("channel_follower_count")
+        if subscribers is None and self.json_data:
+            subscribers = self.json_data.get("channel_subs")
         self.youtube_meta["thumbnails"].reverse()
         channel_name = self.youtube_meta["uploader"] or self.youtube_meta["id"]
         description = self.youtube_meta.get("description") or None
@@ -70,8 +74,7 @@ class YoutubeChannel(YouTubeItem):
             "channel_id": self.youtube_id,
             "channel_last_refresh": int(datetime.now().timestamp()),
             "channel_name": channel_name,
-            "channel_subs": self.youtube_meta.get("channel_follower_count")
-            or 0,
+            "channel_subs": subscribers,
             "channel_subscribed": False,
             "channel_tags": self.youtube_meta.get("tags", []),
             "channel_tabs": self.get_channel_tabs(),
@@ -140,7 +143,7 @@ class YoutubeChannel(YouTubeItem):
         self.json_data = {
             "channel_active": False,
             "channel_last_refresh": int(datetime.now().timestamp()),
-            "channel_subs": fallback.get("channel_follower_count") or 0,
+            "channel_subs": fallback.get("channel_follower_count"),
             "channel_name": fallback["uploader"],
             "channel_id": self.youtube_id,
             "channel_subscribed": False,
@@ -199,7 +202,7 @@ class YoutubeChannel(YouTubeItem):
         print(f"{self.youtube_id}: index all playlists")
         self.get_from_es()
         channel_name = self.json_data["channel_name"]
-        self.task.send_progress([f"{channel_name}: Looking for Playlists"])
+        self.task.send_progress([f"Finding playlists for {channel_name}"])
         self.get_all_playlists()
         if not self.all_playlists:
             print(f"{self.youtube_id}: no playlists found.")
@@ -233,10 +236,11 @@ class YoutubeChannel(YouTubeItem):
         """send notification"""
         channel_name = self.json_data["channel_name"]
         message = [
-            f"{channel_name}: Scanning channel for playlists",
-            f"Progress: {idx + 1}/{total}",
+            f"{channel_name} · Checking playlist {idx + 1} of {total}",
+            "Only playlists with saved videos are indexed.",
         ]
-        self.task.send_progress(message, progress=(idx + 1) / total)
+        # The current playlist has not been checked yet.
+        self.task.send_progress(message, progress=idx / total)
 
     def _index_single_playlist(self, playlist):
         """add single playlist if needed"""
@@ -308,9 +312,31 @@ class ChannelDelete(YouTubeItem):
         """delete channel and all videos"""
         folder_path = self._get_folder_path()
         print(f"{self.youtube_id}: delete all media files")
+        videos = IndexPaginate(
+            "ta_video",
+            {
+                "query": {"term": {"channel.channel_id": self.youtube_id}},
+                "_source": ["youtube_id", "title", "media_url"],
+            },
+        ).get_results()
+        titles = {
+            row["youtube_id"]: row.get("title")
+            for row in videos
+            if row.get("media_url")
+            == f"{self.youtube_id}/{row['youtube_id']}.mp4"
+        }
         try:
             for entry in folder_path.iterdir():
-                entry.unlink()
+                if (
+                    entry.suffix == ".mp4"
+                    and entry.stem in titles
+                    and not entry.is_symlink()
+                ):
+                    remove_media(
+                        entry, self.youtube_id, entry.stem, titles[entry.stem]
+                    )
+                else:
+                    entry.unlink()
             folder_path.rmdir()
         except FileNotFoundError:
             print(f"no videos found for {folder_path}")

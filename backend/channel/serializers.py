@@ -43,7 +43,7 @@ class ChannelSerializer(serializers.Serializer):
     channel_last_refresh = serializers.CharField()
     channel_name = serializers.CharField()
     channel_overwrites = ChannelOverwriteSerializer(required=False)
-    channel_subs = serializers.IntegerField()
+    channel_subs = serializers.IntegerField(allow_null=True, default=None)
     channel_subscribed = serializers.BooleanField()
     channel_tags = serializers.ListField(
         child=serializers.CharField(), required=False
@@ -56,15 +56,33 @@ class ChannelSerializer(serializers.Serializer):
     _score = serializers.IntegerField(required=False)
 
 
+class ChannelInventorySerializer(serializers.Serializer):
+    """Optional counts from the local indexes."""
+
+    saved = serializers.IntegerField(required=False)
+    media_size = serializers.IntegerField(required=False)
+    last_download_ms = serializers.IntegerField(required=False)
+    queued = serializers.IntegerField(required=False)
+    ignored = serializers.IntegerField(required=False)
+
+
+class ChannelListItemSerializer(ChannelSerializer):
+    """Inventory is only available on the channel list."""
+
+    inventory = ChannelInventorySerializer(required=False)
+
+
 class ChannelListSerializer(serializers.Serializer):
     """serialize channel list"""
 
-    data = ChannelSerializer(many=True)
+    data = ChannelListItemSerializer(many=True)
     paginate = PaginationSerializer()
 
 
 class ChannelListQuerySerializer(serializers.Serializer):
     """serialize list query"""
+
+    inventory = serializers.BooleanField(default=False)
 
     filter = serializers.ChoiceField(
         choices=["subscribed", "unsubscribed"], required=False

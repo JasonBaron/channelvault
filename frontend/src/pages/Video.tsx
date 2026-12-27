@@ -39,7 +39,6 @@ import useIsAdmin from '../functions/useIsAdmin';
 import ToggleConfig from '../components/ToggleConfig';
 import { PlaylistType } from '../api/loader/loadPlaylistById';
 import { useAppSettingsStore } from '../stores/AppSettingsStore';
-import updateDownloadQueueStatusById from '../api/actions/updateDownloadQueueStatusById';
 import { FileSizeUnits } from '../api/actions/updateUserConfig';
 import { useUserConfigStore } from '../stores/UserConfigStore';
 import NotFound from './NotFound';
@@ -118,6 +117,8 @@ const Video = () => {
     localStorage.getItem('playlistIdForAutoplay') ?? '',
   );
   const [descriptionExpanded, setDescriptionExpanded] = useState(false);
+  const [excludeDeleted, setExcludeDeleted] = useState(true);
+  const [deleteError, setDeleteError] = useState('');
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showAddToPlaylist, setShowAddToPlaylist] = useState(false);
   const [refreshVideoList, setRefreshVideoList] = useState(false);
@@ -353,31 +354,44 @@ const Video = () => {
                     <Button
                       label="Delete Video"
                       id="delete-item"
-                      onClick={() => setShowDeleteConfirm(!showDeleteConfirm)}
+                      onClick={() => {
+                        setExcludeDeleted(true);
+                        setDeleteError('');
+                        setShowDeleteConfirm(true);
+                      }}
                     />
                   )}
 
                   {showDeleteConfirm && (
                     <div className="delete-confirm">
-                      <span>Are you sure? </span>
-
+                      <span>Delete this video permanently?</span>
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={excludeDeleted}
+                          onChange={e => setExcludeDeleted(e.target.checked)}
+                        />
+                        Do not download again
+                      </label>
                       <Button
                         label="Delete"
                         className="danger-button"
                         onClick={async () => {
-                          await deleteVideo(videoId);
-                          navigate(Routes.Channel(video.channel.channel_id));
+                          try {
+                            const response = await deleteVideo(videoId, excludeDeleted);
+                            if (response.status === 204) {
+                              navigate(Routes.Channel(video.channel.channel_id));
+                              return;
+                            }
+                          } catch {
+                            // The server may have completed the request.
+                          }
+                          setDeleteError(
+                            'Could not confirm deletion. Check the library before retrying.',
+                          );
                         }}
                       />
-                      <Button
-                        label="Delete and Ignore"
-                        className="danger-button"
-                        onClick={async () => {
-                          await deleteVideo(videoId);
-                          await updateDownloadQueueStatusById(videoId, 'ignore-force');
-                          navigate(Routes.Channel(video.channel.channel_id));
-                        }}
-                      />
+                      {deleteError && <p role="alert">{deleteError}</p>}
                       <Button
                         label="Cancel"
                         onClick={() => setShowDeleteConfirm(!showDeleteConfirm)}

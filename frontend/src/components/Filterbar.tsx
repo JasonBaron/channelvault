@@ -362,8 +362,9 @@ const Filterbar = ({
           onConfirm={confirmDelete}
         >
           <p>
-            This permanently deletes video files, indexed captions and comments for everyone. This
-            cannot be undone.
+            This permanently deletes video files, indexed captions and comments for everyone.
+            Deleted videos are excluded from future downloads until you allow them again in
+            Settings.
           </p>
           <ul>
             {review.map(v => (

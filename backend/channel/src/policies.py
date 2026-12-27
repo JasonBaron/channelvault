@@ -3,6 +3,7 @@
 import json
 import re
 from copy import deepcopy
+from datetime import date
 from typing import LiteralString
 from uuid import uuid4
 
@@ -19,6 +20,8 @@ HD = "bv[height<=1080]+ba/b[height<=1080]"
 KEEP = {"mode": "forever", "value": 0, "protect": True}
 BASE = {
     "days": 0,
+    "published_from": "",
+    "saved_limit": 0,
     "limit": 0,
     "videos": True,
     "shorts": True,
@@ -121,7 +124,10 @@ def validate_retention(value):
 
 
 def validate(rules):
-    require(isinstance(rules, dict) and set(rules) == set(BASE))
+    require(isinstance(rules, dict))
+    # Fill in fields added after the initial policy release.
+    rules = {"published_from": "", "saved_limit": 0, **rules}
+    require(set(rules) == set(BASE))
     for key, initial in BASE.items():
         value = rules[key]
         if key == "retention":
@@ -143,6 +149,12 @@ def validate(rules):
         not rules["maximum"] or rules["minimum"] <= rules["maximum"],
         "Check the duration range.",
     )
+    if cutoff := rules["published_from"]:
+        try:
+            valid_date = date.fromisoformat(cutoff).isoformat() == cutoff
+        except ValueError:
+            valid_date = False
+        require(valid_date, "Use a valid publication date (YYYY-MM-DD).")
     s = rules["schedule"]
     require(
         set(s) == set(BASE["schedule"])
@@ -167,7 +179,7 @@ def effective(book, channel):
         if link.get("profile")
         else BASE
     )
-    return {**source, **link.get("overrides", {})}
+    return {**BASE, **source, **link.get("overrides", {})}
 
 
 def assigned(book, channel):

@@ -88,7 +88,7 @@ RESYNC_METADATA: TaskItemConfig = {
 }
 
 INDEX_PLAYLISTS: TaskItemConfig = {
-    "title": "Index Channel Playlist",
+    "title": "Index channel playlists",
     "group": "channel:indexplaylist",
     "api_start": False,
     "api_stop": False,
