@@ -13,7 +13,7 @@ django.setup()
 from channel import policy_api
 from channel.src.index import YoutubeChannel
 from channel.views import ChannelApiListView
-from download.src import channel_order, subscriptions, queue
+from download.src import channel_order, queue, subscriptions
 from rest_framework.test import APIRequestFactory, force_authenticate
 from task import tasks
 

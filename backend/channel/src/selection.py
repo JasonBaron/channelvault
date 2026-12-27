@@ -57,6 +57,16 @@ def access_reason(p, item):
     return ""
 
 
+def date_reason(p, when, now, cutoff):
+    if (p["days"] or cutoff is not None) and not when:
+        return "Unknown upload date"
+    if cutoff is not None and when < cutoff:
+        return "Before publication cutoff"
+    if p["days"] and now - when > p["days"] * 86400:
+        return "Outside date range"
+    return ""
+
+
 def reason(p, item, local, when, now, cutoff):
     if when > now:
         return "Upcoming or live"
@@ -71,12 +81,8 @@ def reason(p, item, local, when, now, cutoff):
             return "Upload time unavailable"
         if when <= since:
             return "Published before following"
-    if (p["days"] or cutoff is not None) and not when:
-        return "Unknown upload date"
-    if cutoff is not None and when < cutoff:
-        return "Before publication cutoff"
-    if p["days"] and now - when > p["days"] * 86400:
-        return "Outside date range"
+    if issue := date_reason(p, when, now, cutoff):
+        return issue
     return "" if p.get("follow_since") else content_reason(p, item, local)
 
 
@@ -100,8 +106,7 @@ def content_reason(p, item, local):
     return ""
 
 
-def choose(p, items, known, now=None, channel=None):
-    now = int(time()) if now is None else now
+def newest_first(p, items, known):
     rows = []
     seen = set()
     for entry in items:
@@ -115,21 +120,31 @@ def choose(p, items, known, now=None, channel=None):
             when = timestamp(entry.get("timestamp"))
         rows.append((when, entry, local))
     rows.sort(key=lambda entry: -entry[0])
+    return rows
+
+
+def count_occupied(known, channel):
+    occupied = 0
+    for row in known.values():
+        owner = row.get("channel_id") or (row.get("channel") or {}).get(
+            "channel_id"
+        )
+        if owner and channel and owner != channel:
+            continue
+        if row.get("_state") in ("Saved", "Queued"):
+            occupied += 1
+    return occupied
+
+
+def choose(p, items, known, now=None, channel=None):
+    now = int(time()) if now is None else now
+    rows = newest_first(p, items, known)
     chosen = []
     report = []
     slots = 0
     cap = p.get("saved_limit", 0)
     window = min(filter(None, (cap, p["limit"])), default=0)
-    occupied = 0
-    if cap:
-        for row in known.values():
-            owner = row.get("channel_id") or (row.get("channel") or {}).get(
-                "channel_id"
-            )
-            if owner and channel and owner != channel:
-                continue
-            if row.get("_state") in ("Saved", "Queued"):
-                occupied += 1
+    occupied = count_occupied(known, channel) if cap else 0
     cutoff = None
     if p.get("published_from"):
         cutoff = date_timestamp(p["published_from"], "%Y-%m-%d")

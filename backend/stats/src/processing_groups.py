@@ -131,7 +131,7 @@ def search(term, book):
 
 
 def channel_suggestion(channel, groups, profiles):
-    """Use the existing group rules. Conflicting local matches require review."""
+    """Reuse group rules. Conflicting matches need review."""
     cid = channel["channel_id"]
     query = {
         "size": 20,

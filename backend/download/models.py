@@ -44,6 +44,6 @@ class DownloadAttempt(models.Model):
 
 
 class DownloadRunState(models.Model):
-    """Single active worker and ordered manual selections on the cache volume."""
+    """One active worker and ordered requests on the cache volume."""
 
     state = models.JSONField(default=dict)

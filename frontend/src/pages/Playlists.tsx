@@ -15,6 +15,7 @@ import useIsAdmin from '../functions/useIsAdmin';
 import { useUserConfigStore } from '../stores/UserConfigStore';
 import Notifications from '../components/Notifications';
 import PlaylistChannels from '../components/PlaylistChannels';
+import { HiddenPlaylists } from '../components/PlaylistManagement';
 import PlaylistScope from '../components/PlaylistScope';
 import { ApiResponseType } from '../functions/APIClient';
 import LayoutPicker from '../components/LayoutPicker';
@@ -43,15 +44,18 @@ const Playlists = () => {
 
   const viewStyle = userConfig.view_style_playlist;
   const [params, setParams] = useSearchParams();
+  const showHidden = params.get('hidden') === 'true';
   const scope = params.get('subscribed') === 'all' ? null : params.get('subscribed') !== 'false';
   const channels = useMemo(() => [...new Set(params.getAll('channel').filter(Boolean))], [params]);
   const [failed, setFailed] = useState(false);
   const pageFilters = new URLSearchParams(params);
   pageFilters.delete('page');
 
-  function filter(value: boolean | null, ids: string[]) {
+  function filter(value: boolean | null, ids: string[], hidden = showHidden) {
     const next = new URLSearchParams(params);
     next.delete('page');
+    if (hidden) next.set('hidden', 'true');
+    else next.delete('hidden');
     next.delete('channel');
     next.set('subscribed', value === null ? 'all' : String(value));
     ids.forEach(id => next.append('channel', id));
@@ -60,10 +64,17 @@ const Playlists = () => {
 
   useEffect(() => {
     let cancelled = false;
-    void loadPlaylistList({ page: currentPage, subscribed: scope, channel: channels })
+    void loadPlaylistList({ showHidden, page: currentPage, subscribed: scope, channel: channels })
       .then(playlist => {
         if (cancelled) return;
         if (playlist.status !== 200 || !playlist.data) throw Error();
+        if (
+          currentPage > 1 &&
+          !playlist.data.data?.length &&
+          playlist.data.paginate?.last_page !== undefined
+        ) {
+          setCurrentPage(0);
+        }
         setFailed(false);
         setPlaylistResponse(playlist);
       })
@@ -81,7 +92,7 @@ const Playlists = () => {
     return () => {
       cancelled = true;
     };
-  }, [revision, scope, channels, currentPage]);
+  }, [revision, scope, channels, currentPage, showHidden]);
 
   return (
     <>
@@ -177,6 +188,12 @@ const Playlists = () => {
               selected={channels}
               change={ids => filter(scope, ids)}
             />
+            <HiddenPlaylists
+              rules={playlistResponseData?.hidden_rules}
+              show={showHidden}
+              toggle={() => filter(scope, channels, !showHidden)}
+              refresh={() => setRefresh(true)}
+            />
           </div>
           <LayoutPicker playlist />
         </div>
@@ -189,7 +206,11 @@ const Playlists = () => {
               </button>
             </p>
           ) : (
-            <PlaylistList playlistList={playlistList} setRefresh={setRefresh} />
+            <PlaylistList
+              playlistList={playlistList}
+              rules={playlistResponseData?.hidden_rules}
+              setRefresh={setRefresh}
+            />
           )}
         </div>
       </div>

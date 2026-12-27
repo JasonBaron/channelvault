@@ -2,7 +2,10 @@ import { PaginationType } from '../../components/Pagination';
 import APIClient from '../../functions/APIClient';
 import { PlaylistType } from './loadPlaylistById';
 
+import type { HiddenRule } from '../../components/PlaylistManagement';
+
 export type PlaylistsResponseType = {
+  hidden_rules?: HiddenRule[];
   data?: PlaylistType[];
   paginate?: PaginationType;
 };
@@ -14,11 +17,19 @@ type LoadPlaylistListProps = {
   page?: number | undefined;
   subscribed?: boolean | null;
   type?: PlaylistCategoryType;
+  showHidden?: boolean;
 };
 
-const loadPlaylistList = async ({ channel, page, subscribed, type }: LoadPlaylistListProps) => {
+const loadPlaylistList = async ({
+  channel,
+  page,
+  subscribed,
+  type,
+  showHidden,
+}: LoadPlaylistListProps) => {
   const searchParams = new URLSearchParams();
 
+  if (showHidden !== undefined) searchParams.set('visibility', showHidden ? 'all' : 'visible');
   if (channel) {
     for (const id of Array.isArray(channel) ? channel : [channel])
       searchParams.append('channel', id);

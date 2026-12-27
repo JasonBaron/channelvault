@@ -160,6 +160,89 @@ def queue_newest(book, data):
     return {"task_id": job.id}
 
 
+def exclusion_page(request):
+    entries = admission.exclusions().order_by("-pk")
+    if cid := request.query_params.get("channel"):
+        entries = entries.filter(channel_id=cid)
+    if before := request.query_params.get("before"):
+        if not before.isascii() or not before.isdigit() or len(before) > 18:
+            return Response({"error": "Invalid page."}, status=400)
+        entries = entries.filter(pk__lt=int(before))
+    rows = list(
+        entries.values("id", "channel_id", "video_id", "title", "created_at")[
+            :51
+        ]
+    )
+    return Response(
+        {"rows": rows[:50], "more": len(rows) > 50},
+        headers={"Cache-Control": "private, no-store"},
+    )
+
+
+def scan_channel(data):
+    from task.tasks import update_subscribed
+
+    cid = data.get("channel")
+    require(
+        get_channel(cid).get("channel_subscribed"),
+        "Subscribe before scanning or use " "Download newest videos once.",
+    )
+    rules = effective(read_book(), cid)
+    require(
+        rules["schedule"]["mode"] != "manual",
+        "Manual imports only. Use Download newest videos once.",
+    )
+    task = update_subscribed.delay(channel_id=cid)
+    return Response({"task_id": task.id})
+
+
+def validate_channels(data):
+    ids = data.get("channels")
+    require(isinstance(ids, list) and 0 < len(ids) <= 100)
+    available = {c["channel_id"] for c in get_channels(False, ["channel_id"])}
+    require(
+        all(isinstance(c, str) and c in available for c in ids),
+        "Reload the channel list.",
+    )
+
+
+def save_settings(data):
+    if data.get("action") in ("apply", "bulk_archive"):
+        validate_channels(data)
+    if data.get("action") in ("archive", "assign"):
+        get_channel(data.get("channel"))
+        if data["action"] == "assign" and "comment_limit" in data:
+            with admission.lock(f"comments-{data['channel']}"):
+                return Response(update(data))
+    return Response(update(data))
+
+
+def restore_exclusion(data):
+    require(type(data.get("id")) is int and 0 < data["id"] < 2**63)
+    require(isinstance(data.get("video_id"), str))
+    removed, _ = (
+        admission.exclusions()
+        .filter(pk=data["id"], video_id=data["video_id"])
+        .delete()
+    )
+    require(removed == 1, "Exclusion changed. Reload the list.")
+    return Response({"restored": data["video_id"]})
+
+
+def policy_action(data):
+    if data.get("action") == "scan":
+        return scan_channel(data)
+    if data.get("action") == "newest":
+        return Response(newest(read_book(), data))
+    if data.get("action") == "queue_newest":
+        return Response(queue_newest(read_book(), data))
+    if data.get("action") == "restore":
+        return restore_exclusion(data)
+    if data.get("action") in ("preview", "retention"):
+        return Response({"rows": preview(read_book(), data)})
+    return save_settings(data)
+
+
 class PolicyView(ApiBaseView):
     """Manage policy settings and preview subscription scans."""
 
@@ -185,26 +268,7 @@ class PolicyView(ApiBaseView):
                     {"error": "Profile suggestions unavailable."}, status=400
                 )
         if request.query_params.get("exclusions") == "1":
-            entries = admission.exclusions().order_by("-pk")
-            if cid := request.query_params.get("channel"):
-                entries = entries.filter(channel_id=cid)
-            if before := request.query_params.get("before"):
-                if (
-                    not before.isascii()
-                    or not before.isdigit()
-                    or len(before) > 18
-                ):
-                    return Response({"error": "Invalid page."}, status=400)
-                entries = entries.filter(pk__lt=int(before))
-            rows = list(
-                entries.values(
-                    "id", "channel_id", "video_id", "title", "created_at"
-                )[:51]
-            )
-            return Response(
-                {"rows": rows[:50], "more": len(rows) > 50},
-                headers={"Cache-Control": "private, no-store"},
-            )
+            return exclusion_page(request)
         if request.query_params.get("queue") == "1":
             book = read_book()
             order = book.get("queue_order", DEFAULT_QUEUE)
@@ -245,54 +309,7 @@ class PolicyView(ApiBaseView):
         try:
             data = request.data
             require(isinstance(data, dict))
-            if data.get("action") == "scan":
-                from task.tasks import update_subscribed
-
-                cid = data.get("channel")
-                require(
-                    get_channel(cid).get("channel_subscribed"),
-                    "Subscribe before scanning or use Download newest videos once.",
-                )
-                rules = effective(read_book(), cid)
-                require(
-                    rules["schedule"]["mode"] != "manual",
-                    "Manual imports only. Use Download newest videos once.",
-                )
-                task = update_subscribed.delay(channel_id=cid)
-                return Response({"task_id": task.id})
-            if data.get("action") == "newest":
-                return Response(newest(read_book(), data))
-            if data.get("action") == "queue_newest":
-                return Response(queue_newest(read_book(), data))
-            if data.get("action") == "restore":
-                require(type(data.get("id")) is int and 0 < data["id"] < 2**63)
-                require(isinstance(data.get("video_id"), str))
-                removed, _ = (
-                    admission.exclusions()
-                    .filter(pk=data["id"], video_id=data["video_id"])
-                    .delete()
-                )
-                require(removed == 1, "Exclusion changed. Reload the list.")
-                return Response({"restored": data["video_id"]})
-            if data.get("action") in ("preview", "retention"):
-                return Response({"rows": preview(read_book(), data)})
-            if data.get("action") in ("apply", "bulk_archive"):
-                ids = data.get("channels")
-                require(isinstance(ids, list) and 0 < len(ids) <= 100)
-                available = {
-                    c["channel_id"]
-                    for c in get_channels(False, ["channel_id"])
-                }
-                require(
-                    all(isinstance(c, str) and c in available for c in ids),
-                    "Reload the channel list.",
-                )
-            if data.get("action") in ("archive", "assign"):
-                get_channel(data.get("channel"))
-                if data["action"] == "assign" and "comment_limit" in data:
-                    with admission.lock(f"comments-{data['channel']}"):
-                        return Response(update(data))
-            return Response(update(data))
+            return policy_action(data)
         except ScanUnavailable:
             return Response(
                 {"error": "Could not read channel uploads. Try again later."},

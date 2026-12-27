@@ -11,9 +11,10 @@ django.setup()
 
 import pytest
 from download import views
-from download.src import download_now, yt_dlp_handler as handler
-from task import tasks
+from download.src import download_now
+from download.src import yt_dlp_handler as handler
 from rest_framework.test import APIRequestFactory, force_authenticate
+from task import tasks
 
 pytestmark = pytest.mark.django_db
 

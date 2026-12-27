@@ -174,7 +174,7 @@ class Comments:
         return cleaned_comment
 
     def upload_comments(self, restore=False):
-        """Recheck channel policy after extraction and serialize with purges."""
+        """Recheck policy after extraction and serialize with purges."""
         cid = self.json_data["comment_channel_id"]
         with lock(f"comments-{cid}"):
             if not cid or video_owner(self.youtube_id) != cid:
@@ -225,7 +225,7 @@ class Comments:
         """update comments from youtube"""
         self.build_json()
         if self.json_data and self.comments_format:
-            # PUT replaces atomically. Preserve the old record on an empty refresh.
+            # PUT replaces atomically. Keep old data on empty refresh.
             self.upload_comments()
 
 

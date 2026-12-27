@@ -85,7 +85,8 @@ def apply_batch(rows, action):
     if any(row["_index"] != expected for row in rows):
         raise IndexFailure
     for start in range(0, len(rows), BATCH):
-        batch = rows[start : start + BATCH]
+        end = start + BATCH
+        batch = rows[start:end]
         lines = []
         for row in batch:
             lines.append(json.dumps({action: row}))
@@ -186,7 +187,8 @@ class ChannelCommentsView(ApiBaseView):
         except (RequestException, IndexFailure, KeyError, OSError, ValueError):
             return Response(
                 {
-                    "error": "Could not verify the index. Changes may be partial. Preview again before retrying."
+                    "error": "Index check failed. Changes may be partial. "
+                    "Preview again before retrying."
                 },
                 status=502,
             )

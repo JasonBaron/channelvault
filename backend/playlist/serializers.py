@@ -41,10 +41,17 @@ class PlaylistSerializer(serializers.Serializer):
     _score = serializers.IntegerField(required=False)
 
 
+class HiddenRuleSerializer(serializers.Serializer):
+    kind = serializers.ChoiceField(choices=["channel", "playlist"])
+    target = serializers.CharField()
+    label = serializers.CharField()
+
+
 class PlaylistListSerializer(serializers.Serializer):
     """serialize list of playlists"""
 
     data = PlaylistSerializer(many=True)
+    hidden_rules = HiddenRuleSerializer(many=True, required=False)
     paginate = PaginationSerializer()
 
 
@@ -55,6 +62,9 @@ class PlaylistListQuerySerializer(serializers.Serializer):
         child=serializers.CharField(),
         required=False,
         help_text="Repeat channel for playlists from any selected channel.",
+    )
+    visibility = serializers.ChoiceField(
+        choices=["visible", "all"], required=False
     )
     subscribed = serializers.BooleanField(required=False, allow_null=True)
     type = serializers.ChoiceField(

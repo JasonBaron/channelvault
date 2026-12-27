@@ -2,8 +2,15 @@
 
 from django.urls import path
 from playlist import views
+from playlist.management_api import RemoveImportView, VisibilityView
 
 urlpatterns = [
+    path("visibility/", VisibilityView.as_view(), name="playlist-visibility"),
+    path(
+        "<slug:playlist_id>/remove/",
+        RemoveImportView.as_view(),
+        name="playlist-remove-import",
+    ),
     path(
         "",
         views.PlaylistApiListView.as_view(),

@@ -3,7 +3,7 @@
 # flake8: noqa: E402
 import json
 import os
-from unittest.mock import patch, MagicMock
+from unittest.mock import MagicMock, patch
 
 import django
 import pytest
@@ -17,7 +17,6 @@ from channel.views import ChannelApiListView
 from common.src.search_processor import SearchProcess
 from rest_framework.test import APIRequestFactory, force_authenticate
 from stats.src.processing_groups import DEFAULTS, channel_suggestion
-
 
 CID = "UC" + "a" * 22
 OTHER = "UC" + "b" * 22

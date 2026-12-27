@@ -20,7 +20,7 @@ from video.src.constants import VideoTypeEnum
 
 
 class ScanLog:
-    """yt-dlp may return the first pages even when continuation requests fail."""
+    """Continuation failures can leave only the first pages."""
 
     incomplete = False
 
@@ -155,7 +155,8 @@ def classify(cid, rows, progress):
     ids = list(rows)
     excluded = excluded_ids(ids)
     for offset in range(0, len(ids), 500):
-        batch = ids[offset : offset + 500]
+        end = offset + 500
+        batch = ids[offset:end]
         progress(f"Checking files and queue · {offset} of {len(ids)} checked")
         saved = lookup("ta_video", batch, ["media_url", "channel.channel_id"])
         queue = lookup("ta_download", batch, ["status", "message"])
@@ -241,4 +242,5 @@ def report(cid, state, page):
     if state:
         rows = [row for row in rows if row["state"] == state]
     start = (page - 1) * 25
-    return {**snapshot, "matches": len(rows), "rows": rows[start : start + 25]}
+    end = start + 25
+    return {**snapshot, "matches": len(rows), "rows": rows[start:end]}

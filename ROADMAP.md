@@ -57,8 +57,9 @@ Local checks covered a 500-upload selection, two simulated 5,000-upload inventor
 ### UI Phase 3. Playlists and synchronization
 
 - [x] Filter [playlists](docs/channel-policies.md#playlist-discovery) by subscription status and one or more channels across the full index. Search by name or channel ID. Preserve selection through pagination and reload. Use consistent thumbnail dimensions in compact rows.
-- [ ] Hide individual playlists or every playlist from a channel by default, including future discoveries. Persist exclusions across scans and restarts. Offer **Show hidden** and a way to restore visibility. Keep subscriptions, downloads and saved videos unchanged.
-- [ ] Let admins delete imported playlists from the local catalog. Preview affected subscriptions and memberships, confirm removal and preserve saved videos, other playlists and the original YouTube playlist. Explain rediscovery on the next scan and offer persistent hiding.
+- [x] [Hide imported playlists](docs/channel-policies.md#hide-or-delete-imported-playlists) individually or by channel for your account. Include future discoveries and restore each rule independently. Hiding leaves subscriptions and downloads unchanged.
+- [x] Let admins preview and remove an imported playlist from the shared catalog and end its subscription while preserving videos, queued downloads and other playlists. Scanning can rediscover it.
+- [ ] Check hide, restore and deletion on the trial deployment. Include a second account, overlapping rules, a playlist with missing videos and a video shared by two playlists.
 - [ ] Add optional tag, age and size filters. Distinguish the playlist date from the last local refresh, and saved media size from the number of entries.
 
 - [x] Show playlist publication and YouTube update dates separately from the local refresh. Label the date range of saved videos when the publication date is unavailable.

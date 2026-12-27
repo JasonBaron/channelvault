@@ -316,9 +316,12 @@ def test_queue_and_daily_wake():
     assign(schedule={"mode": "window", "start": start, "end": "06:00"})
     assert PeriodicTask.objects.get(name=p.PREFIX + start).crontab.hour == "1"
     obj = object.__new__(worker.VideoDownloader)
-    with patch.object(
-        worker.channel_order, "next_item", return_value=False
-    ) as select, patch.object(p, "blocked", return_value=[CID]):
+    with (
+        patch.object(
+            worker.channel_order, "next_item", return_value=False
+        ) as select,
+        patch.object(p, "blocked", return_value=[CID]),
+    ):
         assert obj._get_next(False) is False
         query = select.call_args.args[0]["bool"]
         assert {"terms": {"channel_id": [CID]}} in query["must_not"]
@@ -360,9 +363,11 @@ def test_archive_survives_reset_detach_and_legacy_cleanup():
         }
         for i, cid in enumerate([CID, OTHER])
     ]
-    with patch.object(worker, "IndexPaginate") as page, patch.object(
-        worker, "YoutubeVideo"
-    ) as video, patch.object(worker, "PendingList") as queue:
+    with (
+        patch.object(worker, "IndexPaginate") as page,
+        patch.object(worker, "YoutubeVideo") as video,
+        patch.object(worker, "PendingList") as queue,
+    ):
         page.return_value.get_results.return_value = rows
         worker.DownloadPostProcess._auto_delete_watched({})
         video.assert_called_once_with("1")
@@ -449,8 +454,9 @@ def test_bulk_keeps_individual_settings():
 def test_playlist_filter():
     rules = dict(p.BASE, playlists="Ocean")
     items = [dict(id=i, vid_type="videos") for i in ("first", "second")]
-    with patch.object(s, "IndexPaginate") as page, patch.object(
-        s, "get_last_channel_videos", return_value=items
+    with (
+        patch.object(s, "IndexPaginate") as page,
+        patch.object(s, "get_last_channel_videos", return_value=items),
     ):
         page.return_value.get_results.return_value = [
             dict(
@@ -478,14 +484,19 @@ def test_channel_schedule_cannot_escape_global():
 
 
 def test_api_preview_does_not_save_or_enqueue():
-    with patch.object(
-        policy_api, "get_channel", return_value={"channel_tabs": ["videos"]}
-    ), patch.object(policy_api, "IndexPaginate") as page, patch.object(
-        policy_api, "AppConfig"
-    ) as config, patch.object(
-        s,
-        "get_last_channel_videos",
-        return_value=[dict(id="entry", vid_type="videos")],
+    with (
+        patch.object(
+            policy_api,
+            "get_channel",
+            return_value={"channel_tabs": ["videos"]},
+        ),
+        patch.object(policy_api, "IndexPaginate") as page,
+        patch.object(policy_api, "AppConfig") as config,
+        patch.object(
+            s,
+            "get_last_channel_videos",
+            return_value=[dict(id="entry", vid_type="videos")],
+        ),
     ):
         page.return_value.get_results.return_value = []
         config.return_value.config = {"subscriptions": {"channel_size": 10}}

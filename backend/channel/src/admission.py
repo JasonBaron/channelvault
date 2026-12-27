@@ -26,11 +26,11 @@ def excluded_ids(ids=None):
     if ids is None:
         return set(values)
     # Keep large playlist imports within the database parameter limit.
-    return {
-        vid
-        for start in range(0, len(ids), 900)
-        for vid in values.filter(video_id__in=ids[start : start + 900])
-    }
+    excluded = set()
+    for start in range(0, len(ids), 900):
+        end = start + 900
+        excluded.update(values.filter(video_id__in=ids[start:end]))
+    return excluded
 
 
 def remove_media(path, cid, vid, title):
@@ -115,7 +115,7 @@ def blocked(item, cap, reserve=False):
 
 @contextmanager
 def admit(rows):
-    """Serialize capacity checks through the refreshed write for capped batches."""
+    """Hold the capacity lock until the capped batch is visible."""
     caps = limits()
     capped = any(row.get("channel_id") in caps for row in rows)
     with lock("queue") if capped else nullcontext():

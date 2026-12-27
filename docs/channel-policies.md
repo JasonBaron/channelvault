@@ -26,6 +26,16 @@ To prevent future indexing, save **Off** first. Select **Preview purge** and che
 
 The purge affects the local search index only. It leaves media files, embedded metadata, backups and YouTube unchanged. Indexing or restoring a backup can bring comments back. Explicit local imports can restore embedded comments when the channel inherits global settings. Choose **Off** to block that import path.
 
+## Hide or delete imported playlists
+
+In **Playlists** or a channel’s **Playlists** tab, open **Manage** on an imported playlist.
+
+- **Hide playlist** removes the playlist from your normal lists. **Hide all playlists from** a channel also covers future discoveries. These settings apply to your account across restarts. Other accounts, direct links, subscriptions and downloads are unaffected.
+- Select **Show hidden** to include matching hidden items and see your saved rules. Select **Restore** beside a rule to remove it. If both a channel and a playlist are hidden, restore both rules to see that playlist by default. Subscription and channel filters still apply.
+- Admins can choose **Delete playlist** from **Manage** or playlist details. Review the name, subscription and indexed counts, then choose **Cancel** or **Delete playlist only**. This affects everyone. It removes the imported list, its subscription and its links on saved videos. It keeps media files, queued downloads, other playlists and the YouTube original. Refresh and preview again if the playlist changes or the five-minute preview expires.
+
+A later channel scan can import the playlist again. Hide it first if you want it to stay out of your lists. Custom playlists retain their existing deletion controls.
+
 ## Playlist discovery
 
 Open **Channel > Playlists > Scan playlists** for a one-time metadata scan, including playlists with no saved videos. Previously skipped playlists need a new scan. This can take time on large channels. Follow the job log and let the list refresh. The scan does not change the channel’s indexing setting, subscribe to playlists or queue videos.

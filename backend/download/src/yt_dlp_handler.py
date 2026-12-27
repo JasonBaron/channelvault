@@ -70,6 +70,11 @@ class VideoDownloader(DownloaderBase):
         self.obs = False
         self._build_obs()
 
+    def _requested_video(self):
+        if self.immediate and not self.task.is_stopped():
+            return self.immediate.take()
+        return None
+
     def run_queue(self, auto_only=False) -> tuple[int, int]:
         """setup download queue in redis loop until no more items"""
         self.paused_channels = set()
@@ -78,10 +83,9 @@ class VideoDownloader(DownloaderBase):
         failed = 0
         observed = None
         while True:
-            if self.immediate and not self.task.is_stopped():
-                if video := self.immediate.take():
-                    immediate_saved += self.run_followup(video)
-                    continue
+            if video := self._requested_video():
+                immediate_saved += self.run_followup(video)
+                continue
             window = download_window()
             if window and not window["open"]:
                 if not downloaded and not failed:
@@ -102,25 +106,28 @@ class VideoDownloader(DownloaderBase):
 
             if self._window_closed(video_data["channel_id"]):
                 continue
-            if self.immediate:
-                # A request may have arrived during selection or pacing.
-                if video := self.immediate.take(video_data["youtube_id"]):
-                    immediate_saved += self.run_followup(video)
-                    continue
-            result = self._download(video_data, observed)
-            if result is None:
-                continue
-            if not result:
-                failed += 1
-                continue
-            downloaded += 1
+            saved, immediate, errors = self._run_selected(video_data, observed)
+            downloaded += saved
+            immediate_saved += immediate
+            failed += errors
 
         self._post_process(downloaded, failed)
 
         return downloaded + immediate_saved, failed
 
+    def _run_selected(self, video_data, observed):
+        """Return regular saves, immediate saves and failures."""
+        # A request may have arrived during selection or pacing.
+        if self.immediate:
+            if video := self.immediate.take(video_data["youtube_id"]):
+                return 0, self.run_followup(video), 0
+        result = self._download(video_data, observed)
+        if result is None:
+            return 0, 0, 0
+        return (1, 0, 0) if result else (0, 0, 1)
+
     def run_followup(self, video_id):
-        """Keep one video's outcome and turn separate from the rest of the run."""
+        """Track this video separately from the rest of the run."""
         record(self.task, "manual", item=video_id)
         self.interrupted_id = video_id
         self.rotating = False

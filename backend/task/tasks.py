@@ -225,6 +225,16 @@ def download_pending(
     return result
 
 
+def _drain_requests(task, run, downloader):
+    downloaded = 0
+    while not task.is_stopped():
+        video = run.take(close=True)
+        if not video:
+            break
+        downloaded += downloader.run_followup(video)
+    return downloaded
+
+
 def _run_downloads(
     task, run, auto_only, policy_start, resume, single_id, recovered
 ):
@@ -255,12 +265,7 @@ def _run_downloads(
 
         # Also cover clicks during post-processing. Closing and testing the
         # FIFO are one operation so a last-second request gets a worker.
-        while not task.is_stopped():
-            video = run.take(close=True)
-            if not video:
-                break
-            downloaded += downloader.run_followup(video)
-
+        downloaded += _drain_requests(task, run, downloader)
     except VerificationRequired:
         return _verification_retry(
             task, gate, scope, run, downloader.interrupted_id
@@ -497,7 +502,7 @@ def subscribe_to(
 
 
 def _scan_selected(task, ids):
-    """Queue only the requested channels. Never wake the full download queue."""
+    """Queue only the requested channels."""
     added = ChannelSubscription(task=task).find_missing(channel_ids=ids)
     record(task, "queued", added=added)
     return f"Added {added} videos to the queue."

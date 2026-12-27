@@ -110,7 +110,8 @@ def parse_header(text, cid):
     marker = re.search(r"\bvar ytInitialData\s*=\s*", text)
     if not marker:
         return {}
-    data, _ = json.JSONDecoder().raw_decode(text[marker.end() :])
+    start = marker.end()
+    data, _ = json.JSONDecoder().raw_decode(text[start:])
     if get(data, "metadata", "channelMetadataRenderer", "externalId") != cid:
         return {}
     view = get(
@@ -219,7 +220,7 @@ def observe(cid, old, count, header, now):
 
 
 def save(snapshot):
-    """Keep optional evidence in the mounted cache, outside TA index mappings."""
+    """Cache optional evidence separately from TA mappings."""
     try:
         path = snapshot_path(snapshot["id"])
         path.parent.mkdir(parents=True, exist_ok=True)

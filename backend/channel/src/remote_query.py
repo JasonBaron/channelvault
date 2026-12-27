@@ -111,6 +111,19 @@ def checked_results(response, tab, policy_scan):
         raise ScanUnavailable(f"Could not read {tab}. Try again later.")
 
 
+def channel_queries(builder, query_filter):
+    queries = []
+    if query_filter is None or query_filter == VideoTypeEnum.UNKNOWN:
+        queries = builder.build_queries()
+    elif isinstance(query_filter, list):
+        queries = builder.build_queries(vid_types=query_filter)
+    else:
+        query = builder.build_query_type(vid_type=query_filter)
+        if query:
+            queries.append(query)
+    return queries
+
+
 def get_last_channel_videos(
     channel_id: str,
     config: AppConfigType,
@@ -124,16 +137,7 @@ def get_last_channel_videos(
 
     builder = VideoQueryBuilder(config, limit=limit)
 
-    queries = []
-    if query_filter is None or query_filter == VideoTypeEnum.UNKNOWN:
-        queries = builder.build_queries()
-    elif isinstance(query_filter, list):
-        queries = builder.build_queries(vid_types=query_filter)
-    else:
-        query = builder.build_query_type(vid_type=query_filter)
-        if query:
-            queries.append(query)
-
+    queries = channel_queries(builder, query_filter)
     last_videos: list[dict] = []
 
     if not queries:

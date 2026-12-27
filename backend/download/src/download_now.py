@@ -37,7 +37,7 @@ class DownloadRun:
 
     @classmethod
     def prepare_restart(cls):
-        """Before startup cleanup, detach the interrupted worker from its work."""
+        """Detach interrupted work before startup cleanup."""
         cache = RedisArchivist()
         legacy_key = "download:immediate"
         legacy = cache.get_message_dict(legacy_key)

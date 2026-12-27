@@ -23,8 +23,20 @@ class ChannelSubscription:
         self.config = AppConfig().config
         self.task = task
 
+    def _refresh_missing_tabs(self, all_channels):
+        for channel in all_channels:
+            if channel_video_types(channel):
+                continue
+            # Empty cached tabs can come from a failed probe during signup.
+            # Only use freshly confirmed tabs, and still honor disabled depths.
+            if self.task and self.task.is_stopped():
+                return False
+            cid = channel["channel_id"]
+            channel["channel_tabs"] = YoutubeChannel(cid).get_channel_tabs()
+        return True
+
     def find_missing(self, channel_ids=None) -> int:
-        """An explicit selection never expands to the full subscription list."""
+        """Scan only selected channels when given a selection."""
         if self.task:
             self.task.send_progress(["Looking up channels."])
 
@@ -40,15 +52,8 @@ class ChannelSubscription:
         if not all_channels:
             return 0
 
-        for channel in all_channels:
-            if channel_video_types(channel):
-                continue
-            # Empty cached tabs can come from a failed probe during signup.
-            # Only use freshly confirmed tabs, and still honor disabled depths.
-            if self.task and self.task.is_stopped():
-                return 0
-            cid = channel["channel_id"]
-            channel["channel_tabs"] = YoutubeChannel(cid).get_channel_tabs()
+        if not self._refresh_missing_tabs(all_channels):
+            return 0
         all_channel_urls = self._process_channel_urls(all_channels)
         scanned = {item["url"] for item in all_channel_urls}
         for channel in all_channels:

@@ -30,6 +30,20 @@ class PendingInteract:
         path = "ta_download/_delete_by_query?refresh=true"
         _, _ = ElasticWrap(path).post(data=data)
 
+    @staticmethod
+    def _status_script(new_status):
+        if new_status == "priority":
+            source = """
+            ctx._source.status = 'pending';
+            ctx._source.auto_start = true;
+            ctx._source.message = null;
+            """
+        elif new_status == "clear_error":
+            source = "ctx._source.message = null"
+        else:
+            source = f"ctx._source.status = '{new_status}'"
+        return source
+
     def update_bulk(
         self,
         channel_id: str | None,
@@ -54,17 +68,7 @@ class PendingInteract:
             else:
                 must_not_list.append(exists)
 
-        if new_status == "priority":
-            source = """
-            ctx._source.status = 'pending';
-            ctx._source.auto_start = true;
-            ctx._source.message = null;
-            """
-        elif new_status == "clear_error":
-            source = "ctx._source.message = null"
-        else:
-            source = f"ctx._source.status = '{new_status}'"
-
+        source = self._status_script(new_status)
         data = {
             "query": {"bool": {"must": must_list, "must_not": must_not_list}},
             "script": {"source": source, "lang": "painless"},

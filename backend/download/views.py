@@ -113,14 +113,12 @@ class DownloadApiListView(ApiBaseView):
         return Response(serializer.data)
 
     @staticmethod
-    def _up_next(items):
-        """Resolve only off-page manual requests, preserving worker order."""
-        positions = DownloadRun().positions()
-        rows = {row["youtube_id"]: row for row in items}
+    def _load_missing(positions, rows):
         complete = True
         missing = [vid for vid in positions if vid not in rows]
         for start in range(0, len(missing), 500):
-            ids = missing[start : start + 500]
+            end = start + 500
+            ids = missing[start:end]
             query = {"size": len(ids), "query": {"ids": {"values": ids}}}
             try:
                 result, status = ElasticWrap("ta_download/_search").get(
@@ -139,7 +137,14 @@ class DownloadApiListView(ApiBaseView):
             for row in SearchProcess(result).process() or []:
                 if row.get("status") == "pending":
                     rows[row["youtube_id"]] = row
+        return complete
 
+    @staticmethod
+    def _up_next(items):
+        """Resolve only off-page manual requests, preserving worker order."""
+        positions = DownloadRun().positions()
+        rows = {row["youtube_id"]: row for row in items}
+        complete = DownloadApiListView._load_missing(positions, rows)
         if not complete:
             # Keep the original badges, never promote a partial list to #1.
             admission.annotate(items)
@@ -273,6 +278,39 @@ class DownloadApiListView(ApiBaseView):
         return Response(status=204)
 
 
+def request_download(video_id, item):
+    if item.get("status") != "pending" or item.get("youtube_id") != video_id:
+        return Response({"error": "Video is no longer pending."}, status=409)
+    gate = VerificationGate.current()
+    if gate and gate.status():
+        return Response(
+            {"error": "Waiting for YouTube verification."}, status=409
+        )
+    run = DownloadRun()
+    status = run.request(video_id)
+    if status == "requested":
+        try:
+            download_pending.apply_async(
+                kwargs={"single_id": video_id}, task_id=run.job
+            )
+        except Exception:
+            run.release()
+            raise
+    messages = {
+        "requested": "Download requested",
+        "active": "Already downloading",
+        "queued": "Queued after the current download",
+    }
+    return Response(
+        {
+            "task_id": run.job,
+            "status": status,
+            "message": messages[status],
+        },
+        status=202,
+    )
+
+
 class DownloadApiView(ApiBaseView):
     """resolves to /api/download/<video_id>/
     GET: returns metadata dict of an item in the download queue
@@ -365,42 +403,7 @@ class DownloadApiView(ApiBaseView):
                 return Response({"error": reason}, status=409)
 
         if item_status == "now":
-            if (
-                item.get("status") != "pending"
-                or item.get("youtube_id") != video_id
-            ):
-                return Response(
-                    {"error": "Video is no longer pending."}, status=409
-                )
-            gate = VerificationGate.current()
-            if gate and gate.status():
-                return Response(
-                    {"error": "Waiting for YouTube verification."}, status=409
-                )
-            run = DownloadRun()
-            status = run.request(video_id)
-            if status == "requested":
-                try:
-                    download_pending.apply_async(
-                        kwargs={"single_id": video_id}, task_id=run.job
-                    )
-                except Exception:
-                    run.release()
-                    raise
-            messages = {
-                "requested": "Download requested",
-                "active": "Already downloading",
-                "queued": "Queued after the current download",
-            }
-            return Response(
-                {
-                    "task_id": run.job,
-                    "status": status,
-                    "message": messages[status],
-                },
-                status=202,
-            )
-
+            return request_download(video_id, item)
         print(f"{video_id}: change status to {item_status}")
         handler = PendingInteract(video_id, item_status)
         if (

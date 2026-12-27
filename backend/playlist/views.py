@@ -11,6 +11,7 @@ from common.serializers import (
 from common.src.es_connect import ElasticWrap
 from common.views_base import AdminWriteOnly, ApiBaseView
 from drf_spectacular.utils import OpenApiResponse, extend_schema
+from playlist.management_api import apply_visibility
 from playlist.serializers import (
     PlaylistBulkAddSerializer,
     PlaylistChannelQuerySerializer,
@@ -32,7 +33,7 @@ from user.src.user_config import UserConfig
 
 
 def add_saved_upload_dates(playlists):
-    """One optional lookup per page for playlists without a publication date."""
+    """Look up saved dates once per page when publication is unknown."""
     filters = {}
     for index, playlist in enumerate(playlists):
         if playlist.get("playlist_published"):
@@ -87,7 +88,7 @@ def add_saved_upload_dates(playlists):
 
 
 class PlaylistChannelsView(ApiBaseView):
-    """List distinct owners across the playlist index, including unsubscribed channels."""
+    """List all indexed playlist owners regardless of subscription."""
 
     page_size = 250
 
@@ -188,8 +189,13 @@ class PlaylistApiListView(ApiBaseView):
             error = ErrorResponseSerializer({"error": str(err)})
             return Response(error.data, status=400)
 
+        rules = apply_visibility(
+            request.user, validated_query.get("visibility"), data
+        )
         self.data = data
         self.get_document_list(request)
+        if rules is not None:
+            self.response["hidden_rules"] = rules
 
         add_saved_upload_dates(self.response["data"] or [])
         response_serializer = PlaylistListSerializer(self.response)
@@ -339,7 +345,8 @@ class PlaylistMissingView(ApiBaseView):
         )
         skip = excluded_ids(ids)
         for start in range(0, len(ids), 500):
-            batch = ids[start : start + 500]
+            end = start + 500
+            batch = ids[start:end]
             docs = [
                 {"_index": index, "_id": vid}
                 for vid in batch
@@ -365,7 +372,7 @@ class PlaylistMissingView(ApiBaseView):
         request=None, responses={202: AsyncTaskResponseSerializer(), 204: None}
     )
     def post(self, request, playlist_id):
-        """Check all indexed entries, including those outside the current page."""
+        """Check all indexed entries across pages."""
         try:
             self.get_document(playlist_id)
             if self.status_code == 404:

@@ -15,6 +15,7 @@ import {
   ViewStylesEnum,
 } from '../configuration/constants/ViewStyle';
 import updatePlaylistSubscription from '../api/actions/updatePlaylistSubscription';
+import { RemoveImport } from '../components/PlaylistManagement';
 import deletePlaylist from '../api/actions/deletePlaylist';
 import Routes from '../configuration/routes/RouteList';
 import PlaylistDates from '../components/PlaylistDates';
@@ -249,7 +250,14 @@ const Playlist = () => {
                 </>
               )}
 
-              {!showDeleteConfirm && (
+              {isAdmin && playlist.playlist_type === 'regular' && (
+                <RemoveImport
+                  key={playlistId}
+                  id={playlistId}
+                  removed={() => navigate(Routes.Playlists)}
+                />
+              )}
+              {isAdmin && isCustomPlaylist && !showDeleteConfirm && (
                 <Button
                   label="Delete Playlist"
                   id="delete-item"
@@ -257,7 +265,7 @@ const Playlist = () => {
                 />
               )}
 
-              {showDeleteConfirm && (
+              {isAdmin && isCustomPlaylist && showDeleteConfirm && (
                 <div className="delete-confirm">
                   <span>
                     Delete {playlist.playlist_name}? Delete all also excludes deleted videos from

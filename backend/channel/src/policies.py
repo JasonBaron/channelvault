@@ -298,6 +298,35 @@ def validate_order(order):
     return order
 
 
+def change_channels(book, data, action):
+    ids = data.get("channels")
+    require(isinstance(ids, list) and 0 < len(ids) <= 100)
+    if action == "apply":
+        require(data.get("profile"))
+    for cid in ids:
+        require(isinstance(cid, str))
+        if action == "bulk_archive":
+            change_link(
+                book,
+                {
+                    "action": "archive",
+                    "channel": cid,
+                    "archive": data.get("archive"),
+                },
+            )
+            continue
+        changes = book["links"].get(cid, {}).get("overrides", {})
+        change_link(
+            book,
+            {
+                "action": "assign",
+                "profile": data["profile"],
+                "channel": cid,
+                "overrides": changes,
+            },
+        )
+
+
 def change(book, data):
     action = data.get("action")
     key = data.get("id")
@@ -322,32 +351,7 @@ def change(book, data):
             del book["originals"][key]
             del book["profiles"][key]
     elif action in ("apply", "bulk_archive"):
-        ids = data.get("channels")
-        require(isinstance(ids, list) and 0 < len(ids) <= 100)
-        if action == "apply":
-            require(data.get("profile"))
-        for cid in ids:
-            require(isinstance(cid, str))
-            if action == "bulk_archive":
-                change_link(
-                    book,
-                    {
-                        "action": "archive",
-                        "channel": cid,
-                        "archive": data.get("archive"),
-                    },
-                )
-                continue
-            changes = book["links"].get(cid, {}).get("overrides", {})
-            change_link(
-                book,
-                {
-                    "action": "assign",
-                    "profile": data["profile"],
-                    "channel": cid,
-                    "overrides": changes,
-                },
-            )
+        change_channels(book, data, action)
     elif action in ("assign", "archive"):
         change_link(book, data)
     elif action == "default":

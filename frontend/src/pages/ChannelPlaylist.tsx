@@ -8,6 +8,7 @@ import loadPlaylistList, { PlaylistsResponseType } from '../api/loader/loadPlayl
 import { useUserConfigStore } from '../stores/UserConfigStore';
 import APIClient, { ApiResponseType } from '../functions/APIClient';
 import LayoutPicker from '../components/LayoutPicker';
+import { HiddenPlaylists } from '../components/PlaylistManagement';
 import PlaylistScope from '../components/PlaylistScope';
 import Routes from '../configuration/routes/RouteList';
 import useIsAdmin from '../functions/useIsAdmin';
@@ -21,6 +22,7 @@ function ChannelPlaylists({ channelId }: { channelId: string }) {
   const { userConfig } = useUserConfigStore();
   const { currentPage, setCurrentPage } = useOutletContext() as OutletContextType;
   const isAdmin = useIsAdmin();
+  const [showHidden, setShowHidden] = useState(false);
   const [scope, setScope] = useState<boolean | null>(null);
   const [refreshPlaylists, setRefreshPlaylists] = useState(false);
   const [response, setResponse] = useState<ApiResponseType<PlaylistsResponseType>>();
@@ -33,17 +35,26 @@ function ChannelPlaylists({ channelId }: { channelId: string }) {
 
   useEffect(() => {
     let cancelled = false;
-    void loadPlaylistList({ channel: channelId, subscribed: scope, page: currentPage }).then(
-      result => {
-        if (cancelled) return;
-        setResponse(result);
-        setRefreshPlaylists(false);
-      },
-    );
+    void loadPlaylistList({
+      showHidden,
+      channel: channelId,
+      subscribed: scope,
+      page: currentPage,
+    }).then(result => {
+      if (cancelled) return;
+      if (
+        currentPage > 1 &&
+        !result.data?.data?.length &&
+        result.data?.paginate?.last_page !== undefined
+      )
+        setCurrentPage(0);
+      setResponse(result);
+      setRefreshPlaylists(false);
+    });
     return () => {
       cancelled = true;
     };
-  }, [channelId, scope, currentPage, refreshPlaylists]);
+  }, [channelId, scope, currentPage, refreshPlaylists, showHidden]);
 
   useEffect(() => {
     if (!job || !busy) return;
@@ -108,13 +119,24 @@ function ChannelPlaylists({ channelId }: { channelId: string }) {
       <ScrollToTopOnNavigate />
       <div className="boxed-content">
         <div className="cv-browse-tools">
-          <PlaylistScope
-            value={scope}
-            change={next => {
-              setScope(next);
-              setCurrentPage(0);
-            }}
-          />
+          <div className="cv-playlist-filters">
+            <PlaylistScope
+              value={scope}
+              change={next => {
+                setScope(next);
+                setCurrentPage(0);
+              }}
+            />
+            <HiddenPlaylists
+              rules={response?.data?.hidden_rules}
+              show={showHidden}
+              toggle={() => {
+                setShowHidden(!showHidden);
+                setCurrentPage(0);
+              }}
+              refresh={() => setRefreshPlaylists(true)}
+            />
+          </div>
           <LayoutPicker playlist />
         </div>
         {isAdmin && (
@@ -137,7 +159,11 @@ function ChannelPlaylists({ channelId }: { channelId: string }) {
 
       <div className={`boxed-content`}>
         <div className={`playlist-list ${viewStyle}`}>
-          <PlaylistList playlistList={playlistList} setRefresh={setRefreshPlaylists} />
+          <PlaylistList
+            rules={response?.data?.hidden_rules}
+            playlistList={playlistList}
+            setRefresh={setRefreshPlaylists}
+          />
         </div>
       </div>
 

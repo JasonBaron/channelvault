@@ -155,3 +155,67 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.cv-hidden-toggle,
+.cv-playlist-actions summary {
+  color: var(--accent-font-light);
+  background: transparent;
+  cursor: pointer;
+  font: 600 14px/1.4 var(--cv-font);
+}
+.cv-hidden-toggle {
+  padding: 9px 12px;
+  border: 1px solid var(--cv-edge);
+  border-radius: var(--cv-radius);
+  margin: 0;
+}
+.cv-hidden-toggle[aria-expanded='true'] {
+  background: var(--highlight-bg);
+}
+.cv-playlist-actions {
+  max-width: 100%;
+  margin-top: 6px;
+}
+.cv-playlist-actions[open],
+.cv-hidden-rules,
+.cv-delete-import {
+  box-sizing: border-box;
+  flex-basis: 100%;
+  background: var(--main-bg);
+  border: 1px solid var(--cv-edge);
+  border-radius: var(--cv-radius);
+  padding: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cv-hidden-rules > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border-top: 1px solid var(--cv-edge);
+  padding: 6px 0;
+}
+.cv-hidden-rules p,
+.cv-playlist-actions p,
+.cv-delete-import p {
+  font-size: 14px;
+  color: var(--cv-muted);
+  padding: 8px 0;
+}
+.playlist-list .playlist-desc .cv-playlist-actions button,
+.cv-delete-import button,
+.cv-hidden-rules button {
+  white-space: normal;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  margin: 4px;
+}
+.cv-delete-import {
+  margin-top: 10px;
+  border-color: var(--highlight-error-light);
+}
+.cv-playlist-actions [role='alert'],
+.cv-hidden-rules [role='alert'] {
+  color: var(--highlight-error-light);
+}

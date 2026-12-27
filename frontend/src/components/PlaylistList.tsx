@@ -1,3 +1,4 @@
+import { PlaylistActions, type HiddenRule } from './PlaylistManagement';
 import { Link } from 'react-router-dom';
 import Routes from '../configuration/routes/RouteList';
 import updatePlaylistSubscription from '../api/actions/updatePlaylistSubscription';
@@ -10,10 +11,11 @@ import { PlaylistType } from '../api/loader/loadPlaylistById';
 
 type PlaylistListProps = {
   playlistList: PlaylistType[] | undefined;
+  rules?: HiddenRule[];
   setRefresh: (status: boolean) => void;
 };
 
-const PlaylistList = ({ playlistList, setRefresh }: PlaylistListProps) => {
+const PlaylistList = ({ playlistList, setRefresh, rules }: PlaylistListProps) => {
   const { userConfig } = useUserConfigStore();
   const viewStyle = userConfig.view_style_playlist;
 
@@ -74,6 +76,13 @@ const PlaylistList = ({ playlistList, setRefresh }: PlaylistListProps) => {
                         await updatePlaylistSubscription(playlist.playlist_id, true);
                         setRefresh(true);
                       }}
+                    />
+                  )}
+                  {rules && (
+                    <PlaylistActions
+                      item={playlist}
+                      rules={rules}
+                      refresh={() => setRefresh(true)}
                     />
                   )}
                 </>
