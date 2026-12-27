@@ -1,3 +1,4 @@
+import QueueMoves from '../components/QueueMoves';
 import useBatch from '../components/useBatch';
 import deleteDownloadById from '../api/actions/deleteDownloadById';
 import updateDownloadQueueStatusById from '../api/actions/updateDownloadQueueStatusById';
@@ -278,44 +279,8 @@ const Download = () => {
     }
   };
 
-  const queueControls = (item: Download, index: number) => (
+  const queueControls = (item: Download) => (
     <div className="cv-next-controls" role="group" aria-label={'Up next actions for ' + item.title}>
-      {upNext.length > 1 && (
-        <>
-          {index > 0 && (
-            <Button
-              type="button"
-              disabled={editingNext}
-              onClick={() => editNext(item, 'before', upNext[0])}
-            >
-              Move to top
-            </Button>
-          )}
-          <Button
-            type="button"
-            disabled={editingNext || index === 0}
-            onClick={() => editNext(item, 'before', upNext[index - 1])}
-          >
-            Move up
-          </Button>
-          <Button
-            type="button"
-            disabled={editingNext || index === upNext.length - 1}
-            onClick={() => editNext(item, 'after', upNext[index + 1])}
-          >
-            Move down
-          </Button>
-          {index < upNext.length - 1 && (
-            <Button
-              type="button"
-              disabled={editingNext}
-              onClick={() => editNext(item, 'after', upNext[upNext.length - 1])}
-            >
-              Move to bottom
-            </Button>
-          )}
-        </>
-      )}
       <Button type="button" disabled={editingNext} onClick={() => editNext(item, 'remove')}>
         Remove from Up next
       </Button>
@@ -334,13 +299,21 @@ const Download = () => {
     }
     return result;
   }
+  const moveLimit = (ids: string[]) =>
+    ids.length > 500 ? 'Select up to 500 videos at a time.' : undefined;
   const waiting = useBatch(
     'Up next',
     admin ? upNext.map(item => ({ id: item.youtube_id, title: item.title })) : [],
     [
-      { name: 'Move to top', run: ids => editGroup(ids, 'top') },
-      { name: 'Move to bottom', run: ids => editGroup(ids, 'bottom') },
-      { name: 'Remove from Up next', run: ids => editGroup(ids, 'remove') },
+      { name: 'Move to top', disabledReason: moveLimit, run: ids => editGroup(ids, 'top') },
+      { name: 'Move up', disabledReason: moveLimit, run: ids => editGroup(ids, 'up') },
+      { name: 'Move down', disabledReason: moveLimit, run: ids => editGroup(ids, 'down') },
+      { name: 'Move to bottom', disabledReason: moveLimit, run: ids => editGroup(ids, 'bottom') },
+      {
+        name: 'Remove from Up next',
+        disabledReason: moveLimit,
+        run: ids => editGroup(ids, 'remove'),
+      },
     ],
     refreshDownloadQueue,
     true,
@@ -374,37 +347,28 @@ const Download = () => {
     if (!schedule || item.message || item.now_position) return null;
     const first = schedule.first.indexOf(id);
     const last = schedule.last.indexOf(id);
+    const position =
+      first >= 0 ? 'First #' + (first + 1) : last >= 0 ? 'Last #' + (last + 1) : undefined;
     return (
-      <div className="button-box">
-        <select
-          value=""
-          disabled={editingNext}
-          aria-label={'Move ' + item.title}
-          onChange={e => moveOne(id, e.target.value)}
-        >
-          <option value="">
-            {first !== -1 ? 'First #' + (first + 1) : last !== -1 ? 'Last #' + (last + 1) : 'Move…'}
-          </option>
-          <option value="top" disabled={first === 0}>
-            Move to top
-          </option>
-          <option value="up" disabled={first === 0}>
-            Move up
-          </option>
-          <option value="down" disabled={last >= 0 && last === schedule.last.length - 1}>
-            Move down
-          </option>
-          <option value="bottom" disabled={last >= 0 && last === schedule.last.length - 1}>
-            Move to bottom
-          </option>
-          {(first >= 0 || last >= 0) && <option value="auto">Restore automatic order</option>}
-        </select>
-      </div>
+      <QueueMoves
+        title={item.title}
+        busy={editingNext || batch.busy}
+        first={first === 0}
+        last={last >= 0 && last === schedule.last.length - 1}
+        move={action => moveOne(id, action)}
+        position={position}
+        reset={position ? () => moveOne(id, 'auto') : undefined}
+      />
     );
   }
   const rows = (downloadList ?? []).filter(
     i => admin && i.youtube_id !== activeVideo && !i.now_position && i.status === showIgnoredFilter,
   );
+  const errors = new Set(rows.filter(row => row.message).map(row => row.youtube_id));
+  const checkMove = (ids: string[]) =>
+    ids.some(id => errors.has(id))
+      ? 'Clear errors or deselect those videos before moving.'
+      : moveLimit(ids);
   const batch = useBatch(
     'downloads',
     rows.map(i => ({ id: i.youtube_id, title: i.title })),
@@ -420,9 +384,31 @@ const Download = () => {
       : [
           ...(schedule
             ? [
-                { name: 'Move to top', run: (ids: string[]) => move(ids, 'top') },
-                { name: 'Move to bottom', run: (ids: string[]) => move(ids, 'bottom') },
-                { name: 'Restore automatic order', run: (ids: string[]) => move(ids, 'auto') },
+                {
+                  name: 'Move to top',
+                  disabledReason: checkMove,
+                  run: (ids: string[]) => move(ids, 'top'),
+                },
+                {
+                  name: 'Move up',
+                  disabledReason: checkMove,
+                  run: (ids: string[]) => move(ids, 'up'),
+                },
+                {
+                  name: 'Move down',
+                  disabledReason: checkMove,
+                  run: (ids: string[]) => move(ids, 'down'),
+                },
+                {
+                  name: 'Move to bottom',
+                  disabledReason: checkMove,
+                  run: (ids: string[]) => move(ids, 'bottom'),
+                },
+                {
+                  name: 'Restore automatic order',
+                  disabledReason: checkMove,
+                  run: (ids: string[]) => move(ids, 'auto'),
+                },
               ]
             : []),
           { name: 'Prioritize', each: id => updateDownloadQueueStatusById(id, 'priority') },
@@ -444,9 +430,7 @@ const Download = () => {
       key={download.youtube_id}
       selection={batch.pick(download.youtube_id)}
       pinnedPosition={pinnedPosition}
-      queueControls={
-        admin && (pinnedPosition ? queueControls(download, pinnedPosition - 1) : moves(download))
-      }
+      queueControls={admin && (pinnedPosition ? queueControls(download) : moves(download))}
       paused={paused}
       verification={!!verification}
       canDownload={!!admin}
@@ -539,6 +523,24 @@ const Download = () => {
                 <li key={download.youtube_id}>
                   {waiting.pick(download.youtube_id)}
                   {renderItem(download, index + 1)}
+                  {admin && upNext.length > 1 && (
+                    <QueueMoves
+                      title={download.title}
+                      busy={editingNext || waiting.busy}
+                      first={index === 0}
+                      last={index === upNext.length - 1}
+                      move={action => {
+                        const before = action === 'top' || action === 'up';
+                        const anchor = {
+                          top: 0,
+                          up: index - 1,
+                          down: index + 1,
+                          bottom: upNext.length - 1,
+                        }[action];
+                        return editNext(download, before ? 'before' : 'after', upNext[anchor]);
+                      }}
+                    />
+                  )}
                 </li>
               ))}
             </ol>
@@ -928,8 +930,8 @@ const Download = () => {
         {batch.bar}
         {admin && schedule && !showIgnored && !!rows.length && (
           <p className="cv-order-hint">
-            Scheduled order · First, automatic rotation, then Last. Up and down move one step within
-            a group or between groups. Download now runs separately.
+            Scheduled order · Up puts automatic items at the end of First. Down puts them at the
+            start of Last. Auto restores rotation.
           </p>
         )}
         {moveNotice && <p role="status">{moveNotice}</p>}

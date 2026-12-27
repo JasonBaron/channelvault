@@ -1,7 +1,7 @@
 """Persist scheduled positions independently of the immediate FIFO."""
 
 from download.src import channel_order
-from download.src.download_now import DownloadRun
+from download.src.download_now import DownloadRun, shift_selection
 
 # Row 1 is the worker lease. Its release must never clear scheduled edits.
 ORDER = 2
@@ -31,30 +31,41 @@ def sort(state):
     return [{"_script": {"type": "number", "order": "asc", "script": script}}]
 
 
+def _step(first, last, ids, action):
+    """The automatic queue occupies one slot between First and Last."""
+    selected = set(ids)
+    pinned = set(first) | set(last)
+    automatic = [vid for vid in ids if vid not in pinned]
+    # A selected run moving across the inner edge returns to rotation.
+    if action == "up":
+        shift_selection(first, selected, action)
+        first.extend(automatic)
+        tail = [None, *last]
+        shift_selection(tail, selected, action)
+        start = tail.index(None) + 1
+        last[:] = tail[start:]
+    else:
+        shift_selection(last, selected, action)
+        last[:0] = automatic
+        head = [*first, None]
+        shift_selection(head, selected, action)
+        first[:] = head[: head.index(None)]
+
+
 def move(state, ids, action):
-    """One step within a group. Crossing its inner edge restores rotation."""
+    """Move the selection atomically across scheduled priority groups."""
     first = state.setdefault("first", [])
     last = state.setdefault("last", [])
-    selected = set(ids)
-    video = ids[0]
-    group = first if video in first else last if video in last else None
-    index = group.index(video) if group else 0
-    first[:] = [v for v in first if v not in selected]
-    last[:] = [v for v in last if v not in selected]
-    if action == "top":
-        first[:0] = ids
-    elif action == "bottom":
-        last.extend(ids)
-    elif action == "up":
-        if group is None:
-            first.append(video)
-        elif group is first or index:
-            group.insert(max(0, index - 1), video)
-    elif action == "down":
-        if group is None:
-            last.insert(0, video)
-        elif group is last or index < len(first):
-            group.insert(index + 1, video)
+    if action in ("up", "down"):
+        _step(first, last, ids, action)
+    else:
+        selected = set(ids)
+        first[:] = [v for v in first if v not in selected]
+        last[:] = [v for v in last if v not in selected]
+        if action == "top":
+            first[:0] = ids
+        elif action == "bottom":
+            last.extend(ids)
     state["revision"] = state.get("revision", 0) + 1
 
 

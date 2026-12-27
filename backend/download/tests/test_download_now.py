@@ -595,3 +595,92 @@ def test_bulk_queue_clear_retires_positions():
     ):
         scheduled.prune()
     assert scheduled.read() == {"first": ["b"], "last": [], "revision": 3}
+
+
+@pytest.mark.parametrize(
+    "action,expected",
+    [
+        ("up", "bcaedf"),
+        ("down", "adbcfe"),
+    ],
+)
+def test_waiting_steps_preserve_selected_runs(runs, action, expected):
+    run = runs("job")
+    assert run.start(None, None)
+    run.take("active")
+    for vid in "abcdef":
+        runs().request(vid)
+    assert run.edit_group(list("bce"), action)
+    assert list(run.positions()) == list(expected)
+    assert run.snapshot()["active"] == "active"
+
+
+def test_waiting_step_skips_hidden_and_rejects_stale_snapshot(runs):
+    run = runs("job")
+    assert run.start(None, None)
+    run.take("active")
+    for vid in "abxc":
+        runs().request(vid)
+    snap = list(run.positions())
+    assert run.edit_group(["c"], "up", snap, set("abc"))
+    assert list(run.positions()) == list("acxb")
+    assert not run.edit_group(["c"], "up", snap, set("abc"))
+    assert not run.edit_group(["x"], "up", visible=set("abc"))
+    assert list(run.positions()) == list("acxb")
+
+
+def test_scheduled_steps_cross_groups_preserving_order():
+    from download.src import scheduled
+
+    assert scheduled.edit(list("abcd"), "top", 0)
+    assert scheduled.edit(list("efgh"), "bottom", 1)
+    assert scheduled.edit(list("bcijefh"), "up", 2)
+    assert scheduled.read() == dict(
+        first=list("bcadij"), last=list("hg"), revision=3
+    )
+    assert not scheduled.edit(list("ij"), "down", 2)
+    assert scheduled.edit(list("bijefh"), "down", 3)
+    assert scheduled.read() == dict(
+        first=list("cbad"), last=list("efgh"), revision=4
+    )
+
+
+def test_bulk_step_endpoints(runs):
+    ids = [str(i) * 11 for i in range(4)]
+    run = runs("job")
+    assert run.start(None, None)
+    run.take("active")
+    for vid in ids:
+        runs().request(vid)
+
+    def send(method, videos, **extra):
+        req = method(
+            "/", dict(ids=videos, action="up", **extra), format="json"
+        )
+        force_authenticate(req, user=MagicMock(is_staff=True))
+        return views.ScheduledOrderView.as_view()(req).status_code
+
+    factory = APIRequestFactory()
+    visible = {vid: {} for vid in ids if vid != ids[1]}
+
+    def fill(positions, rows):
+        rows.update(visible)
+        return True
+
+    with patch.object(
+        views.DownloadApiListView, "_load_missing", side_effect=fill
+    ):
+        assert send(factory.patch, ids[2:]) == 204
+        assert list(run.positions()) == [ids[2], ids[1], ids[3], ids[0]]
+        assert send(factory.patch, [VID, VID]) == 400
+        assert send(factory.patch, [ids[1]]) == 409
+    with patch.object(
+        views.DownloadApiListView, "_load_missing", return_value=False
+    ):
+        assert send(factory.patch, ids[2:]) == 503
+    with patch.object(views.scheduled.channel_order, "search") as search:
+        batch = [VID, "55555555555"]
+        search.return_value = {"hits": {"hits": [{"_id": v} for v in batch]}}
+        assert send(factory.post, batch, revision=0) == 204
+        assert views.scheduled.read()["first"] == batch
+        assert send(factory.post, batch, revision=0) == 409

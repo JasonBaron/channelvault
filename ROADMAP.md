@@ -69,6 +69,8 @@ Local checks covered a 500-upload selection, two simulated 5,000-upload inventor
 - [x] Play or shuffle saved playlist entries across pages. Show watched toggles in tables, lists and grids. Offer **Download now** or the regular queue for individual missing entries.
 - [ ] Verify sequential playback and shuffle in the deployed browsers. Test both single-video actions with a partially saved playlist and an active download.
 - [x] Combine playlist playback, order, watched state, reindex options and management controls. Separate missing and saved selections. Add scoped bulk actions to channels, inventory, playlists, saved videos and downloads.
+- [x] Play selected saved videos in playlist order. Keep one Reindex dialog and preserve missing-video selections when subscriptions change.
+- [x] Move individual and selected downloads up, down, to the top or to the bottom in Up next and the scheduled queue.
 - [x] Persist [scheduled moves](docs/channel-order.md#move-scheduled-downloads) independently of Up next. Keep automatic rotation between First and Last.
 - [ ] Check scheduled moves on a trial queue with a closed channel, a restart and an active transfer. Verify both ends of the queue and restoration to automatic order.
 - [x] Add **Download missing** to individual YouTube playlists. Check the full indexed playlist against the library, queue and deletion exclusions. Submit one regular queue job without changing the subscription.

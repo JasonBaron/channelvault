@@ -26,3 +26,11 @@ test('shuffle retains each saved entry and leaves playlist order unchanged', () 
   assert.equal(playlist.playlist_entries[0].youtube_id, 'first');
   assert.deepEqual(startPlayback({ ...playlist, playlist_entries: [] }, false).ids, []);
 });
+
+test('play only the selected saved entries in playlist order across pages', () => {
+  const subset = startPlayback(playlist, false, ['third', 'gap', 'absent', 'first', 'third']);
+  assert.deepEqual(subset.ids, ['first', 'third']);
+  assert.equal(stepPlayback(subset, 1).ids[1], 'third');
+  assert.deepEqual(startPlayback(playlist, false, []).ids, []);
+  assert.deepEqual(startPlayback(playlist, false).ids, ['first', 'second', 'third']);
+});

@@ -523,7 +523,15 @@ class ScheduledOrderView(ApiBaseView):
     def patch(self, request):
         serializer = WaitingGroupSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        if not DownloadRun().edit_group(**serializer.validated_data):
+        data = serializer.validated_data
+        run = DownloadRun()
+        if data["action"] in ("up", "down"):
+            positions = run.positions()
+            rows = {}
+            if not DownloadApiListView._load_missing(positions, rows):
+                return Response({"error": "Check Up next again."}, status=503)
+            data.update(snapshot=list(positions), visible=set(rows))
+        if not run.edit_group(**data):
             return Response({"error": "Up next changed."}, status=409)
         return Response(status=204)
 

@@ -217,12 +217,65 @@
   opacity: 0.85;
   margin: 5px 0 12px;
 }
-.cv-downloads .button-box select {
-  font: inherit;
-  border-radius: 6px;
-  padding: 4px 8px;
+.cv-queue-moves {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  gap: 2px;
+  margin: 4px 8px 4px 0;
+  flex-wrap: wrap;
 }
-
+.cv-queue-moves strong {
+  color: var(--accent-font-light);
+  margin-right: 6px;
+  font-size: 13px;
+}
+.cv-queue-moves button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  height: 32px;
+  padding: 0 7px;
+  margin: 0;
+  background: var(--main-bg);
+  color: var(--accent-font-light);
+  border: 1px solid color-mix(in srgb, currentColor 23%, transparent);
+  border-radius: 6px;
+  font:
+    600 13px/1 system-ui,
+    sans-serif;
+}
+.cv-queue-moves button:enabled:is(:hover, :focus-visible) {
+  background: var(--accent-font-light);
+  color: var(--main-bg);
+  transform: none;
+}
+.cv-queue-moves button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.cv-up-next .cv-queue-moves {
+  align-self: flex-start;
+  margin: 17px 14px 8px 0;
+}
+.cv-up-next li:has(> input:checked),
+.cv-downloads .cv-pick-container:has(> input:checked) {
+  background: var(--cv-selected);
+}
+@media (max-width: 720px) {
+  .cv-up-next > ol > li {
+    flex-wrap: wrap;
+  }
+  .cv-up-next > ol > li > .cv-queue-moves {
+    width: 100%;
+    margin: 0 14px 8px 46px;
+  }
+  .cv-queue-moves button {
+    height: 36px;
+    min-width: 36px;
+  }
+}
 .cv-up-next > .cv-batch {
   padding: 0 16px;
   box-sizing: border-box;

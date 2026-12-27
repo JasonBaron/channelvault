@@ -7,6 +7,18 @@ from django.db import transaction
 from download.models import DownloadRunState
 
 
+def shift_selection(order, selected, action):
+    """Shift selected runs one place without reversing their order."""
+    step = -1 if action == "up" else 1
+    indices = (
+        range(1, len(order)) if step < 0 else range(len(order) - 2, -1, -1)
+    )
+    for i in indices:
+        j = i + step
+        if order[i] in selected and order[j] not in selected:
+            order[i], order[j] = order[j], order[i]
+
+
 class DownloadRun:
     """Only explicitly selected videos can restart outside the schedule."""
 
@@ -137,7 +149,7 @@ class DownloadRun:
 
         return self._update(claim)
 
-    def edit_group(self, ids, action):
+    def edit_group(self, ids, action, snapshot=None, visible=None):
         """Move a waiting selection atomically, preserving request order."""
         chosen = set(ids)
 
@@ -145,6 +157,10 @@ class DownloadRun:
             waiting = state.get("waiting", [])
             if [v for v in waiting if v in chosen] != ids:
                 return False
+            if action in ("up", "down"):
+                if snapshot is not None and snapshot != waiting:
+                    return False
+                return self._shift_waiting(waiting, chosen, action, visible)
             rest = [v for v in waiting if v not in chosen]
             if action == "top":
                 rest = ids + rest
@@ -156,6 +172,20 @@ class DownloadRun:
             return True
 
         return self._update(edit)
+
+    @staticmethod
+    def _shift_waiting(waiting, chosen, action, visible):
+        # Ignore hidden/tombstoned rows without dropping pending requests.
+        if visible is None:
+            visible = set(waiting)
+        if not chosen.issubset(visible):
+            return False
+        slots = [i for i, vid in enumerate(waiting) if vid in visible]
+        order = [waiting[i] for i in slots]
+        shift_selection(order, chosen, action)
+        for i, vid in zip(slots, order):
+            waiting[i] = vid
+        return True
 
     def edit_waiting(self, video, action, anchor=None):
         """Edit only waiting IDs, under the same lock as worker selection."""

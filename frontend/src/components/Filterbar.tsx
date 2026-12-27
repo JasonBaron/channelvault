@@ -40,6 +40,7 @@ type FilterbarProps = {
   heading?: string;
   showTypeFilter?: boolean;
   selectionOnly?: boolean;
+  onPlaySelected?: (ids: string[]) => void;
   playlistEntries?: { youtube_id: string; title: string }[];
   videos: VideoType[];
   onDeleted: (message: string) => void;
@@ -53,6 +54,7 @@ const Filterbar = ({
   heading,
   showTypeFilter = false,
   selectionOnly = false,
+  onPlaySelected,
   playlistEntries,
   videos,
   onDeleted,
@@ -186,9 +188,80 @@ const Filterbar = ({
     }
   };
 
+  const selection = (showSelection || playlistEntries) && (
+    <div className="cv-batch">
+      <label>
+        <input
+          type="checkbox"
+          disabled={busy || !pageIds.length}
+          ref={input => {
+            if (input)
+              input.indeterminate = !fullPage && pageIds.some(id => selectedVideoIds.includes(id));
+          }}
+          checked={fullPage}
+          onChange={() =>
+            selectIds(
+              fullPage
+                ? selectedVideoIds.filter(id => !pageIds.includes(id))
+                : [...selectedVideoIds, ...pageIds],
+            )
+          }
+        />
+        Select page
+      </label>
+      {!!playlistEntries?.length && (
+        <button disabled={busy} onClick={() => selectIds(playlistEntries.map(e => e.youtube_id))}>
+          Select all saved ({playlistEntries.length})
+        </button>
+      )}
+      {!!selectedVideoIds.length && (
+        <>
+          <strong>{selectedVideoIds.length} selected</strong>
+          {onPlaySelected && (
+            <button
+              type="button"
+              disabled={busy || !current.length}
+              onClick={() => onPlaySelected(selectedVideoIds)}
+            >
+              Play selected
+            </button>
+          )}
+          <Button
+            disabled={busy}
+            onClick={() => {
+              clearSelected();
+              setAction('');
+              setMessage('');
+            }}
+          >
+            Clear
+          </Button>
+          <select
+            disabled={busy}
+            aria-label="Apply action"
+            value={action}
+            onChange={e => setAction(e.target.value)}
+          >
+            <option value="">Choose an action</option>
+            <option value="watched">Mark as watched</option>
+            <option value="unwatched">Mark as unwatched</option>
+            {admin && <option value="redownload">Redownload</option>}
+            {admin && <option value="reindex">Reindex</option>}
+            {admin && <option value="delete">Delete…</option>}
+          </select>
+          {action && (
+            <Button disabled={!selectedVideoIds.length || busy} onClick={handleSelectedActionRun}>
+              {action === 'delete' ? 'Review deletion' : 'Apply'}
+            </Button>
+          )}
+        </>
+      )}
+    </div>
+  );
   return (
     <>
-      <div className="view-controls">
+      <div className={playlistEntries ? 'view-controls cv-pl-toolbar' : 'view-controls'}>
+        {playlistEntries && selection}
         {heading && <h2 className="cv-section">{heading}</h2>}
         <div className="view-icons">
           {!playlistEntries && (
@@ -350,67 +423,7 @@ const Filterbar = ({
           )}
         </div>
       </div>
-      {(showSelection || playlistEntries) && (
-        <div className="cv-batch">
-          <label>
-            <input
-              type="checkbox"
-              disabled={busy || !pageIds.length}
-              checked={fullPage}
-              onChange={() =>
-                selectIds(
-                  fullPage
-                    ? selectedVideoIds.filter(id => !pageIds.includes(id))
-                    : [...selectedVideoIds, ...pageIds],
-                )
-              }
-            />
-            Select page
-          </label>
-          {!!playlistEntries?.length && (
-            <button
-              disabled={busy}
-              onClick={() => selectIds(playlistEntries.map(e => e.youtube_id))}
-            >
-              Select all saved ({playlistEntries.length})
-            </button>
-          )}
-          {!!selectedVideoIds.length && (
-            <>
-              <strong>Selected videos · {selectedVideoIds.length}</strong>
-              <Button
-                onClick={() => {
-                  clearSelected();
-                  setAction('');
-                  setMessage('');
-                }}
-              >
-                Clear
-              </Button>
-              <select
-                aria-label="Apply action"
-                value={action}
-                onChange={e => setAction(e.target.value)}
-              >
-                <option value="">Choose an action</option>
-                <option value="watched">Mark as watched</option>
-                <option value="unwatched">Mark as unwatched</option>
-                {admin && <option value="redownload">Redownload</option>}
-                {admin && <option value="reindex">Reindex</option>}
-                {admin && <option value="delete">Delete…</option>}
-              </select>
-              {action && (
-                <Button
-                  disabled={!selectedVideoIds.length || busy}
-                  onClick={handleSelectedActionRun}
-                >
-                  {action === 'delete' ? 'Review deletion' : 'Apply'}
-                </Button>
-              )}
-            </>
-          )}
-        </div>
-      )}
+      {!playlistEntries && selection}
       {message && <p role="status">{message}</p>}
       {!!review.length && (
         <ConfirmAction

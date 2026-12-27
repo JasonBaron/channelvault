@@ -155,7 +155,14 @@ class WaitingGroupSerializer(serializers.Serializer):
         allow_empty=False,
         max_length=500,
     )
-    action = serializers.ChoiceField(choices=["top", "bottom", "remove"])
+    action = serializers.ChoiceField(
+        choices=["top", "up", "down", "bottom", "remove"]
+    )
+
+    def validate_ids(self, ids):
+        if len(set(ids)) != len(ids):
+            raise serializers.ValidationError("Check selected videos.")
+        return ids
 
 
 class ScheduledOrderSerializer(WaitingGroupSerializer):
@@ -163,11 +170,3 @@ class ScheduledOrderSerializer(WaitingGroupSerializer):
         choices=["top", "up", "down", "bottom", "auto"]
     )
     revision = serializers.IntegerField(min_value=0)
-
-    def validate(self, attrs):
-        ids = attrs["ids"]
-        if len(set(ids)) != len(ids) or (
-            attrs["action"] in ("up", "down") and len(ids) != 1
-        ):
-            raise serializers.ValidationError("Check selected videos.")
-        return attrs
