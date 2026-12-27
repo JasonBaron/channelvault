@@ -122,10 +122,14 @@ export default function ChannelOrder() {
             />
             Rotate channels
           </label>
+          <p>
+            Videos in subscribed playlists get High priority, including videos already queued. Other
+            videos from the same channel keep their usual priority.
+          </p>
           {!order.enabled ? (
             <p>
-              Auto-start videos go first, then the oldest queue entries. Your channel preferences
-              are kept.
+              Individual requests go first, then subscribed playlist videos, then the rest of the
+              queue. Within each group, auto-start videos go first, then the oldest queue entries.
             </p>
           ) : (
             <>

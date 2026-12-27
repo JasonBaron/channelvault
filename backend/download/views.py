@@ -1,7 +1,6 @@
 """all download API views"""
 
 from channel.src import admission
-from channel.src.policies import read_book
 from common.serializers import (
     AsyncTaskResponseSerializer,
     ErrorResponseSerializer,
@@ -22,7 +21,7 @@ from download.serializers import (
     DownloadQueueItemUpdateSerializer,
     UpNextEditSerializer,
 )
-from download.src.channel_order import remember_request
+from download.src.channel_order import remember_request, subscribed_videos
 from download.src.download_now import DownloadRun
 from download.src.queue_interact import PendingInteract
 from download.src.verification import VerificationGate
@@ -102,6 +101,13 @@ class DownloadApiListView(ApiBaseView):
             self.response["verification"] = VerificationGate(window).status()
         items = self.response.get("data", [])
         self.response["up_next"] = self._up_next(items)
+        pending = {
+            item["youtube_id"]: item
+            for item in items
+            if item.get("status") == "pending" and not item.get("message")
+        }
+        for video in subscribed_videos(list(pending)):
+            pending[video]["playlist_priority"] = True
         serializer = DownloadListSerializer(self.response)
 
         return Response(serializer.data)
@@ -411,8 +417,7 @@ class DownloadApiView(ApiBaseView):
         else:
             handler.update_status()
         if item_status == "priority":
-            if read_book().get("queue_order", {}).get("enabled"):
-                remember_request(video_id)
+            remember_request(video_id)
             download_pending.delay(auto_only=True)
 
         return Response(data_serializer.data)

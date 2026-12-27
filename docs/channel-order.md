@@ -10,11 +10,21 @@ Under **Downloads > Download order**, enable **Rotate channels** and choose a de
 - Expand a waiting video to **Move up**, **Move down** or **Move to top**. **Remove from Up next** leaves the video pending with its regular priority and schedule. Select **Download now** again to add it at the end. The active transfer stays in place.
 - Outside the download window, only the requested videos run. **Stop** cancels the immediate run and leaves unsaved videos in the normal queue.
 - **Prioritize** moves an item ahead of the regular rotation and respects download windows. Automatic-only runs remain limited to auto-start items. Full scheduled runs rotate all eligible pending items, including older backlog. Ignored items and unresolved errors stay out.
-- Turn rotation off to restore auto-start first and then queue arrival order. Saved channel preferences remain available.
+- With rotation off, individual requests come first, then subscribed playlist videos, then the remaining queue. Within each of the last two groups, auto-start videos go first, then queue arrival order. Saved channel preferences remain available.
 
 Under **Settings > Scheduling > Check subscriptions for new uploads**, choose a weekday and server time, twice weekly, daily, manual only, or a custom schedule. Save to change when subscriptions are checked. **Manual only** removes the automatic subscription check. You can still use **Rescan subscriptions** on Downloads. The existing queue, download window, and metadata refresh schedule are independent.
 
 A less frequent scan still checks the configured number of recent videos, shorts and streams. A busy channel can publish more than that between checks. Increase the scan depth before a manual rescan to catch missed uploads.
+
+## Subscribed playlist priority
+
+**High · Subscribed playlist** on Downloads means the video belongs to at least one subscribed playlist. The worker checks indexed membership when picking each video. This includes pending videos added before you subscribed and new entries once indexed. You do not need to requeue anything.
+
+With rotation on, these videos share turns with High channels. A Normal or Low channel uses those turns only for matching videos, in its configured publication order. Other uploads keep their usual priority. **Download now**, **Up next** and individual **Prioritize** requests still come first.
+
+Overlapping subscriptions give a video one High position. When the last match disappears, its usual priority applies on the next selection. If the playlist index is unavailable, the worker logs a warning and uses normal ordering for that selection.
+
+Priority alone never adds videos, starts a run, or bypasses download windows, channel limits, ignored items or deletion exclusions. **Download all missing** is a separate one-time action.
 
 ## YouTube verification during a download window
 

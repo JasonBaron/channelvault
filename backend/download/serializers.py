@@ -14,6 +14,7 @@ class DownloadItemSerializer(serializers.Serializer):
     channel_id = serializers.CharField()
     channel_indexed = serializers.BooleanField()
     now_position = serializers.IntegerField(required=False)
+    playlist_priority = serializers.BooleanField(required=False)
     channel_name = serializers.CharField()
     duration = serializers.CharField()
     message = serializers.CharField(required=False)

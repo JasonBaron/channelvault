@@ -102,6 +102,8 @@ def test_worker_respects_eligibility(history, channel, direction):
     ), patch.object(
         order, "RedisQueue", mock
     ), patch.object(
+        order, "subscribed_videos", return_value=[]
+    ), patch.object(
         order, "candidates", return_value=ROWS[1:]
     ), patch.object(
         order,

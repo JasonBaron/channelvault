@@ -227,8 +227,10 @@ class VideoDownloader(DownloaderBase):
         self.transferring = False
         self._notify(video_data, "Checking available formats", "prepare")
 
-        if self.rotating:
-            channel_order.started(channel_id, youtube_id)
+        if self.rotating or video_data.get("auto_start"):
+            channel_order.started(
+                channel_id if self.rotating else None, youtube_id
+            )
         with Attempt(video_data, observed) as attempt:
             self.failure = "Download failed"
             success = self._dl_single_vid(youtube_id, channel_id)
@@ -315,24 +317,10 @@ class VideoDownloader(DownloaderBase):
         if auto_only:
             must_list.append({"term": {"auto_start": {"value": True}}})
 
-        data = {
-            "size": 1,
-            "query": {"bool": {"must": must_list, "must_not": must_not_list}},
-            "sort": [
-                {"auto_start": {"order": "desc"}},
-                {"timestamp": {"order": "asc"}},
-            ],
-        }
+        query = {"bool": {"must": must_list, "must_not": must_not_list}}
         order = book.get("queue_order", policies.DEFAULT_QUEUE)
         self.rotating = order["enabled"]
-        if self.rotating:
-            return channel_order.next_item(data["query"], order)
-        path = "ta_download/_search"
-        response, _ = ElasticWrap(path).get(data=data)
-        if not response["hits"]["hits"]:
-            return False
-
-        return response["hits"]["hits"][0]["_source"]
+        return channel_order.next_item(query, order)
 
     def _progress_hook(self, response):
         """process the progress_hooks from yt_dlp"""

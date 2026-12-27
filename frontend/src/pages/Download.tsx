@@ -30,6 +30,7 @@ import updateDownloadQueueByFilter, {
 
 type Download = {
   auto_start: boolean;
+  playlist_priority?: boolean;
   channel_id: string;
   channel_indexed: boolean;
   channel_name: string;

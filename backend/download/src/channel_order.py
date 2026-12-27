@@ -1,7 +1,12 @@
 """Rotate eligible channels within priority tiers."""
 
+import logging
+
 from common.src.es_connect import ElasticWrap
 from common.src.ta_redis import RedisQueue
+from requests import RequestException
+
+LOGGER = logging.getLogger(__name__)
 
 TURNS = "download:channel-turns"
 REQUESTS = "download:individual-requests"
@@ -15,7 +20,8 @@ def remember_request(video):
 
 def started(channel, video):
     """Charge a turn only after checking the window and stop signal."""
-    RedisQueue(TURNS).add(channel)
+    if channel:
+        RedisQueue(TURNS).add(channel)
     requests = RedisQueue(REQUESTS)
     requests.conn.zrem(requests.key, video)
 
@@ -31,13 +37,69 @@ def search(body):
     return result
 
 
-def candidates(query, labels=False):
+def subscribed_videos(visible=None):
+    """Read distinct indexed members, independent of queue source and age."""
+    field = "playlist_entries.youtube_id"
+    query = {"term": {"playlist_subscribed": True}}
+    if visible is not None:
+        if not visible:
+            return []
+        # The Downloads page only needs badges for this page of results.
+        aggregation = {
+            "terms": {"field": field, "include": visible, "size": len(visible)}
+        }
+    else:
+        aggregation = {
+            "composite": {
+                "size": 4000,
+                "sources": [{"video": {"terms": {"field": field}}}],
+            }
+        }
+    body = {"size": 0, "query": query, "aggs": {"members": aggregation}}
+    members = []
+    while True:
+        try:
+            result, code = ElasticWrap("ta_playlist/_search").get(
+                data=body, print_error=False
+            )
+        except RequestException:
+            LOGGER.warning(
+                "Playlist lookup unavailable. Using normal priority."
+            )
+            return []
+        if (
+            code != 200
+            or result.get("timed_out")
+            or result.get("_shards", {}).get("failed")
+        ):
+            LOGGER.warning(
+                "Incomplete playlist lookup. Using normal priority."
+            )
+            return []
+        page = result["aggregations"]["members"]
+        if visible is not None:
+            return [bucket["key"] for bucket in page["buckets"]]
+        members.extend(bucket["key"]["video"] for bucket in page["buckets"])
+        if (
+            not page.get("after_key")
+            or len(page["buckets"]) < aggregation["composite"]["size"]
+        ):
+            return members
+        aggregation["composite"]["after"] = page["after_key"]
+
+
+def candidates(query, labels=False, members=None):
     """Read one bucket per eligible channel. Only the editor needs names."""
     group = {
         "size": 500,
         "sources": [{"id": {"terms": {"field": "channel_id"}}}],
     }
     metrics = {"first": {"min": {"field": "timestamp"}}}
+    if members:
+        metrics["playlist"] = {
+            "filter": {"ids": {"values": members}},
+            "aggs": {"first": metrics["first"]},
+        }
     if labels:
         metrics["errors"] = {"filter": {"exists": {"field": "message"}}}
         metrics["sample"] = {
@@ -57,6 +119,10 @@ def candidates(query, labels=False):
                 "count": entry["doc_count"],
                 "first": entry["first"]["value"] or 0,
             }
+            if members and entry["playlist"]["doc_count"]:
+                row["playlist_first"] = (
+                    entry["playlist"]["first"]["value"] or 0
+                )
             if labels:
                 row["errors"] = entry.get("errors", {}).get("doc_count", 0)
                 row["count"] -= row["errors"]
@@ -82,6 +148,8 @@ def rank(rows, order, previous):
     def key(row):
         cid = row["id"]
         priority, _ = options(order, cid)
+        if priority != 1 and "playlist_first" in row:
+            return 1, turns.get(cid, -1), row["playlist_first"], cid
         return priority, turns.get(cid, -1), row["first"], cid
 
     return sorted(rows, key=key)
@@ -105,10 +173,25 @@ def next_item(query, order):
         if item:
             return item
 
-    rows = rank(candidates(query), order, RedisQueue(TURNS).get_all())
+    members = subscribed_videos()
+    if not order["enabled"]:
+        sort = [{"auto_start": {"order": "desc"}}, "timestamp", "youtube_id"]
+        if members:
+            item = pick(query, [{"ids": {"values": members}}], sort)
+            if item:
+                return item
+        return pick(query, [], sort) or False
+
+    rows = rank(
+        candidates(query, members=members), order, RedisQueue(TURNS).get_all()
+    )
     for row in rows:
         cid = row["id"]
-        _, direction = options(order, cid)
+        priority, direction = options(order, cid)
+        filters = [{"term": {"channel_id": cid}}]
+        # Only the matched videos earned a High turn on a Normal/Low channel.
+        if priority != 1 and "playlist_first" in row:
+            filters.append({"ids": {"values": members}})
         sort = [
             {
                 "published": {
@@ -119,7 +202,7 @@ def next_item(query, order):
             "timestamp",
             "youtube_id",
         ]
-        item = pick(query, [{"term": {"channel_id": cid}}], sort)
+        item = pick(query, filters, sort)
         if item:
             return item
     return False

@@ -198,6 +198,7 @@ const DownloadListItem = ({
           {download.published && <span>Published: {formatDate(download.published)} | </span>}
           <span>Duration: {download.duration} | </span>
           <span>{download.youtube_id}</span>
+          {download.playlist_priority && <strong> · High · Subscribed playlist</strong>}
         </p>
 
         {download.blocked_reason && !active && (

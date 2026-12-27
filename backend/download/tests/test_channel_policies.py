@@ -314,16 +314,15 @@ def test_queue_and_daily_wake():
     assign(schedule={"mode": "window", "start": start, "end": "06:00"})
     assert PeriodicTask.objects.get(name=p.PREFIX + start).crontab.hour == "1"
     obj = object.__new__(worker.VideoDownloader)
-    with patch.object(worker, "ElasticWrap") as api, patch.object(
-        p, "blocked", return_value=[CID]
-    ):
-        api.return_value.get.return_value = ({"hits": {"hits": []}}, 200)
+    with patch.object(
+        worker.channel_order, "next_item", return_value=False
+    ) as select, patch.object(p, "blocked", return_value=[CID]):
         assert obj._get_next(False) is False
-        query = api.return_value.get.call_args.kwargs["data"]["query"]["bool"]
+        query = select.call_args.args[0]["bool"]
         assert {"terms": {"channel_id": [CID]}} in query["must_not"]
         obj.policy_start = start
         obj._get_next(False)
-        query = api.return_value.get.call_args.kwargs["data"]["query"]["bool"]
+        query = select.call_args.args[0]["bool"]
         assert {"terms": {"channel_id": [CID]}} in query["must"]
     assign("")
     assert not PeriodicTask.objects.filter(name__startswith=p.PREFIX).exists()

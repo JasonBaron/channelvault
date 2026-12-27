@@ -322,18 +322,25 @@ def test_full_channel_and_exclusion_do_not_stall_other_downloads(
             "download.src.yt_dlp_handler.download_window", return_value=None
         ),
         patch("download.src.yt_dlp_handler.observe_window"),
+        patch("download.src.channel_order.RedisQueue") as queue,
+        patch(
+            "download.src.channel_order.subscribed_videos",
+            return_value=[VID, "full", "open"],
+        ),
         patch.object(admission, "count", return_value=1),
         patch.object(ElasticWrap, "get") as get,
     ):
+        queue.return_value.get_all.return_value = []
         other = entry("open", OTHER)
         get.side_effect = [
             ({"hits": {"hits": [{"_source": row}]}}, 200)
             for row in (entry(), entry("full"), other)
-        ] + [({"hits": {"hits": []}}, 200)]
+        ] + [({"hits": {"hits": []}}, 200)] * 2
         assert worker.run_queue() == (1, 0)
-        filters = get.call_args_list[2].kwargs["data"]["query"]["bool"][
-            "must_not"
-        ]
+        query = get.call_args_list[2].kwargs["data"]["query"]["bool"]
+        eligible, membership = query["filter"]
+        assert membership == {"ids": {"values": [VID, "full", "open"]}}
+        filters = eligible["bool"]["must_not"]
         assert {"terms": {"channel_id": [CID]}} in filters
         assert {"ids": {"values": [VID]}} in filters
         worker._transfer.assert_called_once()
