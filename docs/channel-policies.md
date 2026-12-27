@@ -40,7 +40,7 @@ Follow the job to see how many videos entered the regular queue. Unavailable vid
 
 ## Follow only future uploads
 
-Open **Channels → select a channel → About**, check **Follow only future uploads** and select **Save channel policy**. The server records the start time for this channel. Previewing an unsaved switch uses the current time. Saving other settings, changing profiles and restarting preserve the original time. Saving with the switch off allows older matching uploads again. Re-enabling it starts a new period.
+Open **Channels → select a channel → About**, check **Follow only future uploads** and select **Save channel settings**. The server records the start time for this channel. Previewing an unsaved switch uses the current time. Saving other settings, changing profiles and restarting preserve the original time. Saving with the switch off allows older matching uploads again. Re-enabling it starts a new period.
 
 Channel subscription scans, **Preview uploads** and **Download newest videos once** use this boundary alongside the existing filters, limits and scan depth. ChannelVault checks publication times for recent candidates because channel tabs can show rounded dates. This can make scans slower. It skips new candidates without a usable date or a confirmed timestamp later than the start. A direct video import or independent playlist subscription can still add an older video.
 
@@ -50,9 +50,9 @@ This option does not subscribe the channel or change its schedule. Existing file
 
 1. In **Settings → Application → Channel profiles**, choose a reusable profile. Edit it, duplicate it or create your own. Reset restores a built-in to its factory rules and a custom profile to the version you first saved. Remove a custom profile only after detaching it from every channel.
 2. Open **Channels → select a channel → About**. Choose **Gaming** for the last 30 days of uploads, up to 1080p and a retention review after 90 days from download. Change just the fields that should differ for that channel.
-3. Use **Preview uploads** to check the draft against YouTube without adding anything to the queue. **Review saved videos** uses your local index. Neither action changes existing files.
-4. Choose **Save channel policy**. Verify it after reloading. The next subscription scan uses the new rules. Changing a policy does not remove pending items or start a backfill.
-5. For channels you want to keep, open **Library → Channel archive protection**, select the channel and turn on **Always archive this channel**. This switch saves immediately, independently of the selected profile. You can also change it on the channel's About page.
+3. Use **Scan depth** to choose how many recent videos, Shorts and replays to check. Blank inherits the application setting and zero skips that tab. Under **Filters**, try two indexed playlists such as "Fallout 3, Elden Ring", include "guide, walkthrough", exclude "trailer" and set 10 to 30 minutes. **Preview uploads** checks the draft against YouTube without adding anything to the queue. **Review saved videos** uses your local index. Neither action changes existing files.
+4. Choose **Save channel settings**. Verify it after reloading. The next subscription scan uses the new rules. Changing a policy leaves pending items in place. Enabling **Index channel playlists** starts a playlist scan on save. The editor saves profile rules first, then writes only changed channel options and reads them back. If verification fails, reload and check both groups before retrying.
+5. On **About**, turn on **Always archive this channel** to protect it from automatic cleanup. This saves immediately. For up to 100 channels, use **Settings → Application → Channel profiles → Archive protection for multiple channels**. Confirm the selected names before applying or removing protection.
 
 ## Check a date cutoff
 
@@ -62,7 +62,7 @@ This option does not subscribe the channel or change its schedule. Existing file
 
 ## Limit a channel or download a set once
 
-Open **Channels → select a channel → About → Channel policy**. These are separate controls.
+Open **Channels → select a channel → About → Channel settings**. These are separate controls.
 
 | Control | What it does |
 | --- | --- |
@@ -84,6 +84,9 @@ To allow a title again, open **Do not download again** on the channel's About pa
 
 ### Deployment checks
 
+- [ ] On a test channel, preview with a smaller scan depth and a title filter. Cancel and reload. Save a second draft, reload, and check the effective quality and SponsorBlock setting. Leave automatic watched cleanup unchanged.
+- [ ] Protect two channels in Settings. Check their About pages and verify that the profile, per-channel overrides and future-only dates are unchanged.
+
 - [ ] Use an existing test channel with more than ten eligible titles. Save a cap of 10, reload and compare the saved and pending counts.
 - [ ] Preview the newest ten on a channel with free space. Deselect a title and confirm that only the checked IDs are submitted. Verify that the subscription and schedule stay unchanged.
 - [ ] At capacity, confirm that a rescan and **Download now** cannot add another video. Verify that a second channel still downloads.
@@ -96,7 +99,9 @@ Open **Channels** in Compact, Large list or Cards. Compare the saved count, size
 
 ## Which settings win?
 
-A channel's explicit policy changes take precedence over the linked profile. A blank format falls back to your existing channel and application settings. A profile with an explicit format takes precedence while active. Global format sorting still applies. Detach the profile, clear its overrides and save to return to the original settings.
+A channel's explicit policy changes take precedence over the linked profile. **Quality and audio** shows which format will apply. A blank format uses the saved channel format, then the application setting. To inherit the application setting directly, clear any saved channel format, select **Use application settings** and save. Global format sorting still applies.
+
+SponsorBlock defaults to **Use application settings**. Explicit **On** and **Off** stay with the channel across profile changes. The same applies to scan depth, playlist indexing and automatic watched cleanup. **Reset profile overrides** affects only the rules from the profile editor. **Cancel** discards all unsaved changes.
 
 Editing or resetting a profile updates all linked channels except their explicit overrides. Switching profiles in the individual editor resets the draft overrides. Applying one saved profile to several channels in Settings preserves their individual overrides and archive protection. Start with a few channels. Each batch can contain up to 100.
 

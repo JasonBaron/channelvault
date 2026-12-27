@@ -1,4 +1,3 @@
-import ChannelPolicies from '../components/ChannelPolicies';
 import useIsAdmin from '../functions/useIsAdmin';
 import Cinema from '../components/Cinema';
 import LayoutPicker from '../components/LayoutPicker';
@@ -202,7 +201,6 @@ const Home = () => {
           <h1>Library</h1>
           <LayoutPicker />
         </div>
-        <ChannelPolicies mode="library" />
         {cinematic && !videoId && (
           <Cinema
             key={inProgress ? 'continue' : currentPage}

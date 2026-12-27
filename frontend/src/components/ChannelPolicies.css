@@ -3,11 +3,17 @@
   min-width: 0;
   color: var(--main-font);
 }
-.cvp-library {
-  margin: 8px 0 16px;
-  background: var(--highlight-bg);
-  border-radius: 10px;
-  padding: 12px 16px;
+.cvp-container.cvp-channel {
+  flex: 1 1 100%;
+  width: 100%;
+}
+.cvp .cvp-tabs button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--accent-font-dark) 20%, var(--main-bg));
+}
+.cvp .cvp-cleanup {
+  border-left: 3px solid var(--highlight-error-light);
+  padding-left: 14px;
+  margin-top: 18px;
 }
 .cvp-container summary {
   cursor: pointer;

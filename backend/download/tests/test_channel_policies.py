@@ -12,11 +12,13 @@ django.setup()
 from channel import policy_api
 from channel.src import policies as p
 from channel.src import selection as s
+from channel.src.index import YoutubeChannel
 from django_celery_beat.models import PeriodicTask
 from download.src import yt_dlp_handler as worker
 from download.src.queue import PendingList
 from rest_framework.test import APIRequestFactory, force_authenticate
 from video.src.constants import VideoTypeEnum as Kind
+from video.src.index import YoutubeVideo
 
 CID = "UC" + "a" * 22
 OTHER = "UC" + "b" * 22
@@ -568,3 +570,86 @@ def test_old_profiles_still_work_and_cutoffs_can_be_cleared():
 def test_reject_invalid_cutoff(invalid):
     with pytest.raises(p.InputError):
         assign(published_from=invalid)
+
+
+def test_bulk_archive_preserves_channel_rules_and_is_atomic():
+    follow(True)
+    before = assign(limit=12)
+    book = action("bulk_archive", channels=[CID, OTHER], archive=True)
+    assert all(p.archived(book, cid) for cid in (CID, OTHER))
+    assert p.scan_rules(before, CID) == p.scan_rules(book, CID)
+    persisted = p.read_book()
+    for ids, value in (
+        ([CID, "invalid"], False),
+        ([CID], 1),
+        ([], True),
+        ([CID] * 101, True),
+    ):
+        with pytest.raises(p.InputError):
+            action("bulk_archive", channels=ids, archive=value)
+        assert p.read_book() == persisted
+    after = action("bulk_archive", channels=[CID, OTHER], archive=False)
+    assert OTHER not in after["links"]
+    assert not p.archived(after, CID)
+    assert p.scan_rules(before, CID) == p.scan_rules(after, CID)
+
+
+@pytest.mark.parametrize("default", [True, False])
+def test_sponsorblock_explicit_and_inherited(default):
+    channel = object.__new__(YoutubeChannel)
+    channel.json_data = {"channel_overwrites": {"autodelete_days": 45}}
+    video = object.__new__(YoutubeVideo)
+    video.config = {"downloads": {"integrate_sponsorblock": default}}
+    video.json_data = {"channel": channel.json_data}
+    key = "integrate_sponsorblock"
+    channel.json_data["channel_overwrites"][key] = None
+    assert video._check_get_sb() is default
+    for value in (True, False, None, None):
+        channel.set_overwrites({key: value})
+        assert video._check_get_sb() is (default if value is None else value)
+    assert channel.json_data["channel_overwrites"] == {"autodelete_days": 45}
+
+
+def test_preview_uses_draft_scan_depth_only_for_read_only_preview():
+    key = "subscriptions_channel_size"
+    shorts = "subscriptions_shorts_channel_size"
+    doc = {
+        "channel_tabs": ["videos", "shorts"],
+        "channel_overwrites": {key: 7, shorts: 8},
+    }
+    book = p.read_book()
+    data = dict(action="preview", channel=CID, rules=p.BASE)
+    with (
+        patch.object(policy_api, "get_channel", return_value=doc),
+        patch.object(policy_api, "IndexPaginate") as page,
+        patch.object(policy_api, "AppConfig") as config,
+        patch.object(
+            policy_api, "discover", return_value=([], [])
+        ) as discover,
+    ):
+        page.return_value.get_results.return_value = []
+        config.return_value.config = {"subscriptions": {"channel_size": 10}}
+        policy_api.preview(book, dict(data, depths={key: None, shorts: 0}))
+        assert discover.call_args.args[1] == [(Kind.VIDEOS, 10)]
+        policy_api.preview(book, dict(data, depths={key: 15}))
+        assert discover.call_args.args[1] == [
+            (Kind.VIDEOS, 15),
+            (Kind.SHORTS, 8),
+        ]
+        policy_api.preview(
+            book, dict(data, action="newest", count=1, depths={key: 15})
+        )
+        assert discover.call_args.args[1] == [
+            (Kind.VIDEOS, 7),
+            (Kind.SHORTS, 8),
+        ]
+        for invalid in (
+            {key: -1},
+            {key: True},
+            {key: 100001},
+            {"autodelete_days": 1},
+            [],
+        ):
+            with pytest.raises(p.InputError):
+                policy_api.preview(book, dict(data, depths=invalid))
+        assert doc["channel_overwrites"] == {key: 7, shorts: 8}

@@ -309,15 +309,23 @@ def change(book, data):
             )
             del book["originals"][key]
             del book["profiles"][key]
-    elif action == "apply":
+    elif action in ("apply", "bulk_archive"):
         ids = data.get("channels")
-        require(
-            isinstance(ids, list)
-            and 0 < len(ids) <= 100
-            and data.get("profile")
-        )
+        require(isinstance(ids, list) and 0 < len(ids) <= 100)
+        if action == "apply":
+            require(data.get("profile"))
         for cid in ids:
             require(isinstance(cid, str))
+            if action == "bulk_archive":
+                change_link(
+                    book,
+                    {
+                        "action": "archive",
+                        "channel": cid,
+                        "archive": data.get("archive"),
+                    },
+                )
+                continue
             changes = book["links"].get(cid, {}).get("overrides", {})
             change_link(
                 book,

@@ -301,8 +301,8 @@ class YoutubeChannel(YouTubeItem):
             if key not in valid_keys:
                 raise ValueError(f"invalid overwrite key: {key}")
 
-            if value is None and key in to_write:
-                to_write.pop(key)
+            if value is None:
+                to_write.pop(key, None)
                 continue
 
             to_write.update({key: value})

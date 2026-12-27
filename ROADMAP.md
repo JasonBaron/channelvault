@@ -38,11 +38,13 @@ This milestone has its own phase numbers, independent of the playback and catalo
 - [ ] Run the [selective download deployment checks](docs/channel-policies.md#deployment-checks) on a capped gaming channel, a channel with a date cutoff and a playlist containing a deleted video. Verify restart and index rebuild on a test copy.
 - [x] Add [Follow only future uploads](docs/channel-policies.md#follow-only-future-uploads) to individual channel policies. Keep its start time across profile changes and use it for scans and previews.
 - [ ] Verify future-only discovery on a subscribed trial channel. Compare a same-day upload from before activation with a later upload. Confirm the saved start time survives a restart.
-- [ ] Combine profiles, quality, audio, retention, scan depth and download rules in one editor. Explain title, playlist and duration filters with examples and a preview. Inherit global SponsorBlock settings unless overridden. Keep individual archive protection and move bulk protection and profile assignment to Settings.
+- [x] Combine profiles, quality, audio, retention, scan depth and download rules in [Channel settings](docs/channel-policies.md#try-a-profile). Preview draft scan depths and filters. Inherit global SponsorBlock settings unless overridden. Keep individual archive protection and manage bulk protection and profile assignment in Settings.
+- [ ] Verify the unified editor on a trial channel. Preview a draft, reload saved settings, test SponsorBlock inheritance and check that bulk protection preserves assigned profiles and overrides.
 - [ ] Surface existing tag and category suggestions when adding or editing channels. Explain each match and require approval by default. Allow optional automatic assignment and opt-in AI suggestions later. Preserve overrides unless a change is confirmed.
-- [ ] On channel detail pages, open the creator’s YouTube channel in a new tab from either the avatar or channel name. Keep library navigation internal elsewhere.
+- [x] On channel detail pages, open the creator’s YouTube channel in a new tab from either the avatar or channel name. Keep library navigation internal elsewhere.
 - [ ] Investigate unknown subscriber counts on Many A True Nerd and similar channels. Compare source, stored metadata and API responses. Keep the last verified count with its date and distinguish missing counts from a genuine zero.
-- [ ] Show creator-provided support links such as Patreon, memberships and merchandise beside the channel name. Preserve creator destinations and omit unverified links.
+- [x] Show direct HTTPS store, merch, Patreon, membership and other recognized support links from channel descriptions beside the channel name. Show the destination host and keep referral parameters.
+- [ ] Check whether YouTube supplies additional creator links and Store tabs outside descriptions. Use only creator-published destinations and verify on the trial library.
 
 ### UI Phase 3. Playlists and synchronization
 
@@ -153,7 +155,7 @@ See [Channel profiles and archive protection](docs/channel-policies.md) for setu
 
 ## Support creators across platforms
 
-- [ ] Show **Watch original** and **Support creator** on videos and channels. Let a creator have multiple destinations, including [YouTube memberships](https://support.google.com/youtube/answer/14915302?hl=en-GB), Patreon, paid posts, tips and other platform links. Open the official destination for payment. Keep this separate from funding ChannelVault.
+- [ ] Show **Watch original** and **Support creator** on videos and channels. Let a creator have multiple destinations, including [YouTube memberships](https://support.google.com/youtube/answer/14915302?hl=en-GB), Patreon, stores and merchandise, paid posts, tips and other platform links. Open the official destination for payment. Keep this separate from funding ChannelVault.
 - [ ] Discover creator-published HTTPS links in source metadata. Show the destination and provenance for review, allow corrections and never guess a Patreon page from a name. Key each creator account by provider and stable account ID. Require confirmation to associate accounts across providers.
 - [ ] Give each platform its own supported actions and permissions. Keep local favorites private. Only submit a like after an explicit user action on an authorized account. [YouTube API ratings](https://developers.google.com/youtube/data/reference/rest/v3/videos/rate) update personal ratings and the Likes playlist without increasing the public count. Offer the original page for public engagement.
 - [ ] Never simulate views, send automatic likes or promise revenue from local playback. Support user-controlled history imports per platform. Start with a Google Takeout export because [YouTube Data API history access is restricted](https://developers.google.com/youtube/v3/revision_history).

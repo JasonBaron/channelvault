@@ -91,9 +91,20 @@ def preview(book, data):
     )
     config = AppConfig().config
     tabs = channel_video_types(doc)
-    queries = VideoQueryBuilder(
-        config, doc.get("channel_overwrites")
-    ).build_queries(tabs)
+    options = dict(doc.get("channel_overwrites") or {})
+    if data["action"] == "preview":
+        depths = data.get("depths", {})
+        allowed = {
+            v["overwrite_key"] for v in VideoQueryBuilder.MAPPING.values()
+        }
+        require(isinstance(depths, dict) and depths.keys() <= allowed)
+        for key, value in depths.items():
+            require(
+                value is None or (type(value) is int and 0 <= value <= 100000),
+                "Use a scan depth from 0 to 100000 or leave it blank.",
+            )
+        options.update(depths)
+    queries = VideoQueryBuilder(config, options).build_queries(tabs)
     _, report = discover(cid, queries, config, rules, known)
     return report
 
@@ -246,7 +257,7 @@ class PolicyView(ApiBaseView):
                 return Response({"restored": data["video_id"]})
             if data.get("action") in ("preview", "retention"):
                 return Response({"rows": preview(read_book(), data)})
-            if data.get("action") == "apply":
+            if data.get("action") in ("apply", "bulk_archive"):
                 ids = data.get("channels")
                 require(isinstance(ids, list) and 0 < len(ids) <= 100)
                 available = {

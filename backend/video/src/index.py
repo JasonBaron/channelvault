@@ -194,14 +194,9 @@ class YoutubeVideo(YouTubeItem, YoutubeSubtitle):
         """check if need to run sponsor block"""
         integrate = self.config["downloads"]["integrate_sponsorblock"]
 
-        if overwrite := self.json_data["channel"].get("channel_overwrites"):
-            if not overwrite:
-                return integrate
-
-            if "integrate_sponsorblock" in overwrite:
-                return overwrite.get("integrate_sponsorblock")
-
-        return integrate
+        options = self.json_data["channel"].get("channel_overwrites") or {}
+        override = options.get("integrate_sponsorblock")
+        return integrate if override is None else override
 
     def process_youtube_meta(self):
         """extract relevant fields from youtube"""

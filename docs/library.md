@@ -9,6 +9,10 @@ Exact phrase uses Elasticsearch to look for adjacent terms in order. Its analyze
 
 Channels supports Cards, Large list and Compact. The browser remembers your preferred list size for your account. Compact hides banners and keeps avatars.
 
+## Creator links
+
+On a channel’s Videos or About page, select the avatar or name to open YouTube in a new tab. Other library links still open the local channel. The header shows recognized HTTPS links from the saved description, including stores, merchandise, Patreon, YouTube memberships, Ko-fi and Buy Me a Coffee. Look for the destination domain beside each label. These links come from the description and are not independently verified. A Store tab or link that appears only on YouTube may be absent here.
+
 ## Removing videos
 
 Select videos, choose Delete and review the titles and IDs. If you have selections outside the current list, clear them first. Deleting from a playlist also removes the video from the library for everyone. Cancel leaves your selection intact.
@@ -35,7 +39,7 @@ Administrators can use Overview → Download history to review the latest overni
 
 ## Audio and channel quality
 
-Keep your usual video preset in Settings → Application. For a sleep or music channel, open Channels → About → Channel downloads, choose **Audio only (AAC)** and save. Select **Use application settings** to remove the override. The global format sort still applies. Maximum quality, Up to 1080p, Compatibility and Custom are also available.
+Keep your usual video preset in Settings → Application. For a sleep or music channel, open Channels → About → Channel settings → Quality and audio, choose **Audio only (AAC)** and save. Clear any saved channel format first if present, then select **Use application settings** to inherit the global format. The global format sort still applies. Maximum quality, Up to 1080p, Compatibility and Custom are also available.
 
 Audio only selects a separate AAC audio track and keeps the existing MP4 library path. A missing compatible track produces a queue error. Changing a setting leaves existing files alone. Re-downloading a video with this preset can replace it with audio.
 

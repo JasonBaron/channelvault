@@ -118,6 +118,7 @@ const ChannelVideo = ({ videoType }: ChannelVideoProps) => {
         <div className="boxed-content">
           <div className="info-box info-box-2">
             <ChannelOverview
+              channelPage={{ description: channel.channel_description }}
               channelId={channel.channel_id}
               channelname={channel.channel_name}
               channelSubs={channel.channel_subs}
