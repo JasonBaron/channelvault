@@ -186,14 +186,14 @@ jobs:
           set -euo pipefail
           image_id=$(docker image inspect channelvault-scan:local --format '{{.Id}}')
           [[ "$image_id" =~ ^sha256:[a-f0-9]{64}$ ]]
-          docker save -o "$RUNNER_TEMP/image.tar" channelvault-scan:local
+          docker save --platform linux/amd64 -o "$RUNNER_TEMP/image.tar" "$image_id"
           docker run --rm --platform linux/amd64 \
             --mount "type=bind,src=$RUNNER_TEMP/image.tar,dst=/image.tar,readonly" \
             "$TRIVY" image --input /image.tar --scanners vuln --no-progress \
             --timeout 10m --format json > "$RUNNER_TEMP/report.json"
           report="$RUNNER_TEMP/report.json"
-          jq -e --arg id "$image_id" '.Metadata.ImageID == $id and
-            any(.Results[]; .Class == "os-pkgs") and
+          config_id=$(python3 .github/verify_scan.py "$RUNNER_TEMP/image.tar" "$report" "$GITHUB_SHA")
+          jq -e 'any(.Results[]; .Class == "os-pkgs") and
             any(.Results[]; .Type == "python-pkg")' "$report" >/dev/null
           jq -r '.Results[].Vulnerabilities[]? |
             select(.Severity == "CRITICAL" or .Severity == "HIGH") |
@@ -202,10 +202,11 @@ jobs:
           if [[ -s "$RUNNER_TEMP/previous/report.json" ]]; then
             args+=(--previous "$RUNNER_TEMP/previous/report.json")
           fi
-          python3 .github/scan_summary.py "$report" --image channelvault-scan:local \
+          python3 .github/scan_summary.py "$report" --image "$image_id" \
             --summary "$GITHUB_STEP_SUMMARY" "${args[@]}"
 
           echo "id=$image_id" >> "$GITHUB_OUTPUT"
+          echo "config=$config_id" >> "$GITHUB_OUTPUT"
 
       - name: Preserve the original Trivy report
         if: ${{ !cancelled() && steps.image.outcome == 'success' }}
@@ -228,6 +229,7 @@ jobs:
         id: publish
         env:
           SCAN_ID: ${{ steps.scan.outputs.id }}
+          CONFIG_ID: ${{ steps.scan.outputs.config }}
           BUILD_ID: ${{ steps.version.outputs.build }}
         shell: bash
         run: |
@@ -238,7 +240,7 @@ jobs:
           digest=$(docker buildx imagetools inspect "$IMAGE:$BUILD_ID" --format '{{.Manifest.Digest}}')
           [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
           docker buildx imagetools inspect "$IMAGE@$digest" --raw |
-            jq -e --arg id "$SCAN_ID" '.config.digest == $id' >/dev/null
+            jq -e --arg id "$CONFIG_ID" '.config.digest == $id' >/dev/null
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
 
       - name: Prepare the digest-pinned installer
