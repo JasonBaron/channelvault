@@ -30,7 +30,8 @@ class QueryBuilder:
         must_list = []
         channel = self.request_params.get("channel")
         if channel:
-            must_list.append({"match": {"channel.channel_id": channel}})
+            ids = [channel] if isinstance(channel, str) else channel
+            must_list.append({"terms": {"channel.channel_id": ids}})
 
         playlist = self.request_params.get("playlist")
         if playlist:
@@ -71,15 +72,24 @@ class QueryBuilder:
         if not results:
             return None
 
+        from video.models import PlaybackHistory
+
+        hidden = set(
+            PlaybackHistory.objects.filter(
+                user_id=self.user_id, dismissed=True
+            ).values_list("video_id", flat=True)
+        )
         ids = [
-            {"match": {"youtube_id": i.get("youtube_id")}}
+            i["youtube_id"]
             for i in results
-            if not i.get("watched")
+            if i.get("youtube_id")
+            and not i.get("watched")
+            and i["youtube_id"] not in hidden
         ]
         if not ids:
             return None
 
-        return {"bool": {"should": ids}}
+        return {"ids": {"values": ids}}
 
     def parse_type(self, video_type: str):
         """parse video type"""

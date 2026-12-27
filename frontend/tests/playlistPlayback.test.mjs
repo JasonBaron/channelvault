@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   bookmark,
+  queueForVideo,
   resumePlayback,
   playbackState,
   startPlayback,
@@ -96,4 +97,31 @@ test('a shuffled or selected run resumes only its remaining available members', 
     assert.equal(reduced.offset, 0);
     assert.equal(resumePlayback({ ...queue, ids: ['second'] }, saved), undefined);
   }
+});
+
+test('resume the right video and step over a missing item', () => {
+  const run = queueForVideo(playlist, 'first', 32);
+  assert.equal(run.offset, 32);
+  const next = stepPlayback(run, 1);
+  assert.equal(next.ids[next.position], 'second');
+  assert.equal(next.offset, 0);
+  assert.equal(queueForVideo(playlist, 'gap', 12), undefined);
+});
+test('honor a matching custom run without jumping to a different bookmark', () => {
+  const resume = {
+    video: 'third',
+    position: 0,
+    seconds: 42,
+    audio: true,
+    shuffled: true,
+    order: ['third', 'gap', 'first'],
+  };
+  const marked = { ...playlist, resume };
+  const run = queueForVideo(marked, 'third', 0);
+  assert.deepEqual(run.ids, ['third', 'first']);
+  assert.equal(run.audio, true);
+  assert.equal(run.offset, 0);
+  const previous = queueForVideo(marked, 'second', 24);
+  assert.equal(previous.ids[previous.position], 'second');
+  assert.equal(previous.offset, 24);
 });

@@ -3,10 +3,10 @@
 import os
 import re
 from collections import Counter, defaultdict
-from pathlib import Path
 from urllib.parse import urlsplit
 
 import requests
+from common.src.credentials import CredentialError, secret
 from django.core.management.base import CommandError
 
 
@@ -36,12 +36,10 @@ class Plex:
             ),
             "Set CV_PLEX_URL to the server address.",
         )
-        file = os.environ.get("CV_PLEX_TOKEN_FILE")
-        token = (
-            Path(file).read_text().strip()
-            if file
-            else os.environ.get("CV_PLEX_TOKEN")
-        )
+        try:
+            token = secret("CV_PLEX_TOKEN")
+        except CredentialError as error:
+            raise CommandError(str(error)) from None
         require(token, "Set CV_PLEX_TOKEN_FILE or CV_PLEX_TOKEN.")
         self.headers = {
             "X-Plex-Token": token,

@@ -3,9 +3,18 @@
 from django.urls import path
 from video import views
 from video.audio import AudioExportView
+from video.history import PlaybackHistoryView
 from video.preview_view import PreviewView
 
 urlpatterns = [
+    path(
+        "history/", PlaybackHistoryView.as_view(), name="api-playback-history"
+    ),
+    path(
+        "filters/channels/",
+        views.VideoChannelsView.as_view(),
+        name="api-video-channels",
+    ),
     path(
         "<slug:video_id>/rating/",
         views.VideoRatingView.as_view(),

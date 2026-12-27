@@ -594,7 +594,7 @@ const SettingsApplication = () => {
                       <div className="button-box">
                         <button
                           className="danger-button"
-                          disabled={cookieBusy}
+                          disabled={cookieBusy || response.cookieState.locked}
                           onClick={() => handleCookieAction('revoke')}
                         >
                           Revoke
@@ -614,7 +614,9 @@ const SettingsApplication = () => {
                   )}
                   {cookieBusy && <p role="status">Updating YouTube access…</p>}
                   {cookieError && <p role="alert">{cookieError}</p>}
-                  {showCookieForm ? (
+                  {response?.cookieState?.locked ? (
+                    <p>Managed by deployment</p>
+                  ) : showCookieForm ? (
                     <>
                       <textarea
                         rows={4}

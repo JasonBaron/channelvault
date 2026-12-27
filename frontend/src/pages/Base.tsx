@@ -6,6 +6,7 @@ import Footer from '../components/Footer';
 import Colours from '../configuration/colours/Colours';
 import { UserConfigType } from '../api/actions/updateUserConfig';
 import { useCallback, useEffect } from 'react';
+import { useSidebarOrder } from '../functions/useSidebarOrder';
 import Navigation from '../components/Navigation';
 import { useAuthStore } from '../stores/AuthDataStore';
 import { useUserConfigStore } from '../stores/UserConfigStore';
@@ -34,6 +35,7 @@ type BaseLoaderData = {
 };
 
 export type OutletContextType = {
+  sidebar: ReturnType<typeof useSidebarOrder>;
   startInLibrary: boolean;
   setStartInLibrary: (value: boolean) => void;
   cinema: boolean;
@@ -50,6 +52,7 @@ const Base = () => {
   const { setAppSettingsConfig } = useAppSettingsStore();
 
   const { userConfig, userAccount, appSettings, auth } = useLoaderData() as BaseLoaderData;
+  const sidebar = useSidebarOrder(auth.user);
   const [collapsed, setCollapsed] = useLocalPreference(auth.user, 'sidebar-collapsed', false);
   const [startInLibrary, setStartInLibrary] = useLocalPreference(
     auth.user,
@@ -89,7 +92,11 @@ const Base = () => {
       <Colours />
       <ActivityProvider>
         <div className="cv-shell" data-collapsed={collapsed}>
-          <Navigation collapsed={collapsed} toggle={() => setCollapsed(!collapsed)} />
+          <Navigation
+            order={sidebar.order}
+            collapsed={collapsed}
+            toggle={() => setCollapsed(!collapsed)}
+          />
           <div className="cv-page">
             <main className="main-content">
               <Outlet
@@ -98,6 +105,7 @@ const Base = () => {
                   setCurrentPage,
                   cinema,
                   setCinema,
+                  sidebar,
                   startInLibrary,
                   setStartInLibrary,
                 }}

@@ -1,17 +1,25 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import APIClient from '../functions/APIClient';
+import './PlaylistFilters.css';
 import VaultIcon from './VaultIcon';
 
 type Owner = { id: string; name: string };
 type ChannelPage = { channels: Owner[]; after: string | null };
-type Props = { revision: number; selected: string[]; change: (ids: string[]) => void };
+type Props = {
+  source?: 'video' | 'playlist';
+  revision?: number;
+  selected: string[];
+  change: (ids: string[]) => void;
+};
 
-async function loadOwners(signal: AbortSignal) {
+async function loadOwners(source: 'video' | 'playlist', signal: AbortSignal) {
+  const endpoint =
+    source === 'video' ? '/api/video/filters/channels/' : '/api/playlist/filters/channels/';
   const owners = new Map<string, string>();
   let cursor = '';
   do {
     const suffix = cursor ? '?after=' + encodeURIComponent(cursor) : '';
-    const response = await APIClient<ChannelPage>('/api/playlist/filters/channels/' + suffix, {
+    const response = await APIClient<ChannelPage>(endpoint + suffix, {
       signal,
     });
     const data = response.data;
@@ -24,7 +32,7 @@ async function loadOwners(signal: AbortSignal) {
   );
 }
 
-export default function PlaylistChannels({ revision, selected, change }: Props) {
+export default function ChannelFilter({ source = 'playlist', revision, selected, change }: Props) {
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useId();
@@ -37,7 +45,7 @@ export default function PlaylistChannels({ revision, selected, change }: Props) 
 
   useEffect(() => {
     const controller = new AbortController();
-    loadOwners(controller.signal)
+    loadOwners(source, controller.signal)
       .then(result => {
         if (!controller.signal.aborted) {
           setOwners(result);
@@ -48,7 +56,7 @@ export default function PlaylistChannels({ revision, selected, change }: Props) 
         if (!controller.signal.aborted) setFailed(true);
       });
     return () => controller.abort();
-  }, [retry, revision]);
+  }, [retry, revision, source]);
 
   useEffect(() => {
     if (!open) return;
@@ -115,7 +123,12 @@ export default function PlaylistChannels({ revision, selected, change }: Props) 
         <VaultIcon name="next" />
       </button>
       {open && (
-        <div id={menu} className="cv-owner-menu" role="group" aria-label="Playlist channels">
+        <div
+          id={menu}
+          className="cv-owner-menu"
+          role="group"
+          aria-label={source === 'video' ? 'Library channels' : 'Playlist channels'}
+        >
           <input
             type="search"
             name="channel-search"
@@ -155,7 +168,7 @@ export default function PlaylistChannels({ revision, selected, change }: Props) 
               <label key={id}>
                 <input
                   type="checkbox"
-                  name="playlist-channel"
+                  name={source + '-channel'}
                   value={id}
                   checked={draft.includes(id)}
                   onChange={e => {

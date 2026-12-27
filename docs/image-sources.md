@@ -4,7 +4,7 @@ Use one running stack. Keep your service names, mounts, credentials, signing key
 
 ## Choose an image
 
-- **GHCR**. Copy the full image digest from a successful publish run for your commit. Check the test and security jobs and review the Trivy report. Pull that digest on the target Docker engine. The moving `:develop` tag is convenient for setup. With the default pull policy, a cached tag can stay on an older build.
+- **GHCR**. Copy the full image digest from a successful publish run for your commit. Check the test and security jobs and review the Trivy report. Pull that digest on the target Docker engine. The moving `:main` tag is convenient for setup. With the default pull policy, a cached tag can stay on an older build.
 - **Local**. Build the reviewed commit with the repository Dockerfile on the target engine through Portainer. Use the first 12 characters of the commit for `CV_REVISION`, tag the image `channelvault-local:trial-<CV_REVISION>`, set the build argument `CHANNELVAULT_BUILD=trial-<CV_REVISION>` and label `org.opencontainers.image.revision` with the full commit. Keep each tag attached to one image ID. Local tags exist only on that engine.
 
 ## Validate before updating

@@ -1,60 +1,61 @@
+# New installations only. Keep existing service names and volume mappings on upgrade.
+# Run bash deploy.sh init <new-directory> to create the password files.
 services:
   tubearchivist:
-    container_name: tubearchivist
-    restart: unless-stopped
-    image: "${CHANNELVAULT_IMAGE:-ghcr.io/jasonbaron/channelvault:develop}"
+    image: "${CHANNELVAULT_IMAGE:-ghcr.io/jasonbaron/channelvault:main}"
     pull_policy: "${CHANNELVAULT_PULL_POLICY:-missing}"
+    restart: unless-stopped
     ports:
-      - 8000:8000
+      - "${CHANNELVAULT_BIND:-127.0.0.1}:${CHANNELVAULT_PORT:-8000}:8000"
+    environment:
+      TA_HOST: "${TA_HOST:-http://localhost:8000}"
+      TA_USERNAME: "${TA_USERNAME:-admin}"
+      TA_PASSWORD_FILE: /run/secrets/admin_password
+      ELASTIC_PASSWORD_FILE: /run/secrets/elastic_password
+      ES_URL: http://archivist-es:9200
+      REDIS_CON: redis://archivist-redis:6379
+      TZ: "${TZ:-UTC}"
+    secrets: [admin_password, elastic_password]
     volumes:
       - media:/youtube
       - cache:/cache
-    # user: "1000:1000" # optionally run container under arbitrary user
-    environment:
-      - ES_URL=http://archivist-es:9200     # needs protocol e.g. http and port
-      - REDIS_CON=redis://archivist-redis:6379
-      - TA_HOST=http://tubearchivist.local:8000  # set your host name with protocol and port
-      - TA_USERNAME=tubearchivist           # your initial TA credentials
-      - TA_PASSWORD=verysecret              # your initial TA credentials
-      - ELASTIC_PASSWORD=verysecret         # set password for Elasticsearch
-      - TZ=America/New_York                 # set your time zone
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/api/health/"]
-      interval: 2m
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/api/health/"]
+      interval: 20s
       timeout: 10s
-      retries: 3
-      start_period: 30s
-    depends_on:
-      - archivist-es
-      - archivist-redis
+      retries: 6
+      start_period: 90s
+    depends_on: [archivist-es, archivist-redis]
+
   archivist-redis:
-    image: redis
-    container_name: archivist-redis
+    image: redis:7-alpine
     restart: unless-stopped
-    expose:
-      - "6379"
     volumes:
       - redis:/data
-    depends_on:
-      - archivist-es
+
   archivist-es:
     image: docker.elastic.co/elasticsearch/elasticsearch:9.5.5
-    container_name: archivist-es
     restart: unless-stopped
     environment:
-      - "ELASTIC_PASSWORD=verysecret"       # matching Elasticsearch password
-      - "ES_JAVA_OPTS=-Xms1g -Xmx1g"
-      - "xpack.security.enabled=true"
-      - "discovery.type=single-node"
-      - "path.repo=/usr/share/elasticsearch/data/snapshot"
+      ELASTIC_PASSWORD_FILE: /run/secrets/elastic_password
+      ES_JAVA_OPTS: "-Xms1g -Xmx1g"
+      xpack.security.enabled: "true"
+      xpack.security.http.ssl.enabled: "false"
+      discovery.type: single-node
+      path.repo: /usr/share/elasticsearch/data/snapshot
+    secrets: [elastic_password]
     ulimits:
       memlock:
         soft: -1
         hard: -1
     volumes:
-      - es:/usr/share/elasticsearch/data    # check for permission error when using bind mount, see readme
-    expose:
-      - "9200"
+      - es:/usr/share/elasticsearch/data
+
+secrets:
+  admin_password:
+    file: ./secrets/admin_password
+  elastic_password:
+    file: ./secrets/elastic_password
 
 volumes:
   media:

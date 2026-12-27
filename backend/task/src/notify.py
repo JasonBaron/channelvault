@@ -1,7 +1,10 @@
 """send notifications using apprise"""
 
 import apprise
+from common.src.credentials import reveal, seal
 from common.src.es_connect import ElasticWrap
+from django.utils.crypto import salted_hmac
+from rest_framework.exceptions import APIException
 from task.src.task_config import TASK_CONFIG
 from task.src.task_manager import TaskManager
 
@@ -10,7 +13,6 @@ class Notifications:
     """store notifications in ES"""
 
     GET_PATH = "ta_config/_doc/notify"
-    UPDATE_PATH = "ta_config/_update/notify/"
 
     def __init__(self, task_name: str):
         self.task_name = task_name
@@ -82,93 +84,89 @@ class Notifications:
         if not code == 200:
             return []
 
-        urls = response["_source"].get(self.task_name, [])
+        return [
+            reveal(slot(self.task_name), value)
+            for value in response["_source"].get(self.task_name, [])
+        ]
 
-        return urls
+    def add_url(self, url):
+        doc = notification_document()
+        entries = doc["_source"].setdefault(self.task_name, [])
+        name = slot(self.task_name)
+        if any(reveal(name, value) == url for value in entries):
+            return
+        entries.append(seal(name, url))
+        save_notifications(doc)
 
-    def add_url(self, url: str) -> None:
-        """add url to task notification"""
-        source = (
-            "if (!ctx._source.containsKey(params.task_name)) "
-            + "{ctx._source[params.task_name] = [params.url]} "
-            + "else if (!ctx._source[params.task_name].contains(params.url)) "
-            + "{ctx._source[params.task_name].add(params.url)} "
-            + "else {ctx.op = 'none'}"
+    def remove_url(self, url):
+        doc = notification_document()
+        entries = doc["_source"].get(self.task_name, [])
+        for value in entries:
+            if (
+                reference(self.task_name, value) == url
+                or reveal(slot(self.task_name), value) == url
+            ):
+                entries.remove(value)
+                if not entries:
+                    del doc["_source"][self.task_name]
+                save_notifications(doc)
+                break
+
+    def remove_task(self):
+        doc = notification_document()
+        if doc["_source"].pop(self.task_name, None) is not None:
+            save_notifications(doc)
+
+
+def slot(task):
+    return "apprise:" + task
+
+
+def reference(task, value):
+    """Opaque, task-specific handle for deletion, including legacy URLs."""
+    digest = salted_hmac(slot(task), value, algorithm="sha256").hexdigest()
+    return "Destination " + digest[:24]
+
+
+def notification_document():
+    response, code = ElasticWrap(Notifications.GET_PATH).get(print_error=False)
+    if code == 404 and response.get("found") is False:
+        return {"_source": {}}
+    if code != 200 or "_source" not in response:
+        raise APIException("Cannot read notifications.")
+    return response
+
+
+def save_notifications(doc):
+    """Condition writes on the revision read before editing the list."""
+    groups = doc["_source"]
+    if "_seq_no" in doc:
+        path = (
+            f"ta_config/_update/notify?if_seq_no={doc['_seq_no']}"
+            f"&if_primary_term={doc['_primary_term']}"
         )
-
         data = {
             "script": {
-                "source": source,
-                "lang": "painless",
-                "params": {"url": url, "task_name": self.task_name},
-            },
-            "upsert": {self.task_name: [url]},
-        }
-
-        _, _ = ElasticWrap(self.UPDATE_PATH).post(data)
-
-    def remove_url(self, url: str) -> tuple[dict, int]:
-        """remove url from task"""
-        source = (
-            "if (ctx._source.containsKey(params.task_name) "
-            + "&& ctx._source[params.task_name].contains(params.url)) "
-            + "{ctx._source[params.task_name]."
-            + "remove(ctx._source[params.task_name].indexOf(params.url))}"
-        )
-
-        data = {
-            "script": {
-                "source": source,
-                "lang": "painless",
-                "params": {"url": url, "task_name": self.task_name},
+                "source": "ctx._source.clear(); "
+                "ctx._source.putAll(params.groups)",
+                "params": {"groups": groups},
             }
         }
+    else:
+        path = "ta_config/_create/notify"
+        data = groups
+    _, code = ElasticWrap(path).post(data, print_error=False)
+    if code not in (200, 201):
+        raise APIException("Cannot save notifications. Reload and try again.")
 
-        response, status_code = ElasticWrap(self.UPDATE_PATH).post(data)
-        if not self.get_urls():
-            _, _ = self.remove_task()
 
-        return response, status_code
-
-    def remove_task(self) -> tuple[dict, int]:
-        """remove all notifications from task"""
-        source = (
-            "if (ctx._source.containsKey(params.task_name)) "
-            + "{ctx._source.remove(params.task_name)}"
-        )
-        data = {
-            "script": {
-                "source": source,
-                "lang": "painless",
-                "params": {"task_name": self.task_name},
-            }
+def get_all_notifications():
+    groups = notification_document()["_source"]
+    return {
+        task: {
+            "urls": [reference(task, v) for v in entries],
+            "title": TASK_CONFIG[task]["title"],
         }
-
-        response, status_code = ElasticWrap(self.UPDATE_PATH).post(data)
-
-        return response, status_code
-
-
-def get_all_notifications() -> dict[str, list[str]]:
-    """get all notifications stored"""
-    path = "ta_config/_doc/notify"
-    response, status_code = ElasticWrap(path).get(print_error=False)
-    if not status_code == 200:
-        return {}
-
-    notifications: dict = {}
-    source = response.get("_source")
-    if not source:
-        return notifications
-
-    for task_id, urls in source.items():
-        notifications.update(
-            {
-                task_id: {
-                    "urls": urls,
-                    "title": TASK_CONFIG[task_id]["title"],
-                }
-            }
-        )
-
-    return notifications
+        for task, entries in groups.items()
+        if task in TASK_CONFIG
+    }

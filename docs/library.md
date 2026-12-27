@@ -2,6 +2,9 @@
 
 Overview opens by default. Choose **Settings → User → Start page on this browser** to open Library instead. This preference is local to the current user and browser. Use **Activity** in the sidebar or mobile header to see running tasks without leaving the page. Administrators can open a specific job log from there. Downloads and the matching live job show progress per stream.
 
+In **Settings → User → Appearance**, expand **Sidebar order on this browser**. Move links within Browse or Manage. The order applies to the desktop sidebar and mobile menu for your account on this browser. Reset order restores Overview, Channels, Playlists, Library and Search without changing your start page.
+
+In **Library → All channels**, search by name or channel ID, check one or more channels and apply. The picker includes channels with saved videos even when they have no playlists. The same filter applies to Continue watching and Cinema. Changing the selection starts on the first page. Bookmark the filtered URL or choose All channels to clear it. Sort by **Published** descending for new releases or **Downloaded** descending for recent additions.
 
 Search looks for video titles, channel names, playlists and words in indexed captions. Use Videos to include tags and categories, narrow by channel or duration, or change the sort order. Spoken words opens a match at the timestamp shown. A video without indexed captions can still turn up by title.
 
@@ -65,7 +68,13 @@ Like and Dislike save one personal rating per account and video in the applicati
 
 ### Optional YouTube ratings
 
-Local votes stay in ChannelVault. To send a separate [YouTube rating](https://developers.google.com/youtube/data/reference/rest/v3/videos/rate), enable YouTube Data API v3 for a Google Cloud project. Configure [Google Identity Services](https://developers.google.com/identity/oauth2/web/guides/use-token-model) with a web application OAuth client. Register the exact ChannelVault origin (scheme, hostname and port if needed) under authorized JavaScript origins. Add your account as a test user if required.
+Local votes stay in ChannelVault. Only separate YouTube actions need a Google OAuth client. Use the same Cloud project for each step.
+
+1. Select or create a project in [Google Cloud](https://console.cloud.google.com/apis/library/youtube.googleapis.com) and [enable YouTube Data API v3](https://developers.google.com/youtube/data/getting-started).
+2. Open [Google Auth Platform](https://console.cloud.google.com/auth/branding). Set the app name, support address and developer contact. For a personal account choose External. While the app is in Testing, add the Google account you use for YouTube under **Audience → Test users**. See [Google’s consent setup](https://developers.google.com/workspace/guides/configure-oauth-consent).
+3. Under **Data Access**, add `https://www.googleapis.com/auth/youtube.force-ssl`. This [YouTube permission](https://developers.google.com/youtube/v3/docs/videos/rate) grants more access than ratings alone. Review the consent prompt before proceeding.
+4. Open [Clients](https://console.cloud.google.com/auth/clients) and choose **Create client → Web application**. Under **Authorized JavaScript origins**, copy the origin shown in **Settings → User → YouTube ratings → How to get a Google OAuth client ID**. Include the browser scheme, hostname and any nondefault port. Omit the page path and trailing slash. Use HTTPS outside localhost. This [popup flow](https://developers.google.com/identity/oauth2/web/guides/get-google-api-clientid) needs no redirect URI.
+5. Select **Create** and copy the public client ID ending in `.apps.googleusercontent.com`. Keep the client secret out of ChannelVault. No Portainer changes are needed.
 
 Enter only the public client ID in **Settings → User → YouTube ratings**. Clear it to disable sharing in that browser. Choose a thumb, then the matching YouTube action and **Continue with Google**. To remove a rating on YouTube, clear the local vote and choose **Remove YouTube rating**. The browser requests permission for that action and sends the rating directly to Google. ChannelVault does not store the access token. YouTube updates your personal rating and Likes playlist without changing public counts.
 
@@ -95,3 +104,11 @@ The lossless compression test samples up to 3 MiB from each of the five largest 
 - Offer podcast feeds and longer background audio exports.
 - Use provider and source ID together when adding other services. Keep artwork roles separate for avatars, banners and TV art.
 - Validate Plex library matching, browser extension compatibility and Jellyfin metadata. Evaluate [Unraid templates](https://github.com/tubearchivist/unraid-templates) separately from the application image.
+
+## Watch history
+
+In Library, hover over a Continue watching suggestion or move keyboard focus to it. Choose the X to hide it. Touch screens show the button directly. This keeps the position, playlist bookmark and watched status. A new partial play can return the video to Continue watching.
+
+Open **Watch history** in any Library layout. Use **In progress only** to find unfinished videos, including dismissed ones. **Resume** uses the saved time. **Start over** and **Replay** start at zero. Unavailable items cannot start playback.
+
+History shows the latest known activity for each video on your account, including imported Plex observations and older saved progress. Older completed plays without a personal record cannot be reconstructed from the shared watched flag. The player uses the originating playlist when known and skips unavailable items. Older progress needs a single matching bookmark. If the playlist no longer contains the video, the video opens on its own.

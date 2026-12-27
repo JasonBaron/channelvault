@@ -4,11 +4,11 @@
 
 ## Supported versions
 
-ChannelVault is an independently maintained fork of Tube Archivist. Security fixes go to the current development branch.
+ChannelVault is an independently maintained fork of Tube Archivist. Security fixes go to the default branch, `main`.
 
 | Build | Security support |
 | --- | --- |
-| Current `develop` branch and its latest published ChannelVault image | Supported |
+| Current `main` branch and its latest published ChannelVault image | Supported |
 | Older commits, pinned images and previous releases | Update to the fixed build. No separate backports. |
 | Trial images and feature branches | Reports welcome during testing. No ongoing maintenance. |
 

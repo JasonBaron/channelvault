@@ -1,3 +1,5 @@
+import DismissResume from './DismissResume';
+import { resumeUrl } from '../functions/resumeUrl';
 import { playbackState, type Playback } from '../functions/playlistPlayback';
 import { Link, useSearchParams } from 'react-router-dom';
 import Routes from '../configuration/routes/RouteList';
@@ -21,6 +23,7 @@ type VideoListItemProps = {
   playlistId?: string;
   showReorderButton?: boolean;
   allowInlinePlay?: boolean;
+  onHidden?: (id: string) => void;
   refreshVideoList: (refresh: boolean) => void;
 };
 
@@ -31,6 +34,7 @@ const VideoListItem = ({
   playlistId,
   showReorderButton = false,
   allowInlinePlay = true,
+  onHidden,
   refreshVideoList,
 }: VideoListItemProps) => {
   const [, setSearchParams] = useSearchParams();
@@ -45,6 +49,7 @@ const VideoListItem = ({
 
   return (
     <div className={`video-item ${viewStyle}`}>
+      {onHidden && <DismissResume id={video.youtube_id} title={video.title} onHidden={onHidden} />}
       {(showSelection || !!playlistId) && (
         <div className="video-item-select-wrapper">
           <input
@@ -61,7 +66,11 @@ const VideoListItem = ({
         </div>
       )}
       <Link
-        to={Routes.Video(video.youtube_id)}
+        to={
+          onHidden
+            ? resumeUrl(video.youtube_id, video.player.position, video.player.resume_playlist)
+            : Routes.Video(video.youtube_id)
+        }
         state={playbackState(playback, video.youtube_id)}
         onClick={event => {
           if (
@@ -121,7 +130,7 @@ const VideoListItem = ({
                   refreshVideoList(true);
                 }}
               />
-              {video.player.progress && (
+              {!onHidden && video.player.progress && (
                 <img
                   src={iconClose}
                   className="video-popup-menu-close-button"
@@ -146,7 +155,11 @@ const VideoListItem = ({
             <Link
               state={playbackState(playback, video.youtube_id)}
               className="video-more"
-              to={Routes.Video(video.youtube_id)}
+              to={
+                onHidden
+                  ? resumeUrl(video.youtube_id, video.player.position, video.player.resume_playlist)
+                  : Routes.Video(video.youtube_id)
+              }
             >
               <h2>{video.title}</h2>
             </Link>

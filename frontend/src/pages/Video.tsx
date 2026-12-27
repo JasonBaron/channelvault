@@ -1,5 +1,5 @@
 import PlaybackActions from '../components/PlaybackActions';
-import { stepPlayback, type Playback } from '../functions/playlistPlayback';
+import { queueForVideo, stepPlayback, type Playback } from '../functions/playlistPlayback';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import loadVideoById, { VideoResponseType } from '../api/loader/loadVideoById';
 import { Fragment, useCallback, useRef, useEffect, useState } from 'react';
@@ -31,7 +31,7 @@ import Button from '../components/Button';
 import loadVideoNav, { VideoNavResponseType } from '../api/loader/loadVideoNav';
 import useIsAdmin from '../functions/useIsAdmin';
 import ToggleConfig from '../components/ToggleConfig';
-import { PlaylistType } from '../api/loader/loadPlaylistById';
+import loadPlaylistById, { PlaylistType } from '../api/loader/loadPlaylistById';
 import { useAppSettingsStore } from '../stores/AppSettingsStore';
 import { FileSizeUnits } from '../api/actions/updateUserConfig';
 import { useUserConfigStore } from '../stores/UserConfigStore';
@@ -96,11 +96,11 @@ export type SponsorBlockType = {
   message?: string;
 };
 
-const Video = () => {
+const Video = ({ restored }: { restored?: Playback }) => {
   const { videoId } = useParams() as VideoParams;
   const navigate = useNavigate();
   const { state } = useLocation();
-  const queue: Playback | undefined = state?.playback;
+  const queue: Playback | undefined = restored ?? state?.playback;
   const playback = queue?.ids[queue.position] === videoId ? queue : undefined;
   const [stopped, setStopped] = useState(false);
   function changeMode(time: number, paused: boolean) {
@@ -622,5 +622,44 @@ const Video = () => {
 
 export default function VideoPage() {
   const { videoId } = useParams();
+  const { search } = useLocation();
+  const params = new URLSearchParams(search);
+  const playlist = params.get('playlist');
+  if (videoId && playlist && /^[a-zA-Z0-9_-]{1,200}$/.test(playlist)) {
+    const seconds = Number(params.get('t'));
+    return (
+      <RestoreQueue
+        key={videoId + search}
+        video={videoId}
+        id={playlist}
+        offset={Number.isFinite(seconds) && seconds > 0 ? seconds : 0}
+      />
+    );
+  }
   return <Video key={videoId} />;
+}
+
+function RestoreQueue({ video, id, offset }: { video: string; id: string; offset: number }) {
+  const [queue, setQueue] = useState<Playback | null>();
+  useEffect(() => {
+    let active = true;
+    void loadPlaylistById(id, true)
+      .then(({ data }) => {
+        if (active)
+          setQueue(data?.playlist_id === id ? (queueForVideo(data, video, offset) ?? null) : null);
+      })
+      .catch(() => {
+        if (active) setQueue(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [id, video, offset]);
+  if (queue === undefined) return <p role="status">Loading playlist…</p>;
+  return (
+    <>
+      {!queue && <p role="status">Playlist unavailable. Playing this video on its own.</p>}
+      <Video restored={queue ?? undefined} />
+    </>
+  );
 }

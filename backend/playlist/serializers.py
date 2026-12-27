@@ -104,22 +104,6 @@ class PlaylistListQuerySerializer(serializers.Serializer):
     page = serializers.IntegerField(required=False)
 
 
-class PlaylistChannelQuerySerializer(serializers.Serializer):
-    """Cursor for the playlist channel picker."""
-
-    after = serializers.CharField(required=False)
-
-
-class PlaylistChannelSerializer(serializers.Serializer):
-    id = serializers.CharField()
-    name = serializers.CharField()
-
-
-class PlaylistChannelsSerializer(serializers.Serializer):
-    channels = PlaylistChannelSerializer(many=True)
-    after = serializers.CharField(allow_null=True)
-
-
 class PlaylistSingleAddSerializer(serializers.Serializer):
     """single item to add"""
 

@@ -6,6 +6,7 @@ import updateUserConfig, {
 } from '../api/actions/updateUserConfig';
 import { useOutletContext } from 'react-router-dom';
 import type { OutletContextType } from './Base';
+import SidebarSettings from '../components/SidebarOrder';
 import SettingsNavigation from '../components/SettingsNavigation';
 
 import useIsAdmin from '../functions/useIsAdmin';
@@ -17,7 +18,7 @@ import ToggleConfig from '../components/ToggleConfig';
 const SettingsUser = () => {
   const { userConfig, setUserConfig } = useUserConfigStore();
   const isAdmin = useIsAdmin();
-  const { startInLibrary, setStartInLibrary } = useOutletContext<OutletContextType>();
+  const { sidebar, startInLibrary, setStartInLibrary } = useOutletContext<OutletContextType>();
 
   const [actions, setActions] = useState(
     () => localStorage.getItem('channelvault.actions') || 'both',
@@ -102,6 +103,7 @@ const SettingsUser = () => {
                 <option value="library">Library</option>
               </select>
             </div>
+            <SidebarSettings {...sidebar} />
             <div className="settings-box-wrapper">
               <div>
                 <label htmlFor="id_stylesheet">Theme</label>
@@ -195,6 +197,59 @@ const SettingsUser = () => {
                   ID to enable sending ratings separately on this browser. Never enter a client
                   secret. Clear to disable.
                 </p>
+                <details className="cv-oauth-help">
+                  <summary>How to get a Google OAuth client ID</summary>
+                  <ol>
+                    <li>
+                      Choose or create a project in{' '}
+                      <a
+                        href="https://console.cloud.google.com/apis/library/youtube.googleapis.com"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        Google Cloud
+                      </a>{' '}
+                      and enable YouTube Data API v3.
+                    </li>
+                    <li>
+                      Open{' '}
+                      <a
+                        href="https://console.cloud.google.com/auth/branding"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        Google Auth Platform
+                      </a>
+                      . Complete Branding with an app name and contact email. For a personal Google
+                      account, choose External and add your YouTube account under Audience → Test
+                      users while in Testing.
+                    </li>
+                    <li>
+                      Under Data Access, add{' '}
+                      <code>https://www.googleapis.com/auth/youtube.force-ssl</code>. This
+                      permission is broader than ratings. ChannelVault uses it only when you
+                      explicitly send or remove a rating.
+                    </li>
+                    <li>
+                      Open{' '}
+                      <a
+                        href="https://console.cloud.google.com/auth/clients"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        Clients
+                      </a>{' '}
+                      → Create client → Web application. Add <code>{window.location.origin}</code>{' '}
+                      under Authorized JavaScript origins. Use HTTPS outside localhost. Leave
+                      redirect URIs empty for this popup.
+                    </li>
+                    <li>
+                      Create the client and paste its public ID ending in{' '}
+                      <code>.apps.googleusercontent.com</code> above. On a video, choose a thumb,
+                      then the separate YouTube action and Continue with Google.
+                    </li>
+                  </ol>
+                </details>
               </div>
             </div>
 

@@ -1,1 +1,8 @@
 blank_issues_enabled: false
+contact_links:
+  - name: Report a vulnerability privately
+    url: https://github.com/JasonBaron/channelvault/security/advisories/new
+    about: Send sensitive reports directly to ChannelVault maintainers.
+  - name: Ask the community
+    url: https://www.reddit.com/r/ChannelVault/
+    about: Share setups and ask questions in r/ChannelVault.

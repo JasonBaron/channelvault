@@ -249,6 +249,8 @@ class CookieView(ApiBaseView):
         """handle put request"""
         # pylint: disable=unused-argument
 
+        if CookieHandler.locked():
+            return Response({"error": "Managed by deployment."}, status=409)
         serializer = CookieUpdateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         validated_data = serializer.validated_data
@@ -281,6 +283,8 @@ class CookieView(ApiBaseView):
     )
     def delete(self, request):
         """delete the cookie"""
+        if CookieHandler.locked():
+            return Response({"error": "Managed by deployment."}, status=409)
         config = AppConfig().config
         handler = CookieHandler(config)
         handler.revoke()
@@ -291,7 +295,11 @@ class CookieView(ApiBaseView):
         """get current cookie validation"""
         config = AppConfig().config
         validation = RedisArchivist().get_message_dict("cookie:valid")
-        is_enabled = {"cookie_enabled": config["downloads"]["cookie_import"]}
+        is_enabled = {
+            "cookie_enabled": CookieHandler.locked()
+            or config["downloads"]["cookie_import"],
+            "locked": CookieHandler.locked(),
+        }
         validation.update(is_enabled)
 
         return validation

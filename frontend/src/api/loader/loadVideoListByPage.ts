@@ -46,7 +46,7 @@ export const WatchTypesEnum = {
 type FilterType = {
   page?: number;
   playlist?: string;
-  channel?: string;
+  channel?: string | string[];
   watch?: WatchTypes;
   sort?: SortByType;
   order?: SortOrderType;
@@ -60,7 +60,8 @@ const loadVideoListByFilter = async (filter: FilterType) => {
   if (filter.playlist) {
     searchParams.append('playlist', filter.playlist);
   } else if (filter.channel) {
-    searchParams.append('channel', filter.channel);
+    const channels = Array.isArray(filter.channel) ? filter.channel : [filter.channel];
+    for (const id of channels) searchParams.append('channel', id);
   }
 
   if (filter.page) searchParams.append('page', filter.page.toString());

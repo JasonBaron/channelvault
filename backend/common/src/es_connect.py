@@ -39,11 +39,14 @@ _FIXED = frozenset(
             "_cluster/health?wait_for_status=yellow&timeout=60s"
             "&wait_for_active_shards=1"
         ),
+        "ta_video/_mget?_source=title,player.duration",
         "ta_video/_mget?_source=published,player.duration",
+        "ta_config/_create/notify",
     }
 )
 _INDEX = r"ta_[a-z0-9_]+"
 _ROUTES = (
+    r"ta_config/_update/notify\?if_seq_no=[0-9]+&if_primary_term=[0-9]+",
     rf"{_INDEX}(?:,{_INDEX})*/_(?:search/?|pit\?keep_alive=[1-9][0-9]*m)",
     rf"{_INDEX}(?:/_(?:alias|count|mapping|refresh))?",
     rf"{_INDEX}/_(?:doc|update)/[A-Za-z0-9_-]+/?(?:\?refresh=true)?",
@@ -113,7 +116,10 @@ class ElasticWrap:
         return response.json(), response.status_code
 
     def post(
-        self, data: bool | dict | str = False, ndjson: bool = False
+        self,
+        data: bool | dict | str = False,
+        ndjson: bool = False,
+        print_error: bool = True,
     ) -> tuple[dict, int]:
         """post data to es"""
 
@@ -139,7 +145,7 @@ class ElasticWrap:
 
         response = requests.post(self.url, allow_redirects=False, **kwargs)
 
-        if not response.ok:
+        if print_error and not response.ok:
             print(response.text)
 
         return response.json(), response.status_code

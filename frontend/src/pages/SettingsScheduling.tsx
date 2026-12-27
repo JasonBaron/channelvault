@@ -206,7 +206,9 @@ const SettingsScheduling = () => {
               </select>
 
               <input
-                type="text"
+                type="password"
+                name="apprise-url"
+                autoComplete="off"
                 placeholder="Apprise notification URL"
                 value={notificationUrl}
                 onChange={e => {
@@ -223,7 +225,7 @@ const SettingsScheduling = () => {
                       notificationTask as AppriseTaskNameType,
                       notificationUrl || '',
                     );
-
+                    setNotificationUrl('');
                     setRefresh(true);
                   }}
                 />

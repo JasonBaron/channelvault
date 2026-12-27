@@ -4,6 +4,7 @@ import re
 import uuid
 
 from channel.src.admission import excluded_ids
+from common.channel_choices import ChannelChoicesView
 from common.serializers import (
     AsyncTaskResponseSerializer,
     ErrorResponseSerializer,
@@ -17,8 +18,6 @@ from playlist.management_api import apply_visibility
 from playlist.models import PlaylistResume
 from playlist.serializers import (
     PlaylistBulkAddSerializer,
-    PlaylistChannelQuerySerializer,
-    PlaylistChannelsSerializer,
     PlaylistCustomPostSerializer,
     PlaylistDeleteQuerySerializer,
     PlaylistListCustomPostSerializer,
@@ -91,71 +90,13 @@ def add_saved_upload_dates(playlists):
             )
 
 
-class PlaylistChannelsView(ApiBaseView):
-    """List all indexed playlist owners regardless of subscription."""
+class PlaylistChannelsView(ChannelChoicesView):
+    """List indexed playlist owners across all subscriptions."""
 
-    page_size = 250
-
-    @extend_schema(
-        parameters=[PlaylistChannelQuerySerializer],
-        responses={200: PlaylistChannelsSerializer},
-    )
-    def get(self, request):
-        params = PlaylistChannelQuerySerializer(data=request.query_params)
-        params.is_valid(raise_exception=True)
-        # Use stable IDs even when owners rename or share a display name.
-        groups = {
-            "size": self.page_size,
-            "sources": [{"id": {"terms": {"field": "playlist_channel_id"}}}],
-        }
-        if cursor := params.validated_data.get("after"):
-            groups["after"] = {"id": cursor}
-
-        latest = {
-            "size": 1,
-            "_source": ["playlist_channel"],
-            "sort": [{"playlist_last_refresh": "desc"}],
-        }
-        query = {
-            "size": 0,
-            "aggs": {
-                "owners": {
-                    "composite": groups,
-                    "aggs": {"latest": {"top_hits": latest}},
-                }
-            },
-        }
-        unavailable = Response(
-            {"error": "Could not load playlist channels."}, status=503
-        )
-        try:
-            result, code = ElasticWrap("ta_playlist/_search").get(
-                data=query, timeout=5
-            )
-        except RequestException:
-            return unavailable
-        if (
-            code != 200
-            or result.get("timed_out")
-            or result.get("_shards", {}).get("failed")
-        ):
-            return unavailable
-        owners = result.get("aggregations", {}).get("owners")
-        if not owners or "buckets" not in owners:
-            return unavailable
-        channels = []
-        for bucket in owners["buckets"]:
-            cid = bucket["key"]["id"]
-            if not cid:
-                continue
-            source = bucket["latest"]["hits"]["hits"][0]["_source"]
-            channels.append(
-                {"id": cid, "name": source.get("playlist_channel") or cid}
-            )
-        after = owners.get("after_key", {}).get("id")
-        if len(owners["buckets"]) < groups["size"]:
-            after = None
-        return Response({"channels": channels, "after": after})
+    index = "ta_playlist"
+    id_field = "playlist_channel_id"
+    name_field = "playlist_channel"
+    date_field = "playlist_last_refresh"
 
 
 class PlaylistApiListView(ApiBaseView):

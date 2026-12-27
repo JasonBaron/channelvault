@@ -115,3 +115,13 @@ export function resumePlayback(current: Playback, saved?: Bookmark): Playback | 
     offset: ids[position] === saved.video ? saved.seconds : 0,
   };
 }
+
+// History always opens the requested video, even when the bookmark moved.
+export function queueForVideo(playlist: PlaylistType, id: string, offset: number) {
+  const current = startPlayback(playlist, false);
+  const saved = resumePlayback(current, playlist.resume);
+  if (saved && saved.ids[saved.position] === id) return { ...saved, offset };
+  const position = current.ids.indexOf(id);
+  if (position < 0) return;
+  return { ...current, position, offset };
+}

@@ -14,7 +14,7 @@ import Button from '../components/Button';
 import useIsAdmin from '../functions/useIsAdmin';
 import { useUserConfigStore } from '../stores/UserConfigStore';
 import Notifications from '../components/Notifications';
-import PlaylistChannels from '../components/PlaylistChannels';
+import ChannelFilter from '../components/ChannelFilter';
 import { HiddenPlaylists } from '../components/PlaylistManagement';
 import PlaylistScope from '../components/PlaylistScope';
 import { ApiResponseType } from '../functions/APIClient';
@@ -183,7 +183,7 @@ const Playlists = () => {
         <div className="cv-browse-tools">
           <div className="cv-playlist-filters">
             <PlaylistScope value={scope} change={value => filter(value, channels)} />
-            <PlaylistChannels
+            <ChannelFilter
               revision={revision}
               selected={channels}
               change={ids => filter(scope, ids)}

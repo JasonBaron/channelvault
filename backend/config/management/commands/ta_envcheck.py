@@ -28,6 +28,7 @@ EXPECTED_ENV_VARS = [
     "TA_HOST",
 ]
 FILE_FALLBACK = [
+    "TA_LDAP_BIND_PASSWORD",
     "ELASTIC_PASSWORD",
     "TA_PASSWORD",
 ]
@@ -39,7 +40,7 @@ UNEXPECTED_ENV_VARS = {
     "HOST_UID": "Removed, start container under dedicated user instead",
     "HOST_GID": "Removed, start container under dedicated user instead",
 }
-INST = "https://github.com/tubearchivist/tubearchivist#installing-and-updating"
+INST = "https://github.com/JasonBaron/channelvault#trying-the-public-alpha"
 
 
 class Command(BaseCommand):

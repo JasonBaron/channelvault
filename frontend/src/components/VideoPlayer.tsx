@@ -68,6 +68,8 @@ const handleTimeUpdate =
   (
     youtubeId: string,
     watched: boolean,
+    checkpoint: { current: number },
+    playlistId?: string,
     sponsorBlock?: SponsorBlockType,
     setSponsorSegmentSkipped?: Dispatch<SetStateAction<SponsorSegmentsSkippedType>>,
     onWatchStateChanged?: (status: boolean) => void,
@@ -97,13 +99,14 @@ const handleTimeUpdate =
       });
     }
 
-    if (currentTime < 10 && currentTime === Number(videoTag.currentTarget.duration)) return;
-    if (Number((currentTime % 10).toFixed(1)) <= 0.2) {
-      // Check progress every 10 seconds or else progress is checked a few times a second
+    const media = videoTag.currentTarget;
+    if (!media.paused && !media.ended && Math.abs(currentTime - checkpoint.current) >= 10) {
+      checkpoint.current = currentTime;
       const videoProgressResponse = await updateVideoProgressById({
         youtubeId,
         currentProgress: currentTime,
-      });
+        playlistId,
+      }).catch(() => undefined);
 
       const { data: videoProgressResponseData } = videoProgressResponse ?? {};
 
@@ -232,11 +235,32 @@ const VideoPlayer = ({
   const [infoDialogContent, setInfoDialogContent] = useState('');
   const [isTheaterMode, setIsTheaterMode] = useState(false);
 
+  const checkpoint = useRef(0);
   const videoId = video.youtube_id;
   const videoUrl = video.media_url;
+  const playlistId = queue?.id;
+  useEffect(() => {
+    const media = videoRef.current;
+    if (!media || !ready) return;
+    const saveOnExit = () => {
+      const seconds = media.currentTime;
+      if (media.ended || media.paused || seconds <= 5 || !Number.isFinite(seconds)) return;
+      if (seconds === checkpoint.current) return;
+      checkpoint.current = seconds;
+      void updateVideoProgressById({
+        youtubeId: videoId,
+        currentProgress: seconds,
+        playlistId,
+      }).catch(() => undefined);
+    };
+    window.addEventListener('pagehide', saveOnExit);
+    return () => {
+      window.removeEventListener('pagehide', saveOnExit);
+      saveOnExit();
+    };
+  }, [ready, videoId, playlistId]);
   const videoThumbUrl = video.vid_thumb_url;
   const watched = video.player.watched;
-  const duration = video.player.duration;
   const videoSubtitles = video.subtitles;
 
   let videoSrcProgress = Number(video.player?.position) > 0 ? Number(video.player?.position) : '';
@@ -439,6 +463,8 @@ const VideoPlayer = ({
 
       const videoProgressResponse = await updateVideoProgressById({
         youtubeId,
+        playlistId: queue?.id,
+        ended: true,
         currentProgress: currentTime,
       }).catch(() => undefined);
 
@@ -486,23 +512,28 @@ const VideoPlayer = ({
               if (index !== -1) setPlaybackSpeedIndex(index);
               localStorage.setItem('playerSpeed', currentTarget.playbackRate.toString());
             }}
-            onTimeUpdate={handleTimeUpdate(
-              videoId,
-              watched,
-              sponsorBlock,
-              setSkippedSegments,
-              onWatchStateChanged,
-            )}
+            onTimeUpdate={event =>
+              handleTimeUpdate(
+                videoId,
+                watched,
+                checkpoint,
+                queue?.id,
+                sponsorBlock,
+                setSkippedSegments,
+                onWatchStateChanged,
+              )(event)
+            }
             onPlay={event => claimPlayback(event.currentTarget)}
             onPause={async (videoTag: VideoTag) => {
               const currentTime = Number(videoTag.currentTarget.currentTime);
 
-              if (currentTime < 10 || currentTime > duration * 0.95) return;
+              if (currentTime <= 5 || videoTag.currentTarget.ended) return;
 
               await updateVideoProgressById({
                 youtubeId: videoId,
+                playlistId: queue?.id,
                 currentProgress: currentTime,
-              });
+              }).catch(() => undefined);
             }}
             onEnded={handleVideoEnd(videoId, watched)}
             autoPlay={autoplay && !listen.switched}

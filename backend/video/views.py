@@ -2,6 +2,7 @@
 
 import re
 
+from common.channel_choices import ChannelChoicesView
 from common.serializers import ErrorResponseSerializer
 from common.src.helper import calc_is_watched
 from common.src.ta_redis import RedisArchivist
@@ -10,7 +11,8 @@ from common.views_base import AdminWriteOnly, ApiBaseView
 from drf_spectacular.utils import OpenApiResponse, extend_schema
 from playlist.src.index import YoutubePlaylist
 from rest_framework.response import Response
-from video.models import PlexPlayback, VideoRating
+from video.history import playlist_sources, record
+from video.models import PlaybackHistory, PlexPlayback, VideoRating
 from video.serializers import (
     CommentItemSerializer,
     PlayerSerializer,
@@ -27,12 +29,21 @@ from video.src.index import YoutubeVideo
 from video.src.query_building import QueryBuilder
 
 
+class VideoChannelsView(ChannelChoicesView):
+    """Channels represented in the saved video library."""
+
+    index = "ta_video"
+    id_field = "channel.channel_id"
+    name_field = "channel.channel_name"
+    date_field = "date_downloaded"
+
+
 class VideoApiListView(ApiBaseView):
     """resolves to /api/video/
     GET: returns list of videos
     params:
     - playlist:str=<playlist-id>
-    - channel:str=<channel-id>
+    - channel:str=<channel-id> (repeat for multiple channels)
     - watch:enum=watched|unwatched|continue
     - sort:enum=published|downloaded|views|likes|duration|filesize
     - order:enum=asc|desc
@@ -58,13 +69,22 @@ class VideoApiListView(ApiBaseView):
         validated_query = query_serializer.validated_data
 
         data = QueryBuilder(request.user.id, **validated_query).build_data()
-        if data == {"query": {"bool": {"must": [None]}}}:
+        if None in data["query"]["bool"]["must"]:
             # skip empty lookup
             return Response([])
 
         self.data = data
         self.get_document_list(request, progress_match=request.user.id)
 
+        if validated_query.get("watch") == "continue":
+            rows = self.response["data"]
+            sources = playlist_sources(
+                request.user, [r["youtube_id"] for r in rows]
+            )
+            for row in rows:
+                row["player"]["resume_playlist"] = sources.get(
+                    row["youtube_id"], ""
+                )
         response_serializer = VideoListSerializer(self.response)
 
         return Response(response_serializer.data)
@@ -260,9 +280,40 @@ class VideoProgressView(ApiBaseView):
         if position > 5:
             redis_con.set_message(key, current_progress, expire=expire)
 
+        if position > 5 or validated_data["ended"]:
+            record(
+                request.user,
+                video_id,
+                position,
+                validated_data["ended"]
+                or calc_is_watched(current_progress["duration"], position),
+                validated_data["playlist_id"],
+            )
         response_serializer = PlayerSerializer(current_progress)
 
         return Response(response_serializer.data)
+
+    @extend_schema(request=None, responses={204: None})
+    def patch(self, request, video_id):
+        """Hide only the suggestion. Never delete progress or bookmarks."""
+        key = self._get_key(request.user.id, video_id)
+        progress = RedisArchivist().get_message_dict(key)
+        if not progress or progress.get("watched"):
+            return Response(status=204)
+        source = playlist_sources(request.user, [video_id]).get(video_id, "")
+        row, created = PlaybackHistory.objects.get_or_create(
+            user=request.user,
+            video_id=video_id,
+            defaults={
+                "dismissed": True,
+                "position": progress["position"],
+                "playlist_id": source,
+            },
+        )
+        if not created:
+            row.dismissed = True
+            row.save(update_fields=["dismissed"])
+        return Response(status=204)
 
     def _check_watched(self, request, video_id, current_progress) -> bool:
         """check watched state"""

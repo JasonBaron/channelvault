@@ -50,3 +50,8 @@ jobs:
       - name: Run pre-commit
         run: |
           pre-commit run --all-files
+      - name: Test and build the web interface
+        working-directory: frontend
+        run: |
+          node --test tests/*.test.mjs
+          npm run build

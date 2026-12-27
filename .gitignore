@@ -34,3 +34,6 @@ htmlcov/
 *.log
 .DS_Store
 **/.channelvault-signing-key
+**/.channelvault-credentials/
+**/secrets/
+/channelvault-install/

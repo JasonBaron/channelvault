@@ -1,43 +1,26 @@
-name: Installation Help
-description: There is an issue with installing or configuring Tube Archivist
-title: "[Installation]: "
-
+name: Installation or upgrade help
+description: Get help installing or updating ChannelVault.
+title: "[Setup] "
 body:
   - type: markdown
     attributes:
       value: |
-        This is most likely not the best place to ask for installation help. There is a helpful community on [Discord](https://github.com/tubearchivist/tubearchivist#connect).
-
-  - type: checkboxes
-    id: instructions
+        This report is public. Remove passwords, keys, cookies, private URLs and identifying details. Do not attach raw HAR files, full logs or environment files. [Report security issues privately](https://github.com/JasonBaron/channelvault/security/advisories/new).
+  - type: textarea
     attributes:
-      label: Installation instructions
-      options:
-        - label: I have read the [how to open an issue](https://github.com/tubearchivist/tubearchivist/blob/master/CONTRIBUTING.md#how-to-open-an-issue) guide, particularly the [installation help](https://github.com/tubearchivist/tubearchivist/blob/master/CONTRIBUTING.md#installation-help) section.
-          required: true
-
-  - type: input
-    id: os
-    attributes:
-      label: Operating System
-      description: On what operating system do you want to install Tube Archivist on?
-      placeholder: ex. Linux, Unraid, Synology...
+      label: Setup
+      description: Include the OS, architecture, Docker Compose version and image tag or digest.
     validations:
       required: true
-
   - type: textarea
-    id: description
     attributes:
-      label: Your installation or setup question
-      placeholder: Describe your issue
+      label: Where did it stop?
+      description: New install or upgrade? Which step failed? For an upgrade, include the previous build.
     validations:
       required: true
-
   - type: textarea
-    id: logs
     attributes:
-      label: Relevant log output
-      description: Please copy and paste any relevant Docker logs. This will be automatically formatted into code, so no need for backticks.
-      render: Shell
+      label: What appeared on screen?
+      description: Include the shortest redacted message that shows the problem.
     validations:
       required: true

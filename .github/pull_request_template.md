@@ -1,9 +1,11 @@
-Thank you for taking the time to improve this project. Please take a look at the [How to make a Pull Request](https://github.com/tubearchivist/tubearchivist/blob/master/CONTRIBUTING.md#how-to-make-a-pull-request) section to help get your contribution merged.
+## What changed and why?
 
-Last updated: 2026-06-23
+Link the related ChannelVault issue if available.
 
-You can delete this text before submitting. But keep the header and text below at the bottom of the PR description. Check the box, if you are a human.
+## How did you test it?
 
-## I'm a human
+Include the relevant checks, what passed and what still needs verification.
 
-- [ ] I confirm that I'm a human opening this PR.
+## Impact on existing libraries
+
+Describe any changes to stored data, settings, access, upgrade steps or recovery. Redact private information from screenshots and logs.

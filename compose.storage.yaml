@@ -1,0 +1,9 @@
+# Optional media path for a new installation. Keep databases on local volumes.
+services:
+  tubearchivist:
+    volumes:
+      - type: bind
+        source: "${CHANNELVAULT_MEDIA:?Choose an existing media directory}"
+        target: /youtube
+        bind:
+          create_host_path: false

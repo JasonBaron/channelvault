@@ -2,13 +2,22 @@ import { useEffect, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import Routes from '../configuration/routes/RouteList';
 import { ActivityButton, ActivityDialog } from './ActivityPanel';
+import { sidebarItems, type SidebarOrder, type SidebarId } from '../functions/sidebarOrder';
 import NavigationItem from './NavigationItem';
 import logOut from '../api/actions/logOut';
 import useIsAdmin from '../functions/useIsAdmin';
 import VaultIcon from './VaultIcon';
 import { channelVaultBuild } from '../configuration/build';
 
-const Navigation = ({ collapsed, toggle }: { collapsed: boolean; toggle: () => void }) => {
+const Navigation = ({
+  order,
+  collapsed,
+  toggle,
+}: {
+  order: SidebarOrder;
+  collapsed: boolean;
+  toggle: () => void;
+}) => {
   const isAdmin = useIsAdmin();
   const navigate = useNavigate();
   const drawer = useRef<HTMLDialogElement>(null);
@@ -27,27 +36,15 @@ const Navigation = ({ collapsed, toggle }: { collapsed: boolean; toggle: () => v
     </Link>
   );
 
+  const link = (id: SidebarId) => (
+    <NavigationItem key={id} {...sidebarItems[id]} navigateTo={Routes[id]} />
+  );
   const links = (desktop: boolean) => (
     <nav aria-label="Main">
       <h2>Browse</h2>
-      <NavigationItem label="Overview" icon="grid" navigateTo={Routes.Overview} />
-      <NavigationItem label="Library" icon="library" navigateTo={Routes.Library} />
-      <NavigationItem label="Channels" icon="channels" navigateTo={Routes.Channels} />
-      <NavigationItem label="Playlists" icon="playlists" navigateTo={Routes.Playlists} />
-      <NavigationItem label="Search" icon="search" navigateTo={Routes.Search} />
+      {order.Browse.map(link)}
       <h2>Manage</h2>
-      {isAdmin && (
-        <>
-          <NavigationItem label="Downloads" icon="downloads" navigateTo={Routes.Downloads} />
-          <NavigationItem label="Jobs" icon="list" navigateTo={Routes.Jobs} />
-          <NavigationItem
-            label="Media processing"
-            icon="processing"
-            navigateTo={Routes.Processing}
-          />
-        </>
-      )}
-      <NavigationItem label="Settings" icon="settings" navigateTo={Routes.SettingsUser} />
+      {order.Manage.filter(id => isAdmin || id === 'SettingsUser').map(link)}
       <div className="cv-spacer" />
       {desktop && <ActivityButton />}
       <Link to={Routes.About} title="About ChannelVault" className="cv-version">
