@@ -1,5 +1,5 @@
 import APIClient from '../functions/APIClient';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { Link } from 'react-router-dom';
 import Download from '../pages/Download';
 import { queueIssue } from '../functions/queueIssue';
@@ -15,6 +15,7 @@ type DownloadListItemProps = {
   download: Download;
   active: boolean;
   pinnedPosition?: number;
+  queueControls?: ReactNode;
   paused: boolean;
   canDownload: boolean;
   verification: boolean;
@@ -26,6 +27,7 @@ const DownloadListItem = ({
   download,
   active,
   pinnedPosition,
+  queueControls,
   setRefresh,
   paused,
   canDownload,
@@ -117,6 +119,7 @@ const DownloadListItem = ({
             {download.blocked_reason && <small>{download.blocked_reason}</small>}
           </span>
         </summary>
+        {queueControls}
         <div className="cv-next-actions">
           <a
             href={'https://www.youtube.com/watch?v=' + download.youtube_id}

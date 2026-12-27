@@ -155,6 +155,31 @@
   color: var(--cv-muted);
   font-size: 0.88em;
 }
+.cv-next-controls,
+.cv-next-notice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0 16px 12px;
+}
+.cv-next-controls button,
+.cv-next-notice button {
+  padding: 7px 12px;
+  border: 1px solid color-mix(in srgb, var(--main-font) 26%, transparent);
+  border-radius: 6px;
+  font: inherit;
+  background: var(--highlight-bg);
+  color: var(--main-font);
+}
+.cv-next-controls button:enabled:hover,
+.cv-next-notice button:hover {
+  background: var(--cv-selected);
+  transform: none;
+}
+.cv-next-controls button:disabled {
+  opacity: 0.45;
+}
 .cv-next-actions {
   display: flex;
   align-items: center;

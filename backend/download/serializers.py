@@ -108,6 +108,21 @@ class BulkUpdateDowloadDataSerializer(serializers.Serializer):
     )
 
 
+class UpNextEditSerializer(serializers.Serializer):
+    """Move relative to another waiting video or drop manual priority."""
+
+    action = serializers.ChoiceField(choices=["before", "after", "remove"])
+    anchor = serializers.SlugField(required=False, max_length=128)
+
+    def validate(self, attrs):
+        is_move = attrs["action"] != "remove"
+        if is_move != ("anchor" in attrs):
+            raise serializers.ValidationError(
+                "Only moves require a reference video."
+            )
+        return attrs
+
+
 class DownloadQueueItemUpdateSerializer(serializers.Serializer):
     """update single download queue item"""
 

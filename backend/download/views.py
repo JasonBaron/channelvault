@@ -20,6 +20,7 @@ from download.serializers import (
     DownloadListQueueDeleteQuerySerializer,
     DownloadListSerializer,
     DownloadQueueItemUpdateSerializer,
+    UpNextEditSerializer,
 )
 from download.src.channel_order import remember_request
 from download.src.download_now import DownloadRun
@@ -269,6 +270,7 @@ class DownloadApiListView(ApiBaseView):
 class DownloadApiView(ApiBaseView):
     """resolves to /api/download/<video_id>/
     GET: returns metadata dict of an item in the download queue
+    PATCH: edit a waiting Download now selection
     POST: update status of item to pending or ignore
     DELETE: forget from download queue
     """
@@ -299,6 +301,21 @@ class DownloadApiView(ApiBaseView):
         response_serializer = DownloadItemSerializer(self.response)
 
         return Response(response_serializer.data, status=self.status_code)
+
+    @extend_schema(
+        request=UpNextEditSerializer(),
+        responses={204: None, 409: ErrorResponseSerializer()},
+    )
+    def patch(self, request, video_id):
+        """Leave the regular queue and active transfer untouched."""
+        edit = UpNextEditSerializer(data=request.data)
+        edit.is_valid(raise_exception=True)
+        if not DownloadRun().edit_waiting(video_id, **edit.validated_data):
+            return Response(
+                {"error": "Up next changed. Check the updated order."},
+                status=409,
+            )
+        return Response(status=204)
 
     @extend_schema(
         request=DownloadQueueItemUpdateSerializer(),

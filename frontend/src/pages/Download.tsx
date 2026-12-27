@@ -22,7 +22,7 @@ import DownloadListItem from '../components/DownloadListItem';
 import loadDownloadAggs, { DownloadAggsType } from '../api/loader/loadDownloadAggs';
 import { useUserConfigStore } from '../stores/UserConfigStore';
 import updateUserConfig, { UserConfigType } from '../api/actions/updateUserConfig';
-import { ApiResponseType } from '../functions/APIClient';
+import APIClient, { ApiResponseType } from '../functions/APIClient';
 import deleteDownloadQueueByFilter from '../api/actions/deleteDownloadQueueByFilter';
 import updateDownloadQueueByFilter, {
   DownloadQueueStatus,
@@ -80,6 +80,8 @@ const Download = () => {
   const vidTypeFilterFromUrl = searchParams.get('vid-type');
   const errorFilterFromUrl = searchParams.get('error');
 
+  const [editingNext, setEditingNext] = useState(false);
+  const [queueNotice, setQueueNotice] = useState('');
   const [refreshNonce, setRefreshNonce] = useState(0);
   const [showHiddenForm, setShowHiddenForm] = useState(false);
   const [addAsAutoStart, setAddAsAutoStart] = useState(false);
@@ -240,10 +242,80 @@ const Download = () => {
     refreshDownloadQueue();
   };
 
+  const editNext = async (
+    item: Download,
+    action: 'before' | 'after' | 'remove',
+    anchor?: Download,
+  ) => {
+    if (editingNext) return;
+    setEditingNext(true);
+    setQueueNotice('');
+    try {
+      const result = await APIClient('/api/download/' + item.youtube_id + '/', {
+        method: 'PATCH',
+        body: { action, anchor: anchor?.youtube_id },
+      });
+      if (result.status === 409) {
+        setQueueNotice('Up next changed. Check the updated order.');
+      } else if (result.status !== 204) {
+        throw new Error();
+      } else if (action === 'remove') {
+        setRequested(current => (current?.video === item.youtube_id ? undefined : current));
+        setQueueNotice(item.title + ' is still in the regular queue.');
+      } else {
+        setQueueNotice('Updated the order in Up next.');
+      }
+    } catch {
+      setQueueNotice('Couldn’t confirm the change. Check Up next and try again.');
+    } finally {
+      setEditingNext(false);
+      refreshDownloadQueue();
+    }
+  };
+
+  const queueControls = (item: Download, index: number) => (
+    <div className="cv-next-controls" role="group" aria-label={'Up next actions for ' + item.title}>
+      {upNext.length > 1 && (
+        <>
+          {index > 1 && (
+            <Button
+              type="button"
+              disabled={editingNext}
+              onClick={() => editNext(item, 'before', upNext[0])}
+            >
+              Move to top
+            </Button>
+          )}
+          <Button
+            type="button"
+            disabled={editingNext || index === 0}
+            onClick={() => editNext(item, 'before', upNext[index - 1])}
+          >
+            Move up
+          </Button>
+          <Button
+            type="button"
+            disabled={editingNext || index === upNext.length - 1}
+            onClick={() => editNext(item, 'after', upNext[index + 1])}
+          >
+            Move down
+          </Button>
+        </>
+      )}
+      <Button type="button" disabled={editingNext} onClick={() => editNext(item, 'remove')}>
+        Remove from Up next
+      </Button>
+      <small>Removing keeps this video in the regular queue.</small>
+    </div>
+  );
+
   const renderItem = (download: Download, pinnedPosition?: number) => (
     <DownloadListItem
       key={download.youtube_id}
       pinnedPosition={pinnedPosition}
+      queueControls={
+        admin && pinnedPosition ? queueControls(download, pinnedPosition - 1) : undefined
+      }
       paused={paused}
       verification={!!verification}
       canDownload={!!admin}
@@ -306,6 +378,14 @@ const Download = () => {
             if (isDone) refreshDownloadQueue();
           }}
         />
+        {queueNotice && (
+          <p className="cv-next-notice" role="status">
+            {queueNotice}{' '}
+            <Button type="button" onClick={() => setQueueNotice('')}>
+              Dismiss
+            </Button>
+          </p>
+        )}
         {upNext.length > 0 && (
           <section className="cv-up-next" aria-labelledby="up-next-heading">
             <h2 id="up-next-heading">
@@ -337,7 +417,7 @@ const Download = () => {
                 {windowInfo.start} to {windowInfo.end} · {windowInfo.zone}
               </h2>
               {paused
-                ? `The queue resumes at ${windowInfo.start}. Download now runs selected videos in request order.`
+                ? `The queue resumes at ${windowInfo.start}. Download now follows the order in Up next.`
                 : `Open until ${windowInfo.end}. Anything already downloading can finish.`}
             </div>
             {admin && <Link to={Routes.SettingsScheduling}>Edit schedule</Link>}

@@ -137,6 +137,30 @@ class DownloadRun:
 
         return self._update(claim)
 
+    def edit_waiting(self, video, action, anchor=None):
+        """Edit only waiting IDs, under the same lock as worker selection."""
+
+        def edit(state):
+            waiting = state.get("waiting", [])
+            if video not in waiting:
+                return False
+            if action == "remove":
+                waiting.remove(video)
+                return True
+            if anchor not in waiting or anchor == video:
+                return False
+            # Use the visible neighbour, since ignored IDs may be hidden.
+            # Reject stale moves if another editor already reversed the pair.
+            before = waiting.index(video) < waiting.index(anchor)
+            if (action, before) not in (("before", False), ("after", True)):
+                return False
+            waiting.remove(video)
+            offset = 1 if action == "after" else 0
+            waiting.insert(waiting.index(anchor) + offset, video)
+            return True
+
+        return self._update(edit)
+
     def take(self, candidate=None, close=False):
         """Prefer an explicit request to the next scheduled selection."""
 

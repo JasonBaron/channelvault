@@ -27,6 +27,8 @@ This milestone has its own phase numbers, independent of the playback and catalo
 
 - [x] Show saved counts, indexed size and last download on Channels. Include pending and ignored counts for admins. Preserve known subscriber totals on refresh when YouTube omits the count.
 - [x] Add an inclusive publication cutoff to [channel profiles and overrides](docs/channel-policies.md). Use the same date rules for preview and channel subscription scans.
+- [x] Keep [Download now](docs/channel-order.md#restarting-during-a-download) and **Up next** across restarts. Let admins reorder waiting videos or remove a selection from **Up next** while keeping it in the regular queue.
+- [ ] Verify the edited order across a trial deployment. Remove one waiting selection, check that it stays pending with its original priority and confirm the active transfer continues.
 - [ ] Inventory accessible uploads independently of subscriptions and downloads. Distinguish exclusions and missing files from ignored items. Label incomplete inventories and only report a coverage percentage against a known total. A catalog scan must never enqueue media by itself.
 - [x] Preview the newest eligible uploads once and queue selected titles. Apply separate per-scan and saved-video limits. Pending items reserve space. Pause at capacity without evicting files.
 - [x] Default intentional library deletions to **Do not download again**. Store provider and video ID in SQLite, enforce exclusions during queueing and before transfer, and allow explicit restoration from About or Settings.

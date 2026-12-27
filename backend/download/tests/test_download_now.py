@@ -146,6 +146,111 @@ def test_partial_lookup_does_not_promote_second_video(runs):
         assert rows[0]["now_position"] == 2
 
 
+def edit_next(video, data, admin=True):
+    request = APIRequestFactory().patch("/", data, format="json")
+    user = MagicMock(is_staff=admin)
+    user.groups.filter.return_value.exists.return_value = False
+    force_authenticate(request, user=user)
+    return views.DownloadApiView.as_view()(request, video_id=video)
+
+
+def test_edit_waiting_survives_deployment(api):
+    pending, task, runs, gate = api
+    run = runs()
+    run.request("active")
+    assert run.start("active", None)
+    for vid in ("first", "second", "third", "fourth"):
+        runs().request(vid)
+    assert (
+        edit_next("third", {"action": "before", "anchor": "first"}).status_code
+        == 204
+    )
+    assert run.positions() == {
+        "third": 1,
+        "first": 2,
+        "second": 3,
+        "fourth": 4,
+    }
+    assert (
+        edit_next("first", {"action": "after", "anchor": "second"}).status_code
+        == 204
+    )
+    assert edit_next("second", {"action": "remove"}).status_code == 204
+    assert run.snapshot()["active"] == "active"
+    assert run.positions() == {"third": 1, "first": 2, "fourth": 3}
+    pending.assert_not_called()
+    gate.assert_not_called()
+    task.apply_async.assert_not_called()
+
+    with (
+        patch.object(download_now, "RedisArchivist"),
+        patch.object(download_now, "TaskRedis"),
+    ):
+        restored = runs.prepare_restart()
+    worker = runs(restored["job"])
+    assert worker.start("active", None)
+    assert runs().request("second") == "queued"
+    assert [worker.take() for _ in range(4)] == [
+        "third",
+        "first",
+        "fourth",
+        "second",
+    ]
+    assert worker.take(close=True) is None
+
+
+def test_remove_only_selection_leaves_scheduled_worker_and_queue(api):
+    pending, _, runs, _ = api
+    run = runs("scheduled")
+    assert run.start(None, None)
+    run.take("current")
+    runs().request(VID)
+    assert edit_next(VID, {"action": "remove"}).status_code == 204
+    assert run.snapshot() == dict(
+        job="scheduled", active="current", waiting=[], manual=False
+    )
+    pending.assert_not_called()
+    assert run.take("normal") is None
+    assert run.snapshot()["active"] == "normal"
+
+
+def test_worker_wins_race_with_edit(api):
+    _, _, runs, _ = api
+    run = runs("job")
+    run.start(None, None)
+    for vid in ("first", "second", "third"):
+        runs().request(vid)
+    assert run.take() == "first"
+    assert edit_next("first", {"action": "remove"}).status_code == 409
+    assert (
+        edit_next(
+            "second", {"action": "before", "anchor": "first"}
+        ).status_code
+        == 409
+    )
+    assert (
+        edit_next("third", {"action": "after", "anchor": "second"}).status_code
+        == 409
+    )
+    assert run.positions() == {"second": 1, "third": 2}
+    assert run.snapshot()["active"] == "first"
+
+
+def test_edit_requires_admin_and_valid_action(api):
+    _, _, runs, _ = api
+    run = runs()
+    run.request("active")
+    run.request(VID)
+    assert edit_next(VID, {"action": "remove"}, admin=False).status_code == 403
+    for data in (
+        {"action": "ignore"},
+        {"action": "after"},
+        {"action": "remove", "anchor": "test"},
+    ):
+        assert edit_next(VID, data).status_code == 400
+    assert run.positions() == {VID: 1}
+
+
 def request_now():
     req = APIRequestFactory().post("/", {"status": "now"}, format="json")
     force_authenticate(req, user=MagicMock(is_staff=True))
