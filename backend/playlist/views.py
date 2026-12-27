@@ -325,6 +325,23 @@ class PlaylistCustomApiView(ApiBaseView):
         return Response(response_serializer.data)
 
 
+def missing_ids(states):
+    if states is None:
+        return None
+    return [vid for vid, state in states.items() if state == "missing"]
+
+
+def selected_entries(entries, data):
+    ids = data.get("ids") if isinstance(data, dict) else None
+    if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids):
+        return []
+    wanted = set(ids)
+    rows = [r for r in entries if r.get("youtube_id") in wanted]
+    if {r["youtube_id"] for r in rows} != wanted:
+        return []
+    return rows
+
+
 class PlaylistMissingView(ApiBaseView):
     """Queue the indexed playlist once without changing its subscription."""
 
@@ -332,7 +349,7 @@ class PlaylistMissingView(ApiBaseView):
     permission_classes = [AdminWriteOnly]
 
     @staticmethod
-    def missing(entries):
+    def availability(entries, watched=None):
         # Cached downloaded flags can lag behind a save or a deletion.
         ids = list(
             dict.fromkeys(
@@ -344,6 +361,7 @@ class PlaylistMissingView(ApiBaseView):
             )
         )
         skip = excluded_ids(ids)
+        states = {vid: "excluded" if vid in skip else "missing" for vid in ids}
         for start in range(0, len(ids), 500):
             end = start + 500
             batch = ids[start:end]
@@ -352,9 +370,10 @@ class PlaylistMissingView(ApiBaseView):
                 for vid in batch
                 for index in ("ta_video", "ta_download")
             ]
-            result, status = ElasticWrap("_mget?_source=false").post(
-                {"docs": docs}
-            )
+            path = "_mget?_source=status"
+            if watched is not None:
+                path += ",player.watched"
+            result, status = ElasticWrap(path).post({"docs": docs})
             hits = result.get("docs", [])
             if status != 200 or len(hits) != len(docs):
                 return None
@@ -365,14 +384,60 @@ class PlaylistMissingView(ApiBaseView):
                 ):
                     return None
                 if hit["found"]:
-                    skip.add(hit["_id"])
-        return [vid for vid in ids if vid not in skip]
+                    vid = hit["_id"]
+                    if expected["_index"] == "ta_video":
+                        states[vid] = "saved"
+                        if watched is not None:
+                            player = hit.get("_source", {}).get("player", {})
+                            watched[vid] = bool(player.get("watched"))
+                    elif states[vid] == "missing":
+                        status = hit.get("_source", {}).get("status")
+                        states[vid] = (
+                            "queued" if status == "pending" else "ignored"
+                        )
+        return states
+
+    @staticmethod
+    def single(entries, vid, mode):
+        if mode not in ("queue", "now"):
+            return Response({"error": "Select a queue."}, status=400)
+        rows = [r for r in entries if r.get("youtube_id") == vid]
+        states = PlaylistMissingView.availability(rows)
+        if states is None:
+            raise RequestException
+        state = states.get(vid)
+        if state == "queued" and mode == "now":
+            from download.src.queue_interact import PendingInteract
+            from download.views import request_download
+
+            item, code = PendingInteract(vid).get_item()
+            if code != 200:
+                raise RequestException
+            return request_download(vid, item)
+        if state != "missing":
+            return Response(
+                {
+                    "error": "Unavailable or already "
+                    + (state or "removed")
+                    + ". Refresh the list."
+                },
+                status=409,
+            )
+        job = extrac_dl.delay(
+            [{"type": "video", "url": vid, "vid_type": None}],
+            auto_start=False,
+            immediate=mode == "now",
+        )
+        return Response(
+            {"task_id": job.id, "count": 1, "message": "Checking video."},
+            status=202,
+        )
 
     @extend_schema(
         request=None, responses={202: AsyncTaskResponseSerializer(), 204: None}
     )
-    def post(self, request, playlist_id):
-        """Check all indexed entries across pages."""
+    def post(self, request, playlist_id, video_id=None):
+        """Check one member or all indexed entries across pages."""
         try:
             self.get_document(playlist_id)
             if self.status_code == 404:
@@ -385,9 +450,33 @@ class PlaylistMissingView(ApiBaseView):
                 return Response(
                     {"error": "Select a YouTube playlist."}, status=400
                 )
-            ids = self.missing(self.response.get("playlist_entries") or [])
+            entries = self.response.get("playlist_entries") or []
+            if video_id is not None:
+                return self.single(
+                    entries, video_id, request.query_params.get("mode")
+                )
+            return self.batch(entries, request)
         except RequestException:
-            ids = None
+            return self.queue(None)
+
+    @classmethod
+    def batch(cls, entries, request):
+        mode = request.query_params.get("mode")
+        if mode and mode != "selected":
+            return Response({"error": "Invalid mode."}, status=400)
+        if mode == "selected":
+            subset = selected_entries(entries, request.data)
+            if not subset:
+                return Response(
+                    {"error": "Check the selected videos."}, status=400
+                )
+            entries = subset
+        states = cls.availability(entries)
+        return cls.queue(states)
+
+    @staticmethod
+    def queue(states):
+        ids = missing_ids(states)
         if ids is None:
             return Response(
                 {"error": "Could not verify missing videos."}, status=503
@@ -435,6 +524,19 @@ class PlaylistApiView(ApiBaseView):
             error = ErrorResponseSerializer({"error": "playlist not found"})
             return Response(error.data, status=404)
 
+        if request.query_params.get("availability") == "1":
+            entries = self.response.get("playlist_entries") or []
+            try:
+                watched = {}
+                states = PlaylistMissingView.availability(entries, watched)
+            except RequestException:
+                states = None
+            if states is not None:
+                for row in entries:
+                    state = states.get(row["youtube_id"], "unavailable")
+                    row.update(availability=state, downloaded=state == "saved")
+                    if state == "saved":
+                        row["watched"] = watched[row["youtube_id"]]
         add_saved_upload_dates([self.response])
         response_serializer = PlaylistSerializer(self.response)
 

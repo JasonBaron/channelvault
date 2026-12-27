@@ -1,0 +1,118 @@
+.cv-pl-head {
+  padding: 18px 0 8px;
+}
+.cv-pl-top,
+.cv-pl-meta,
+.cv-pl-actions,
+.cv-pl-end,
+.cv-batch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.cv-pl-top {
+  gap: 8px 18px;
+}
+.cv-pl-top h1 {
+  padding: 0;
+  margin: 0;
+  font-size: clamp(24px, 2.3vw, 36px);
+  overflow-wrap: anywhere;
+}
+.cv-pl-top strong {
+  color: var(--accent-font-light);
+}
+.cv-pl-meta {
+  column-gap: 18px;
+  margin: 6px 0 12px;
+}
+.cv-pl-meta p,
+.cv-pl-head summary {
+  font-size: 13px;
+  opacity: 0.84;
+  margin: 0;
+  padding: 0;
+}
+.cv-pl-end {
+  margin-left: auto;
+}
+.cv-pl-head summary {
+  cursor: pointer;
+  margin-top: 10px;
+}
+.cv-pl-actions button,
+.cv-batch :is(button, select) {
+  font:
+    600 13px/1.35 system-ui,
+    sans-serif;
+  padding: 7px 11px;
+  border-radius: 6px;
+  margin: 0;
+}
+.cv-pl-actions button:not(.danger-button),
+.cv-batch :is(button, select) {
+  color: var(--main-font);
+  background: var(--highlight-bg);
+  border: 1px solid color-mix(in srgb, var(--main-font) 21%, transparent);
+}
+.cv-pl-actions > button:first-child:not(.danger-button),
+.cv-pl-actions button:not(.danger-button):hover,
+.cv-batch button:hover {
+  background: var(--accent-font-light);
+  color: var(--main-bg);
+}
+.cv-pl-actions button.danger-button,
+.cv-batch button.danger-button {
+  background: #9c3349;
+  color: white;
+}
+.cv-pl-actions button:disabled,
+.cv-batch button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.cv-batch {
+  grid-column: 1/-1;
+  align-self: start;
+  width: 100%;
+  margin: 4px 0 10px;
+  font-size: 14px;
+}
+.cv-batch label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.cv-batch input,
+.cv-bulk-pick,
+.cv-missing input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent-font-light);
+  cursor: pointer;
+}
+.cv-pick-container {
+  position: relative;
+}
+.cv-pick-container > .cv-bulk-pick {
+  position: absolute;
+  z-index: 2;
+  left: 10px;
+  top: 10px;
+  box-shadow: 0 0 0 3px var(--main-bg);
+  border-radius: 3px;
+}
+.cv-batch .cv-confirm ul {
+  max-height: 45vh;
+  overflow: auto;
+}
+@media (max-width: 650px) {
+  .cv-pl-end {
+    margin-left: 0;
+  }
+  .cv-pl-actions button,
+  .cv-batch :is(button, select) {
+    min-height: 38px;
+  }
+}

@@ -38,6 +38,7 @@ class DownloadListSerializer(serializers.Serializer):
     window = serializers.DictField(required=False, allow_null=True)
     verification = serializers.DictField(required=False, allow_null=True)
     data = DownloadItemSerializer(many=True)
+    scheduled = serializers.DictField(required=False)
     up_next = DownloadItemSerializer(many=True, required=False)
     paginate = PaginationSerializer()
 
@@ -146,3 +147,27 @@ class DownloadAggsSerializer(serializers.Serializer):
     doc_count_error_upper_bound = serializers.IntegerField()
     sum_other_doc_count = serializers.IntegerField()
     buckets = DownloadAggBucketSerializer(many=True)
+
+
+class WaitingGroupSerializer(serializers.Serializer):
+    ids = serializers.ListField(
+        child=serializers.RegexField(r"^[\w-]{11}$"),
+        allow_empty=False,
+        max_length=500,
+    )
+    action = serializers.ChoiceField(choices=["top", "bottom", "remove"])
+
+
+class ScheduledOrderSerializer(WaitingGroupSerializer):
+    action = serializers.ChoiceField(
+        choices=["top", "up", "down", "bottom", "auto"]
+    )
+    revision = serializers.IntegerField(min_value=0)
+
+    def validate(self, attrs):
+        ids = attrs["ids"]
+        if len(set(ids)) != len(ids) or (
+            attrs["action"] in ("up", "down") and len(ids) != 1
+        ):
+            raise serializers.ValidationError("Check selected videos.")
+        return attrs

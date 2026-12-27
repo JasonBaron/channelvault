@@ -1,0 +1,72 @@
+button.cv-eye {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  vertical-align: middle;
+  padding: 5px;
+  margin: 0 6px 0 0;
+  min-width: 32px;
+  min-height: 32px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: color-mix(in srgb, var(--main-font) 62%, var(--main-bg));
+}
+button.cv-eye[aria-pressed='true'] {
+  color: var(--accent-font-light);
+}
+button.cv-eye[aria-pressed='true'] circle {
+  fill: currentColor;
+}
+button.cv-eye:is(:hover, :focus-visible) {
+  border-color: currentColor;
+}
+.cv-video-title {
+  display: flex;
+  align-items: center;
+}
+.cv-missing {
+  margin: 16px 0;
+  background: var(--highlight-bg);
+  border-radius: 10px;
+  padding: 14px;
+}
+.cv-missing summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.cv-missing ol {
+  padding: 0;
+  max-height: 21rem;
+  overflow: auto;
+}
+.cv-missing li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-top: 1px solid color-mix(in srgb, var(--main-font) 17%, transparent);
+  padding: 8px 0;
+  flex-wrap: wrap;
+}
+.cv-missing li > span:first-of-type {
+  flex: 1 1 14rem;
+  overflow-wrap: anywhere;
+}
+.cv-missing dialog {
+  max-width: min(30rem, 90vw);
+  margin: auto;
+  padding: 20px;
+  background: var(--highlight-bg);
+  color: var(--main-font);
+  border-radius: 12px;
+  border: 1px solid var(--accent-font-light);
+}
+.cv-missing dialog::backdrop {
+  background: rgb(0 0 0 / 65%);
+}
+.cv-missing dialog p {
+  margin: 12px 0;
+}
+.cv-missing dialog .button-box {
+  flex-wrap: wrap;
+}

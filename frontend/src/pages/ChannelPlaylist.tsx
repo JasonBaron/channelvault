@@ -54,7 +54,7 @@ function ChannelPlaylists({ channelId }: { channelId: string }) {
     return () => {
       cancelled = true;
     };
-  }, [channelId, scope, currentPage, refreshPlaylists, showHidden]);
+  }, [channelId, scope, currentPage, refreshPlaylists, showHidden, setCurrentPage]);
 
   useEffect(() => {
     if (!job || !busy) return;

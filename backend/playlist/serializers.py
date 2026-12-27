@@ -14,6 +14,8 @@ class PlaylistEntrySerializer(serializers.Serializer):
     uploader = serializers.CharField(allow_null=True)
     idx = serializers.IntegerField()
     downloaded = serializers.BooleanField()
+    availability = serializers.CharField(required=False)
+    watched = serializers.BooleanField(required=False)
 
 
 class PlaylistSerializer(serializers.Serializer):

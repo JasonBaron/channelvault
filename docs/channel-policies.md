@@ -6,9 +6,26 @@ On a channel’s Videos page, choose **Scan inventory** as an admin. The worker 
 
 Coverage counts unique listed upload IDs with a matching library record and a nonempty MP4 at the expected path. It covers the accessible listings at scan time. Live, upcoming and explicitly restricted entries are skipped. Locally archived videos that no longer appear on YouTube stay outside this calculation. A partial scan or an empty result has no percentage.
 
-Expand **View inventory** to filter the results. **Missing file** means an indexed file is absent or empty. **Not queued** means there is no library record, exclusion or queue entry. It can include uploads outside your subscription rules. **Excluded** covers intentional deletions. **Ignored**, **Queued** and **Needs attention** describe the download queue. Unverified local records are flagged separately. Titles open YouTube.
+Expand **View inventory** to filter the results. Use the eye to change a saved video's watched status. For an unqueued upload, the slashed eye opens **Download now** and **Add to queue**. Queued uploads can be promoted. Select multiple unqueued uploads to request a regular queue job. Refresh the inventory for updated totals. Ignored, excluded and unverified items have no download action here.
+
+**Missing file** means an indexed file is absent or empty. **Not queued** means there is no library record, exclusion or queue entry. It can include uploads outside your subscription rules. **Excluded** covers intentional deletions. **Ignored**, **Queued** and **Needs attention** describe the download queue. Unverified local records are flagged separately. Titles open YouTube.
 
 Results are timestamped snapshots under the cache mount in channel-inventory. A failed scan leaves the prior report in place. A partial scan shows its limitations. Recheck after downloads or rule changes.
+
+## Channel shortcuts and manual cleanup
+
+Go to **Channels → About → Channel settings → Downloads**. Select either or both shortcuts and save.
+
+- **Shorts only** selects Shorts and clears Videos and Replays for channel scans. If the Shorts scan depth is zero, the draft sets it to 25. Adjust it in **Scan depth**. Existing queue entries, direct imports and independent playlist subscriptions keep their existing behavior.
+- **Audio only** selects AAC for future transfers, including items already queued. Change the format under **Quality and audio**. If no compatible audio track exists, check Downloads. Explicitly downloading a saved item again can replace it.
+
+Saving rules leaves existing files in place. After saving or canceling edits, expand **Clean up saved media**. This manual action permanently deletes whole files. It does not extract audio.
+
+1. Select Videos, Shorts or Replays. Narrow the saved format to files containing video or audio-only files if needed. A specific format skips unknown stream metadata.
+2. Set the minimum download age in days and the number of newest matching items to keep across the selected types and format. Zero disables that restriction. Watched only starts enabled.
+3. Choose **Preview cleanup**. Check dates and titles. The estimate uses allocated file blocks, excluding sidecars. Snapshots, shared blocks and open files can reduce or delay actual recovery. Archive protection blocks this action. The preview skips pinned, favorite, in-progress, linked, missing and undated files.
+4. Select up to 20 files. **Review deletion** shows only that selection and its estimated savings. Cancel or explicitly confirm within five minutes. Changes to the eligible set require another preview. Pause transfers and processing before cleanup.
+5. Deletion updates the library and playlists, removes indexed comments and subtitles, and records download exclusions. If an operation stops partway, check the library and preview again. Removing an exclusion allows downloading again but cannot restore a file.
 
 ## Channel comments
 
@@ -61,6 +78,14 @@ Start with one subscribed channel. You need an administrator account to make the
 **Published** and **Updated on YouTube** come from the playlist metadata when available. Refresh an existing playlist to pick up those dates. **Created** records the creation date of new custom playlists. **Last refreshed** is when ChannelVault checked the playlist.
 
 When publication is unknown, the dates of saved videos give a sense of the playlist's age. They cover only indexed videos marked as downloaded. A video can predate its playlist.
+
+## Playlists and watch status
+
+Open a playlist and choose **Play all** or **Shuffle**. Both use all saved entries in the indexed playlist, including other pages and entries hidden by the video filters. Playback stops after the last entry. Previous and Next follow the current play order. **Stop autoplay** leaves the current video open.
+
+The gray slashed eye marks an unwatched saved video. The highlighted eye marks a watched video. Select the eye to change the status. Marking a video watched clears its resume position and can make it eligible for configured watched cleanup.
+
+Administrators can expand **Missing videos** and select the slashed eye for an unsaved entry. **Add to queue** uses the regular schedule. **Download now** requests one video outside the schedule and waits for an active transfer. An already queued item can be promoted. Ignored and excluded entries stay blocked. Follow the job to check extraction, channel limits and availability. A submitted request does not guarantee a successful download.
 
 ## Download all missing
 
@@ -162,3 +187,10 @@ The general retention default starts at **Keep everything**. Choose inheritance 
 Back up SQLite and the Elasticsearch index before deployment. Start all app and worker processes from the same build. Django stores profiles and exclusions in SQLite. Keep the persistent cache and SQLite backup alongside Elasticsearch backups. Elasticsearch snapshots alone do not contain these settings. Existing Elasticsearch channel settings are left in place. Verify the migration with `python manage.py showmigrations channel` in the app container. Check that both 0001_initial and 0002_videoexclusion are marked applied.
 
 Before rolling back, remove custom channel windows while running the new build so their scheduled tasks are removed. Check existing automatic deletion settings first. Older builds do not enforce the new protection switch.
+
+
+## Playlist actions
+
+Use **Play all** or **Shuffle** for all saved entries, including later pages. Reverse order changes the shared playlist order. The watched button marks all saved entries watched unless every saved entry is already watched, in which case it clears their watched status. **Reindex** offers the playlist, saved videos or both. **Download missing** appears for eligible gaps only. Expand **Missing videos** to request a single item or add a selection to the regular queue.
+
+**Select page** applies to the displayed page. **Select all saved** includes other pages and filtered-out saved videos in the playlist. Review file deletions carefully. Deleting imported playlists from Playlists keeps media, while deleting saved videos removes files and creates download exclusions. Multi-item requests can partially succeed. Check the refreshed list before retrying.

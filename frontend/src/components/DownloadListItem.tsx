@@ -14,6 +14,7 @@ import VideoThumbnail from './VideoThumbail';
 type DownloadListItemProps = {
   download: Download;
   active: boolean;
+  selection?: ReactNode;
   pinnedPosition?: number;
   queueControls?: ReactNode;
   paused: boolean;
@@ -26,6 +27,7 @@ type DownloadListItemProps = {
 const DownloadListItem = ({
   download,
   active,
+  selection,
   pinnedPosition,
   queueControls,
   setRefresh,
@@ -155,7 +157,8 @@ const DownloadListItem = ({
   }
 
   return (
-    <div className={`video-item ${viewStyle}`} id={`dl-${download.youtube_id}`}>
+    <div className={`video-item cv-pick-container ${viewStyle}`} id={`dl-${download.youtube_id}`}>
+      {selection}
       <div className={`video-thumb-wrap ${viewStyle}`}>
         <div className="video-thumb">
           <VideoThumbnail videoThumbUrl={download.vid_thumb_url} />
@@ -250,6 +253,7 @@ const DownloadListItem = ({
           )}
           {!showIgnored && !active && (
             <>
+              {queueControls}
               {ignoreAction}
               <div className="button-box">
                 <Button

@@ -23,6 +23,8 @@ _FIXED = frozenset(
         "_aliases",
         "_bulk",
         "_mget?_source=false",
+        "_mget?_source=status",
+        "_mget?_source=status,player.watched",
         "_bulk?refresh=true",
         "_nodes/_all/settings",
         "_pit",
@@ -49,7 +51,8 @@ _ROUTES = (
         r"(?:\?(?:refresh=true|wait_for_completion=true))?"
     ),
     r"ta_video/_doc/[A-Za-z0-9_-]+\?_source=channel\.channel_id,comment_count",
-    r"ta_video/_update_by_query\?pipeline=watch_[A-Za-z0-9_-]+",
+    r"ta_video/_update_by_query\?pipeline=watch_[A-Za-z0-9_-]+"
+    r"(?:&refresh=true)?",
     r"_ingest/pipeline/watch_[A-Za-z0-9_-]+",
     r"_snapshot/ta_snapshot/[A-Za-z0-9_-][A-Za-z0-9_.-]*(?:/_restore)?",
 )
@@ -63,7 +66,7 @@ def _endpoint(path: str) -> str:
             return base + "/" + route.lstrip("/")
     for pattern in _ROUTES:
         if re.fullmatch(pattern, path):
-            return base + "/" + quote(path, safe="/,?=")
+            return base + "/" + quote(path, safe="/,?=&")
     raise ValueError("Unsupported Elasticsearch request path")
 
 

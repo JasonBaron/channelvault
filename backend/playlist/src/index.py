@@ -265,6 +265,14 @@ class YoutubePlaylist(YouTubeItem):
         """update sort order of playlist"""
         playlist = YoutubePlaylist(self.youtube_id)
         playlist.build_json()
+        if (
+            playlist.json_data.get("playlist_sort_order", "top")
+            != new_sort_order
+        ):
+            entries = playlist.json_data["playlist_entries"]
+            entries.reverse()
+            for idx, entry in enumerate(entries):
+                entry["idx"] = idx
         playlist.json_data["playlist_sort_order"] = new_sort_order
         playlist.upload_to_es()
 

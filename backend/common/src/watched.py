@@ -36,8 +36,16 @@ class WatchState:
         self._add_pipeline()
         path = f"ta_video/_update_by_query?pipeline=watch_{self.youtube_id}"
         data = self._build_update_data(url_type)
-        _, _ = ElasticWrap(path).post(data)
-        self._delete_pipeline()
+        try:
+            result, code = ElasticWrap(path + "&refresh=true").post(data)
+            if (
+                code != 200
+                or result.get("failures")
+                or result.get("timed_out")
+            ):
+                raise ValueError("Failed to update watched status")
+        finally:
+            self._delete_pipeline()
 
     def _dedect_type(self):
         """find youtube id type"""
@@ -47,7 +55,8 @@ class WatchState:
 
     def change_vid_state(self):
         """change watched state of video"""
-        path = f"ta_video/_update/{self.youtube_id}"
+        # The lists reload from search immediately after the toggle returns.
+        path = f"ta_video/_update/{self.youtube_id}?refresh=true"
         data = {"doc": {"player": {"watched": self.is_watched}}}
         if self.is_watched:
             data["doc"]["player"]["watched_date"] = self.stamp

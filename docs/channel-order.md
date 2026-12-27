@@ -7,10 +7,18 @@ Under **Downloads > Download order**, enable **Rotate channels** and choose a de
 - Newest and oldest use the original publication date. Undated items come last. The Downloads list is a browsing view and can differ from the order the worker uses.
 - **Download now** runs selected pending videos in request order by default, even outside the schedule. The current video finishes first, then **Up next** runs before regular queue selection resumes. Repeated clicks keep the same position. Open the link in Downloads to follow the shared job. The worker rechecks pending status, exclusions and channel capacity before transfer. YouTube verification still pauses downloads.
 - **Up next** shows waiting **Download now** requests below the active transfer, across all pages and filters. Expand a row for links and queue actions. These videos still count toward the pending total and appear only once on the page.
-- Expand a waiting video to **Move up**, **Move down** or **Move to top**. **Remove from Up next** leaves the video pending with its regular priority and schedule. Select **Download now** again to add it at the end. The active transfer stays in place.
+- Select multiple waiting videos to move them together to the top or bottom, or remove them from Up next. Expand a waiting video to **Move up**, **Move down**, **Move to top** or **Move to bottom**. **Remove from Up next** leaves the video pending with its regular priority and schedule. Select **Download now** again to add it at the end. The active transfer stays in place.
 - Outside the download window, only the requested videos run. **Stop** cancels the immediate run and leaves unsaved videos in the normal queue.
 - **Prioritize** moves an item ahead of the regular rotation and respects download windows. Automatic-only runs remain limited to auto-start items. Full scheduled runs rotate all eligible pending items, including older backlog. Ignored items and unresolved errors stay out.
 - With rotation off, individual requests come first, then subscribed playlist videos, then the remaining queue. Within each of the last two groups, auto-start videos go first, then queue arrival order. Saved channel preferences remain available.
+
+## Move scheduled downloads
+
+Use **Move** on a pending video or select a page of eligible downloads and apply a bulk move. **Move to top** puts selections first, in displayed order. **Move to bottom** puts them last. The worker runs eligible First items, then the automatic queue, then eligible Last items. The automatic queue still follows priority, playlist membership and channel rotation. Last items can wait if new automatic work keeps arriving.
+
+**Move up** from automatic joins the end of First. **Move down** joins the start of Last. Within First or Last, each click moves one position. Moving back past the inner edge or choosing **Restore automatic order** returns the video to rotation. Positions apply across pages and filters and persist in the cache database until an attempt starts or the entry is removed. A move never starts a download, interrupts a transfer or bypasses a schedule. **Download now** remains separate.
+
+## Subscription checks
 
 Under **Settings > Scheduling > Check subscriptions for new uploads**, choose a weekday and server time, twice weekly, daily, manual only, or a custom schedule. Save to change when subscriptions are checked. **Manual only** removes the automatic subscription check. You can still use **Rescan subscriptions** on Downloads. The existing queue, download window, and metadata refresh schedule are independent.
 

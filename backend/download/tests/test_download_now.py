@@ -482,3 +482,116 @@ def test_stream_progress(record):
     record.assert_called_once_with(worker.task, "transfer", item=VID)
     del payload["transfer"]
     assert "transfer" not in NotificationSerializer(payload).data
+
+
+def test_scheduled_moves_are_distinct_from_up_next(runs):
+    from download.src import scheduled
+
+    run = runs("job")
+    assert run.start(None, None)
+    run.take("active")
+    runs().request("requested")
+    assert not scheduled.edit(["active"], "top", 0)
+    assert not scheduled.edit(["requested"], "bottom", 0)
+    assert scheduled.edit(["a", "b", "c"], "top", 0)
+    assert not scheduled.edit(["c"], "up", 0)
+    assert scheduled.edit(["c"], "up", 1)
+    assert scheduled.read()["first"] == ["a", "c", "b"]
+    assert scheduled.edit(["a"], "down", 2)
+    assert scheduled.read()["first"] == ["c", "a", "b"]
+    assert scheduled.edit(["a", "b"], "bottom", 3)
+    assert scheduled.edit(["b"], "up", 4)
+    assert scheduled.read()["last"] == ["b", "a"]
+    assert runs().positions() == {"requested": 1}
+    run.release()
+    assert scheduled.read()["first"] == ["c"]
+    scheduled.discard("c")
+    assert not scheduled.read()["first"]
+    assert scheduled.edit(["b"], "up", 6)
+    assert scheduled.read()["last"] == ["a"]
+    assert scheduled.edit(["a"], "auto", 7)
+    assert not scheduled.sort(scheduled.read())
+
+
+def test_scheduled_selection_preserves_window_and_auto_filters():
+    from download.src import scheduled
+
+    state = {"first": ["a", "b"], "last": ["c"]}
+    query = {
+        "bool": {
+            "must_not": [{"terms": {"channel_id": ["closed"]}}],
+            "must": [{"term": {"auto_start": True}}],
+        }
+    }
+    sort = scheduled.sort(state)
+    ranks = sort[0]["_script"]["script"]["params"]["ranks"]
+    assert ranks == {"a": -2, "b": -1, "c": 1}
+    with (
+        patch.object(scheduled.channel_order, "pick") as pick,
+        patch.object(scheduled.channel_order, "next_item") as normal,
+    ):
+        pick.side_effect = ["b", None, None, "c"]
+        normal.side_effect = ["middle", False]
+        assert scheduled.next_item(query, {}, state) == "b"
+        normal.assert_not_called()
+        assert scheduled.next_item(query, {}, state) == "middle"
+        assert normal.call_args.args[0]["bool"] == {
+            "filter": [query],
+            "must_not": [{"ids": {"values": ["c"]}}],
+        }
+        assert scheduled.next_item(query, {}, state) == "c"
+        pick.assert_called_with(query, [{"ids": {"values": ["c"]}}], sort)
+        assert all(call.args[0] == query for call in pick.call_args_list)
+
+
+def test_scheduled_view_rejects_stale_and_ineligible():
+    def send(ids, admin=True):
+        req = APIRequestFactory().post(
+            "/", {"action": "top", "ids": ids, "revision": 0}, format="json"
+        )
+        user = MagicMock(is_staff=admin)
+        user.groups.filter.return_value.exists.return_value = False
+        force_authenticate(req, user=user)
+        return views.ScheduledOrderView.as_view()(req).status_code
+
+    with patch.object(views.scheduled.channel_order, "search") as search:
+        search.return_value = {"hits": {"hits": [{"_id": VID}]}}
+        assert send([VID], False) == 403
+        assert send([VID, VID]) == 400
+        assert send([VID, "00000000000"]) == 409
+        assert send([VID]) == 204
+        assert send([VID]) == 409
+        filters = search.call_args.args[0]["query"]["bool"]
+        assert {"term": {"status": "pending"}} in filters["filter"]
+        assert {"exists": {"field": "message"}} in filters["must_not"]
+
+
+def test_waiting_group_moves_are_atomic(runs):
+    run = runs("job")
+    assert run.start(None, None)
+    run.take("active")
+    for vid in ["a", "b", "c", "d"]:
+        runs().request(vid)
+    assert run.edit_group(["b", "d"], "top")
+    assert list(run.positions()) == ["b", "d", "a", "c"]
+    assert run.edit_group(["d", "a"], "bottom")
+    assert not run.edit_group(["a", "d"], "remove")
+    assert not run.edit_group(["active", "c"], "remove")
+    assert list(run.positions()) == ["b", "c", "d", "a"]
+    assert run.edit_group(["b", "a"], "remove")
+    assert list(run.positions()) == ["c", "d"]
+    assert run.snapshot()["active"] == "active"
+
+
+def test_bulk_queue_clear_retires_positions():
+    from download.src import scheduled
+
+    scheduled.edit(["a", "b"], "top", 0)
+    scheduled.edit(["c"], "bottom", 1)
+    with patch.object(
+        scheduled.channel_order,
+        "search",
+        return_value={"hits": {"hits": [{"_id": "b"}]}},
+    ):
+        scheduled.prune()
+    assert scheduled.read() == {"first": ["b"], "last": [], "revision": 3}

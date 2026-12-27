@@ -210,7 +210,9 @@ class Comments:
     def delete_comments(self):
         """delete comments from es"""
         print(f"{self.youtube_id}: delete comments")
-        _, _ = ElasticWrap(self.es_path).delete(refresh=True)
+        _, _ = ElasticWrap(self.es_path).delete(
+            refresh=True, print_error=False
+        )
 
     def get_es_comments(self):
         """get comments from ES"""

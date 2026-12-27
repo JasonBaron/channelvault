@@ -14,9 +14,9 @@ class DownloadRun:
         self.job = job
 
     @staticmethod
-    def snapshot():
+    def snapshot(key=1):
         return (
-            DownloadRunState.objects.filter(pk=1)
+            DownloadRunState.objects.filter(pk=key)
             .values_list("state", flat=True)
             .first()
             or {}
@@ -24,13 +24,13 @@ class DownloadRun:
 
     @staticmethod
     @transaction.atomic
-    def _update(edit):
+    def _update(edit, key=1):
         # SQLite has no row locks. Make the first statement a write so
         # concurrent API clicks and the worker cannot read the same old FIFO.
         DownloadRunState.objects.bulk_create(
-            [DownloadRunState(pk=1)], ignore_conflicts=True
+            [DownloadRunState(pk=key)], ignore_conflicts=True
         )
-        row = DownloadRunState.objects.select_for_update().get(pk=1)
+        row = DownloadRunState.objects.select_for_update().get(pk=key)
         result = edit(row.state)
         row.save(update_fields=["state"])
         return result
@@ -136,6 +136,26 @@ class DownloadRun:
             return True
 
         return self._update(claim)
+
+    def edit_group(self, ids, action):
+        """Move a waiting selection atomically, preserving request order."""
+        chosen = set(ids)
+
+        def edit(state):
+            waiting = state.get("waiting", [])
+            if [v for v in waiting if v in chosen] != ids:
+                return False
+            rest = [v for v in waiting if v not in chosen]
+            if action == "top":
+                rest = ids + rest
+            elif action == "bottom":
+                rest.extend(ids)
+            elif action != "remove":
+                return False
+            state["waiting"] = rest
+            return True
+
+        return self._update(edit)
 
     def edit_waiting(self, video, action, anchor=None):
         """Edit only waiting IDs, under the same lock as worker selection."""

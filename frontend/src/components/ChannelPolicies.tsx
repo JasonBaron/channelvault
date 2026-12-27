@@ -9,6 +9,9 @@ import updateChannelOverwrites, {
 } from '../api/actions/updateChannelOverwrite';
 import ProfileSuggestion from './ProfileSuggestion';
 import ChannelFormat from './ChannelFormat';
+import ChannelCleanup from './ChannelCleanup';
+import { audioOnly } from '../functions/downloadOptions';
+import { useAppSettingsStore } from '../stores/AppSettingsStore';
 import ChannelComments from './ChannelComments';
 import { ChannelScan, type OptionsEditor, SponsorBlock, WatchedCleanup } from './ChannelOptions';
 import './ChannelPolicies.css';
@@ -170,6 +173,12 @@ function Fields({
   change: (v: Partial<Rules>) => void;
   book: Book;
 }) {
+  const defaults = useAppSettingsStore(s => s.appSettingsConfig);
+  const depth =
+    options?.value.subscriptions_shorts_channel_size ?? defaults.subscriptions?.shorts_channel_size;
+  const shortsOnly = r.shorts && !r.videos && !r.streams;
+  const audio =
+    (r.format || options?.value.download_format || defaults.downloads?.format) === audioOnly;
   const [tab, setTab] = useState('Downloads');
   const tabs = ['Downloads', 'Filters', 'Quality and audio', 'Retention', 'Schedule'];
   if (options) tabs.splice(1, 0, 'Scan depth');
@@ -187,6 +196,42 @@ function Fields({
       {tab === 'Comments' && comments}
       {tab === 'Downloads' && (
         <>
+          {options && (
+            <>
+              <div className="cvp-tabs">
+                <button
+                  type="button"
+                  aria-pressed={shortsOnly && depth !== 0}
+                  onClick={() => {
+                    change({ shorts: true, videos: false, streams: false });
+                    if (depth === 0) options.update({ subscriptions_shorts_channel_size: 25 });
+                  }}
+                >
+                  Shorts only
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={audio}
+                  onClick={() => change({ format: audioOnly })}
+                >
+                  Audio only
+                </button>
+              </div>
+              <p>
+                {shortsOnly
+                  ? 'Only Shorts selected.'
+                  : 'Shorts only changes future channel scans. Existing queue entries stay in place.'}{' '}
+                {depth === 0
+                  ? 'Shorts only enables a scan depth of 25.'
+                  : shortsOnly && 'Shorts scan depth · ' + (depth ?? 'All') + '.'}
+              </p>
+              <p>
+                {audio
+                  ? 'AAC audio only, including queued downloads. Re-downloading can replace existing video. Change this under Quality and audio.'
+                  : 'Audio only selects AAC for future transfers, including queued items. You can combine both choices.'}
+              </p>
+            </>
+          )}
           <div className="cvp-types">
             {(['videos', 'shorts', 'streams', 'members'] as const).map((key, i) => (
               <label key={key} className="cvp-check">
@@ -970,16 +1015,19 @@ function ChannelEditor({
         {preview && <Report rows={preview} />}
       </fieldset>
       <hr />
+      {!dirty && (
+        <ChannelCleanup key={'cleanup-' + book.revision} id={id} archived={!!link.archive} />
+      )}
       <h3>Channel downloads</h3>
       {!dirty && subscribed && rules.schedule.mode !== 'manual' && (
-        <ScanChannel key={book.revision} channel={id} />
+        <ScanChannel key={'scan-' + book.revision} channel={id} />
       )}
       {dirty ? (
         <p>
           Save or cancel to run a scan or a one-time download. Preview uploads checks your draft.
         </p>
       ) : (
-        <Newest key={book.revision} channel={id} />
+        <Newest key={'newest-' + book.revision} channel={id} />
       )}
       <Exclusions channel={id} />
     </>

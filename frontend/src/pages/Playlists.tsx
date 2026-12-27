@@ -92,7 +92,7 @@ const Playlists = () => {
     return () => {
       cancelled = true;
     };
-  }, [revision, scope, channels, currentPage, showHidden]);
+  }, [revision, scope, channels, currentPage, showHidden, setCurrentPage]);
 
   return (
     <>

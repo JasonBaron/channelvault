@@ -1,67 +1,60 @@
-import iconUnseen from '/img/icon-unseen.svg';
-import iconSeen from '/img/icon-seen.svg';
-import { useEffect, useState } from 'react';
-import LoadingIndicator from './LoadingIndicator';
+import { useState } from 'react';
+import updateWatchedState from '../api/actions/updateWatchedState';
+import './WatchStatus.css';
 
-type WatchedCheckBoxProps = {
-  watched: boolean;
-  onClick?: (status: boolean) => void;
-  onDone?: (status: boolean) => void;
-};
+export function Eye({ watched }: { watched: boolean }) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      width="20"
+      height="20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.9"
+      strokeLinecap="round"
+    >
+      <path d="M2 12Q12 -4 22 12Q12 28 2 12Z" />
+      <circle cx="12" cy="12" r="3" />
+      {!watched && <path d="M3 3L21 21" />}
+    </svg>
+  );
+}
 
-const WatchedCheckBox = ({ watched, onClick, onDone }: WatchedCheckBoxProps) => {
-  const [loading, setLoading] = useState(false);
-  const [state, setState] = useState<boolean>(false);
+type Props = { id: string; title: string; watched: boolean; onDone: () => void };
 
-  useEffect(() => {
-    if (loading) {
-      onClick?.(state);
-
-      const timeout = setTimeout(() => {
-        onDone?.(state);
-        setLoading(false);
-      }, 1000);
-
-      return () => {
-        clearTimeout(timeout);
-      };
+export default function WatchedCheckBox({ id, title, watched, onDone }: Props) {
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const label = watched ? 'Mark as unwatched' : 'Mark as watched';
+  async function toggle() {
+    if (busy) return;
+    setBusy(true);
+    setFailed(false);
+    try {
+      const result = await updateWatchedState({ id, is_watched: !watched });
+      if (result.status !== 200 || result.error) throw Error();
+      onDone();
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loading]);
-
+  }
   return (
     <>
-      {loading && (
-        <>
-          <LoadingIndicator />
-        </>
-      )}
-      {!loading && watched && (
-        <img
-          src={iconSeen}
-          alt="seen-icon"
-          className="watch-button"
-          title="Mark as unwatched"
-          onClick={async () => {
-            setState(false);
-            setLoading(true);
-          }}
-        />
-      )}
-      {!loading && !watched && (
-        <img
-          src={iconUnseen}
-          alt="unseen-icon"
-          className="watch-button"
-          title="Mark as watched"
-          onClick={async () => {
-            setState(true);
-            setLoading(true);
-          }}
-        />
-      )}
+      <button
+        className="cv-eye"
+        type="button"
+        disabled={busy}
+        aria-pressed={watched}
+        title={label}
+        aria-label={label + ' · ' + title}
+        onClick={toggle}
+      >
+        <Eye watched={watched} />
+      </button>
+      {failed && <span role="alert">Couldn’t update watch status.</span>}
     </>
   );
-};
-
-export default WatchedCheckBox;
+}

@@ -6,7 +6,6 @@ import iconEye from '/img/icon-eye.svg';
 import iconThumb from '/img/icon-thumb.svg';
 import WatchedCheckBox from './WatchedCheckBox';
 import GoogleCast from './GoogleCast';
-import updateWatchedState from '../api/actions/updateWatchedState';
 import formatNumbers from '../functions/formatNumbers';
 import { Link, useSearchParams } from 'react-router-dom';
 import Routes from '../configuration/routes/RouteList';
@@ -132,13 +131,9 @@ const EmbeddableVideoPlayer = ({ videoId }: EmbeddableVideoPlayerProps) => {
             />
 
             <WatchedCheckBox
+              id={videoId}
+              title={video.title}
               watched={watched}
-              onClick={async status => {
-                await updateWatchedState({
-                  id: videoId,
-                  is_watched: status,
-                });
-              }}
               onDone={() => {
                 setRefresh(true);
               }}

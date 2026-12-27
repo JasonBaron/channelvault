@@ -8,7 +8,6 @@ functionality:
 
 import os
 import shutil
-from contextlib import nullcontext
 from datetime import datetime
 from time import monotonic
 
@@ -26,7 +25,7 @@ from common.src.helper import (
 )
 from common.src.ta_redis import RedisQueue
 from common.src.urlparser import ParsedURLType
-from download.src import channel_order
+from download.src import channel_order, scheduled
 from download.src.history import Attempt, failure_reason, observe_window
 from download.src.queue import PendingList
 from download.src.queue_interact import PendingInteract
@@ -117,6 +116,11 @@ class VideoDownloader(DownloaderBase):
 
     def _run_selected(self, video_data, observed):
         """Return regular saves, immediate saves and failures."""
+        # Re-select if an operator reordered during pacing.
+        if hasattr(self, "order_revision") and (
+            self.order_revision != scheduled.read()["revision"]
+        ):
+            return 0, 0, 0
         # A request may have arrived during selection or pacing.
         if self.immediate:
             if video := self.immediate.take(video_data["youtube_id"]):
@@ -188,12 +192,8 @@ class VideoDownloader(DownloaderBase):
         cid = video_data["channel_id"]
         vid = video_data["youtube_id"]
         cap = admission.limits().get(cid)
-        guard = (
-            admission.lock("transfer-" + cid, wait=False)
-            if cap
-            else nullcontext(True)
-        )
-        with guard as acquired:
+        # Manual channel cleanup must also exclude uncapped transfers.
+        with admission.lock("transfer-" + cid, wait=not cap) as acquired:
             reason = (
                 admission.blocked(video_data, cap)
                 if acquired
@@ -234,6 +234,7 @@ class VideoDownloader(DownloaderBase):
         self.transferring = False
         self._notify(video_data, "Checking available formats", "prepare")
 
+        scheduled.discard(youtube_id)
         if self.rotating or video_data.get("auto_start"):
             channel_order.started(
                 channel_id if self.rotating else None, youtube_id
@@ -327,7 +328,9 @@ class VideoDownloader(DownloaderBase):
         query = {"bool": {"must": must_list, "must_not": must_not_list}}
         order = book.get("queue_order", policies.DEFAULT_QUEUE)
         self.rotating = order["enabled"]
-        return channel_order.next_item(query, order)
+        state = scheduled.read()
+        self.order_revision = state["revision"]
+        return scheduled.next_item(query, order, state)
 
     def _progress_hook(self, response):
         """process the progress_hooks from yt_dlp"""

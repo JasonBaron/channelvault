@@ -7,7 +7,7 @@ import './PlaylistFilters.css';
 export type HiddenRule = { kind: 'playlist' | 'channel'; target: string; label: string };
 type Preview = { token: string; name: string; subscribed: boolean; entries: number; saved: number };
 
-function VisibilityButton({
+export function VisibilityButton({
   kind,
   target,
   playlist,
@@ -115,7 +115,7 @@ export function RemoveImport({ id, removed }: { id: string; removed: () => void 
   return (
     <>
       {!preview && (
-        <button type="button" disabled={busy} onClick={() => run()}>
+        <button type="button" className="danger-button" disabled={busy} onClick={() => run()}>
           {busy ? 'Checking…' : 'Delete playlist'}
         </button>
       )}

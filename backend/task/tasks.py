@@ -323,6 +323,7 @@ def extrac_dl(
     flat: bool = False,
     force: bool = False,
     status: str = "pending",
+    immediate: bool = False,
 ) -> str | None:
     """parse list passed and add to pending"""
     TaskManager().init(self)
@@ -344,6 +345,17 @@ def extrac_dl(
         download_pending.delay(auto_only=True)
 
     record(self, "queued", added=videos_added)
+    if immediate and videos_added and len(to_add) == 1:
+        # Only promote a newly admitted single item. Never start the backlog.
+        from download.src.queue_interact import PendingInteract
+        from download.views import request_download
+
+        vid = to_add[0]["url"]
+        item, code = PendingInteract(vid).get_item()
+        if code != 200:
+            return "Check Downloads before retrying."
+        result = request_download(vid, item)
+        return result.data.get("message") or result.data["error"]
     if videos_added:
         return f"added {videos_added} Videos to Queue"
 

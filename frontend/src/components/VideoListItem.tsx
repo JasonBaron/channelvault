@@ -4,7 +4,6 @@ import { VideoType } from '../pages/Home';
 import iconPlay from '/img/icon-play.svg';
 import iconDotMenu from '/img/icon-dot-menu.svg';
 import iconClose from '/img/icon-close.svg';
-import updateWatchedState from '../api/actions/updateWatchedState';
 import formatDate from '../functions/formatDates';
 import WatchedCheckBox from './WatchedCheckBox';
 import MoveVideoMenu from './MoveVideoMenu';
@@ -44,7 +43,7 @@ const VideoListItem = ({
 
   return (
     <div className={`video-item ${viewStyle}`}>
-      {showSelection && (
+      {(showSelection || !!playlistId) && (
         <div className="video-item-select-wrapper">
           <input
             type="checkbox"
@@ -100,16 +99,12 @@ const VideoListItem = ({
       </a>
       <div className={`video-desc ${viewStyle}`}>
         <div className="video-desc-player" id={`video-info-${video.youtube_id}`}>
-          {!showSelection && (
+          {(!showSelection || !!playlistId) && (
             <>
               <WatchedCheckBox
+                id={video.youtube_id}
+                title={video.title}
                 watched={video.player.watched}
-                onClick={async status => {
-                  await updateWatchedState({
-                    id: video.youtube_id,
-                    is_watched: status,
-                  });
-                }}
                 onDone={() => {
                   refreshVideoList(true);
                 }}

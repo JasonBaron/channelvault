@@ -31,7 +31,7 @@ This milestone has its own phase numbers, independent of the playback and catalo
 - [x] Add an inclusive publication cutoff to [channel profiles and overrides](docs/channel-policies.md). Use the same date rules for preview and channel subscription scans.
 - [x] Keep [Download now](docs/channel-order.md#restarting-during-a-download) and **Up next** across restarts. Let admins reorder waiting videos or remove a selection from **Up next** while keeping it in the regular queue.
 - [x] Give every eligible video in a subscribed playlist **High** download priority, including existing pending items and future additions, regardless of how they entered the queue. Apply this per video, leave unrelated uploads at their channel priority and keep **Download now** first. Respect download windows, limits, ignored items and deletion exclusions. Avoid duplicates across playlists. Restore the usual priority when the last subscribed playlist containing the video no longer applies.
-- [x] Add a read-only [channel inventory and download coverage report](docs/channel-policies.md#channel-inventory). Scan beyond subscription depth, check indexed files and distinguish pending, ignored, excluded, missing and unqueued uploads. Withhold percentages on partial scans.
+- [x] Add a [channel inventory and download coverage report](docs/channel-policies.md#channel-inventory). Scan beyond subscription depth, check indexed files and distinguish pending, ignored, excluded, missing and unqueued uploads. Withhold percentages on partial scans.
 - [x] Preview the newest eligible uploads once and queue selected titles. Apply separate per-scan and saved-video limits. Pending items reserve space. Pause at capacity without evicting files.
 - [x] Default intentional library deletions to **Do not download again**. Store provider and video ID in SQLite, enforce exclusions during queueing and before transfer, and allow explicit restoration from About or Settings.
 - [x] Add [Follow only future uploads](docs/channel-policies.md#follow-only-future-uploads) to individual channel policies. Keep its start time across profile changes and use it for scans and previews.
@@ -66,7 +66,12 @@ Local checks covered a 500-upload selection, two simulated 5,000-upload inventor
 
 - [x] Let admins scan a channel’s playlists on demand, including playlists with no saved videos. Default the channel tab to All available and the sidebar to Subscribed. Keep subscription filters independent and show scan progress in Activity.
 
-- [x] Add **Download all missing** to individual YouTube playlists. Check the full indexed playlist against the library, queue and deletion exclusions. Submit one regular queue job without changing the subscription.
+- [x] Play or shuffle saved playlist entries across pages. Show watched toggles in tables, lists and grids. Offer **Download now** or the regular queue for individual missing entries.
+- [ ] Verify sequential playback and shuffle in the deployed browsers. Test both single-video actions with a partially saved playlist and an active download.
+- [x] Combine playlist playback, order, watched state, reindex options and management controls. Separate missing and saved selections. Add scoped bulk actions to channels, inventory, playlists, saved videos and downloads.
+- [x] Persist [scheduled moves](docs/channel-order.md#move-scheduled-downloads) independently of Up next. Keep automatic rotation between First and Last.
+- [ ] Check scheduled moves on a trial queue with a closed channel, a restart and an active transfer. Verify both ends of the queue and restoration to automatic order.
+- [x] Add **Download missing** to individual YouTube playlists. Check the full indexed playlist against the library, queue and deletion exclusions. Submit one regular queue job without changing the subscription.
 - [ ] Evaluate automatic playlist discovery for new channels. Measure scan cost on large channels and keep automatic checks separate from downloads and subscriptions. Coordinate with playback and library architecture Phase 6.
 - [ ] Play saved videos in order from the thumbnail. Open details from the title. Offer Play all, Resume and Shuffle. Show availability and gaps, explain Subscribe and preserve order, membership and exclusions in plugin sync.
 
@@ -158,7 +163,10 @@ See [Channel profiles and archive protection](docs/channel-policies.md) for setu
 
 - [x] Set [comment indexing](docs/channel-policies.md#channel-comments) per channel. Inherit global settings, disable indexing or set a custom limit. Preview and confirm an administrator purge of indexed comments separately.
 - [ ] Verify comment settings on a trial channel with indexed comments. Compare a second channel, reindex with **Off**, cancel a preview, then test a confirmed purge on disposable data and recheck after restart.
-- [ ] Make Shorts-only and audio-only choices easy to find. Keep rules for future downloads separate from cleanup of existing files. Preview purges by media type, age and count, with estimated space savings. Protect archived items, confirm destructive changes, verify audio before removing originals and preserve deletion exclusions.
+- [x] Add **Shorts only** and **Audio only** shortcuts to channel settings. Keep existing media cleanup separate from future transfers.
+- [x] Preview selected files by upload type, saved format, age, newest count and watched state. Estimate allocated space, respect archive protection and confirm deletion with durable exclusions.
+- [ ] Test both shortcuts on a disposable trial channel. Check the selected files and actual recovered space after a small cleanup and verify exclusions after restart.
+- [ ] Add an explicit conversion workflow that verifies the audio before offering removal of an original video.
 
 - [ ] Run the acceptance test below with a real library. Verify existing overrides, overnight results, archive protection and daylight saving transitions.
 - [ ] Track the last successful subscription scan separately from the inventory report. Handle premieres, featured uploads and upcoming events.

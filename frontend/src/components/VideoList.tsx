@@ -29,7 +29,14 @@ const VideoList = ({
   }
 
   if (viewStyle === ViewStylesEnum.Table) {
-    return <VideoListItemTable videoList={videoList} viewStyle={viewStyle} />;
+    return (
+      <VideoListItemTable
+        selectable={!!playlistId}
+        refreshVideoList={refreshVideoList}
+        videoList={videoList}
+        viewStyle={viewStyle}
+      />
+    );
   }
 
   return (

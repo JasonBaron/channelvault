@@ -19,8 +19,11 @@ from download.serializers import (
     DownloadListQueueDeleteQuerySerializer,
     DownloadListSerializer,
     DownloadQueueItemUpdateSerializer,
+    ScheduledOrderSerializer,
     UpNextEditSerializer,
+    WaitingGroupSerializer,
 )
+from download.src import scheduled
 from download.src.channel_order import remember_request, subscribed_videos
 from download.src.download_now import DownloadRun
 from download.src.queue_interact import PendingInteract
@@ -51,12 +54,14 @@ class DownloadApiListView(ApiBaseView):
     )
     def get(self, request):
         """get download queue list"""
-        query_filter = request.GET.get("filter", False)
+        schedule = scheduled.read()
         self.data.update(
             {
-                "sort": [
+                "sort": scheduled.sort(schedule)
+                + [
                     {"auto_start": {"order": "desc"}},
                     {"timestamp": {"order": "asc"}},
+                    "youtube_id",
                 ],
             }
         )
@@ -96,6 +101,7 @@ class DownloadApiListView(ApiBaseView):
 
         self.get_document_list(request)
         window = download_window()
+        self.response["scheduled"] = schedule
         self.response["window"] = window
         if window and window["open"]:
             self.response["verification"] = VerificationGate(window).status()
@@ -239,6 +245,8 @@ class DownloadApiListView(ApiBaseView):
             error=validated_query.get("error"),
         )
 
+        if new_status == "ignore":
+            scheduled.prune()
         if new_status == "priority":
             download_pending.delay(auto_only=True)
 
@@ -274,6 +282,7 @@ class DownloadApiListView(ApiBaseView):
         PendingInteract(status=query_filter).delete_bulk(
             channel_id=channel, vid_type=vid_type
         )
+        scheduled.prune()
 
         return Response(status=204)
 
@@ -419,6 +428,7 @@ class DownloadApiView(ApiBaseView):
                 handler.update_status()
         else:
             handler.update_status()
+        scheduled.discard(video_id)
         if item_status == "priority":
             remember_request(video_id)
             download_pending.delay(auto_only=True)
@@ -440,6 +450,7 @@ class DownloadApiView(ApiBaseView):
         """delete single video from queue"""
         print(f"{video_id}: delete from queue")
         PendingInteract(video_id).delete_item()
+        scheduled.discard(video_id)
 
         return Response(status=204)
 
@@ -501,3 +512,42 @@ class DownloadAggsApiView(ApiBaseView):
         serializer = DownloadAggsSerializer(self.response["channel_downloads"])
 
         return Response(serializer.data)
+
+
+class ScheduledOrderView(ApiBaseView):
+    """Edit regular order without starting a job or changing a window."""
+
+    permission_classes = [AdminOnly]
+
+    @extend_schema(request=WaitingGroupSerializer(), responses={204: None})
+    def patch(self, request):
+        serializer = WaitingGroupSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        if not DownloadRun().edit_group(**serializer.validated_data):
+            return Response({"error": "Up next changed."}, status=409)
+        return Response(status=204)
+
+    @extend_schema(request=ScheduledOrderSerializer(), responses={204: None})
+    def post(self, request):
+        serializer = ScheduledOrderSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        ids = data["ids"]
+        query = {
+            "bool": {
+                "filter": [
+                    {"ids": {"values": ids}},
+                    {"term": {"status": "pending"}},
+                ],
+                "must_not": [{"exists": {"field": "message"}}],
+            }
+        }
+        result = scheduled.channel_order.search(
+            {"query": query, "size": len(ids), "_source": False}
+        )
+        found = {row["_id"] for row in result["hits"]["hits"]}
+        if found != set(ids) or not scheduled.edit(**data):
+            return Response(
+                {"error": "Queue changed. Refresh and retry."}, status=409
+            )
+        return Response(status=204)

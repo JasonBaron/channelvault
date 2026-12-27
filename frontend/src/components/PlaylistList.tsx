@@ -1,3 +1,6 @@
+import useBatch from './useBatch';
+import useIsAdmin from '../functions/useIsAdmin';
+import APIClient from '../functions/APIClient';
 import { PlaylistActions, type HiddenRule } from './PlaylistManagement';
 import { Link } from 'react-router-dom';
 import Routes from '../configuration/routes/RouteList';
@@ -19,6 +22,68 @@ const PlaylistList = ({ playlistList, setRefresh, rules }: PlaylistListProps) =>
   const { userConfig } = useUserConfigStore();
   const viewStyle = userConfig.view_style_playlist;
 
+  const admin = useIsAdmin();
+  const rows = (playlistList ?? [])
+    .filter(p => rules && p.playlist_type === 'regular')
+    .map(p => ({ id: p.playlist_id, title: p.playlist_name }));
+  const visibility = (id: string, hide: boolean) =>
+    APIClient('/api/playlist/visibility/', {
+      method: 'POST',
+      body: { kind: 'playlist', target: id, playlist: hide ? id : undefined, hide },
+    });
+  const batch = useBatch(
+    'playlists',
+    rows,
+    [
+      { name: 'Hide', each: id => visibility(id, true) },
+      { name: 'Restore visibility', each: id => visibility(id, false) },
+      ...(admin
+        ? [
+            {
+              name: 'Download missing',
+              each: (id: string) =>
+                APIClient('/api/playlist/' + id + '/missing/', { method: 'POST' }),
+            },
+            {
+              name: 'Delete playlists',
+              warning:
+                'Remove these imports and their subscriptions for everyone. Saved videos and queued downloads stay. A channel scan can import the playlists again.',
+              preview: async (id: string) => {
+                const result = await APIClient<{
+                  name: string;
+                  token: string;
+                  saved: number;
+                  entries: number;
+                  subscribed: boolean;
+                }>('/api/playlist/' + id + '/remove/', {
+                  method: 'POST',
+                  body: { action: 'preview' },
+                });
+                const p = result.data;
+                if (result.status !== 200 || !p?.token) throw Error();
+                return {
+                  token: p.token,
+                  title:
+                    p.name +
+                    ' · ' +
+                    p.saved +
+                    '/' +
+                    p.entries +
+                    ' saved' +
+                    (p.subscribed ? ' · subscribed' : ''),
+                };
+              },
+              each: (id: string, token?: string) =>
+                APIClient('/api/playlist/' + id + '/remove/', {
+                  method: 'POST',
+                  body: { action: 'remove', token },
+                }),
+            },
+          ]
+        : []),
+    ],
+    () => setRefresh(true),
+  );
   if (!playlistList) {
     return <LoadingIndicator />;
   }
@@ -28,9 +93,14 @@ const PlaylistList = ({ playlistList, setRefresh, rules }: PlaylistListProps) =>
 
   return (
     <>
+      {batch.bar}
       {playlistList.map((playlist: PlaylistType) => {
         return (
-          <div key={playlist.playlist_id} className={`playlist-item ${viewStyle}`}>
+          <div
+            key={playlist.playlist_id}
+            className={`playlist-item cv-pick-container ${viewStyle}`}
+          >
+            {batch.pick(playlist.playlist_id)}
             <div className="playlist-thumbnail">
               <Link to={Routes.Playlist(playlist.playlist_id)}>
                 <PlaylistThumbnail

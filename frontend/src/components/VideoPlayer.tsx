@@ -385,7 +385,8 @@ const VideoPlayer = ({
       setSponsorSegmentSkipped?: Dispatch<SetStateAction<SponsorSegmentsSkippedType>>,
     ) =>
     async (videoTag: VideoTag) => {
-      const currentTime = Number(videoTag.currentTarget.currentTime);
+      const element = videoTag.currentTarget;
+      const currentTime = Number(element.currentTime);
 
       const videoProgressResponse = await updateVideoProgressById({
         youtubeId,
@@ -408,7 +409,8 @@ const VideoPlayer = ({
         return segments;
       });
 
-      onVideoEnd?.();
+      // A slow progress write must not reopen a player we already left.
+      if (element.isConnected) onVideoEnd?.();
     };
 
   return (

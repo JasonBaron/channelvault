@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import APIClient from '../functions/APIClient';
 import Routes from '../configuration/routes/RouteList';
+import WatchedCheckBox, { Eye } from './WatchedCheckBox';
+import useBatch from './useBatch';
 import './ChannelCoverage.css';
 
 const labels = {
@@ -26,7 +28,7 @@ type Report = {
     percent: number | null;
     issues: string[];
     matches: number;
-    rows: { id: string; title: string; state: State; tab: string }[];
+    rows: { id: string; title: string; state: State; watched?: boolean; tab: string }[];
   };
 };
 
@@ -39,13 +41,55 @@ export default function ChannelCoverage({ channelId }: { channelId: string }) {
   const [filter, setFilter] = useState('');
   const [page, setPage] = useState(1);
   const snapshot = report?.snapshot;
+  const [requested, setRequested] = useState<Record<string, string>>({});
+  const [selected, select] = useState<{ id: string; title: string; state: State }>();
+  const [submitting, submit] = useState(false);
+  const [issue, setIssue] = useState('');
+  async function add(ids: string[], mode: 'selected' | 'now' | 'queue') {
+    const path =
+      url +
+      'missing/' +
+      (mode === 'selected' ? '' : ids[0] + '/') +
+      '?mode=' +
+      mode +
+      '&state=' +
+      filter +
+      '&page=' +
+      page;
+    const result = await APIClient<{ task_id: string }>(path, { method: 'POST', body: { ids } });
+    const job = result.data?.task_id;
+    if (result.status !== 202 || !job) throw Error();
+    setRequested(prev => ({ ...prev, ...Object.fromEntries(ids.map(id => [id, job])) }));
+    return result;
+  }
+  async function choose(mode: 'now' | 'queue') {
+    if (!selected || submitting) return;
+    submit(true);
+    try {
+      await add([selected.id], mode);
+      select(undefined);
+    } catch {
+      setIssue('Could not verify the request. Check Downloads before retrying.');
+    } finally {
+      submit(false);
+    }
+  }
+  const rows = (snapshot?.rows ?? []).filter(
+    row => row.state === 'unqueued' && !requested[row.id] && !busy,
+  );
+  const batch = useBatch(
+    'inventory',
+    rows,
+    [{ name: 'Add to queue', run: ids => add(ids, 'selected') }],
+    () => {},
+  );
 
   useEffect(() => {
     let cancelled = false;
     let timer: number | undefined;
     async function load() {
       try {
-        const result = await APIClient<Report>(url + '?page=' + page + '&state=' + filter, {
+        const result = await APIClient<Report>(url + '?watch=1&page=' + page + '&state=' + filter, {
           cache: 'no-store',
         });
         if (cancelled) return;
@@ -157,8 +201,67 @@ export default function ChannelCoverage({ channelId }: { channelId: string }) {
                 </button>
               ))}
             </div>
+            {batch.bar}
+            {selected && (
+              <dialog
+                className="cv-confirm"
+                aria-label="Download options"
+                ref={el => {
+                  if (el && !el.open) el.showModal();
+                }}
+                onCancel={e => {
+                  e.preventDefault();
+                  if (!submitting) select(undefined);
+                }}
+              >
+                <h2>{selected.title}</h2>
+                <p>Download now runs outside the schedule after the current transfer.</p>
+                {issue && <p role="alert">{issue}</p>}
+                <div className="cv-actions">
+                  <button disabled={submitting} onClick={() => choose('now')}>
+                    Download now
+                  </button>
+                  {selected.state === 'unqueued' && (
+                    <button disabled={submitting} onClick={() => choose('queue')}>
+                      Add to queue
+                    </button>
+                  )}
+                  <button disabled={submitting} onClick={() => select(undefined)}>
+                    Cancel
+                  </button>
+                </div>
+              </dialog>
+            )}
             {snapshot.rows.map(row => (
               <div className="cv-coverage-row" key={row.id}>
+                {batch.pick(row.id)}
+                {row.state === 'saved' && row.watched !== undefined && (
+                  <WatchedCheckBox
+                    id={row.id}
+                    title={row.title}
+                    watched={row.watched}
+                    onDone={() => refresh(x => x + 1)}
+                  />
+                )}
+                {requested[row.id] ? (
+                  <Link to={Routes.Jobs + '?job=' + requested[row.id]}>View request</Link>
+                ) : (
+                  ['unqueued', 'queued'].includes(row.state) && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      className="cv-eye"
+                      title="Download options"
+                      aria-label={'Download options · ' + row.title}
+                      onClick={() => {
+                        setIssue('');
+                        select(row);
+                      }}
+                    >
+                      <Eye watched={false} />
+                    </button>
+                  )
+                )}
                 <a
                   target="_blank"
                   rel="noopener noreferrer"

@@ -1,5 +1,6 @@
 import ExportAudio from '../components/ExportAudio';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { stepPlayback, type Playback } from '../functions/playlistPlayback';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import loadVideoById, { VideoResponseType } from '../api/loader/loadVideoById';
 import { Fragment, useEffect, useState } from 'react';
 import VideoPlayer from '../components/VideoPlayer';
@@ -15,7 +16,6 @@ import Routes from '../configuration/routes/RouteList';
 import Linkify from '../components/Linkify';
 import loadSimilarVideosById from '../api/loader/loadSimilarVideosById';
 import VideoList from '../components/VideoList';
-import updateWatchedState from '../api/actions/updateWatchedState';
 import humanFileSize from '../functions/humanFileSize';
 import ScrollToTopOnNavigate from '../components/ScrollToTop';
 import ChannelOverview from '../components/ChannelOverview';
@@ -105,6 +105,13 @@ export type SponsorBlockType = {
 const Video = () => {
   const { videoId } = useParams() as VideoParams;
   const navigate = useNavigate();
+  const queue: Playback | undefined = useLocation().state?.playback;
+  const playback = queue?.ids[queue.position] === videoId ? queue : undefined;
+  function step(direction: 1 | -1) {
+    const next = playback && stepPlayback(playback, direction);
+    if (next)
+      navigate(Routes.Video(next.ids[next.position]), { replace: true, state: { playback: next } });
+  }
   const isAdmin = useIsAdmin();
   const { appSettingsConfig } = useAppSettingsStore();
   const { userConfig } = useUserConfigStore();
@@ -142,9 +149,11 @@ const Video = () => {
   };
 
   useEffect(() => {
+    let active = true;
     (async () => {
       if (refreshVideoList || videoId !== videoResponseData?.youtube_id) {
         const videoByIdResponse = await loadVideoById(videoId);
+        if (!active) return;
         setVideoResponse(videoByIdResponse);
 
         const similarVideosResponse = await loadSimilarVideosById(videoId);
@@ -153,11 +162,12 @@ const Video = () => {
 
         try {
           const commentsResponse = await loadCommentsbyVideoId(videoId);
-          setCommentsResponse(commentsResponse);
+          if (active) setCommentsResponse(commentsResponse);
         } catch (e) {
           console.log('Comments not found', e);
         }
 
+        if (!active) return;
         setSimilarVideos(similarVideosResponse);
         setVideoPlaylistNav(videoNavResponse);
         setCustomPlaylistsResponse(customPlaylistsResponse);
@@ -165,6 +175,9 @@ const Video = () => {
         setRefreshVideoList(false);
       }
     })();
+    return () => {
+      active = false;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [videoId, refreshVideoList]);
 
@@ -186,7 +199,7 @@ const Video = () => {
     return <NotFound failType="video" />;
   }
 
-  if (videoResponseData === undefined) {
+  if (!videoResponseData || videoResponseData.youtube_id !== videoId) {
     return [];
   }
 
@@ -208,17 +221,45 @@ const Video = () => {
       <title>{`ChannelVault | ${video.title}`}</title>
       <ScrollToTopOnNavigate />
 
+      {playback && (
+        <nav className="boxed-content" aria-label="Playlist playback">
+          <div className="button-box">
+            <Link to={Routes.Playlist(playback.id)}>{playback.name}</Link>
+            <span>
+              {playback.shuffled ? 'Shuffle · ' : ''}
+              {playback.position + 1} of {playback.ids.length}
+            </span>
+            <Button label="Previous" disabled={playback.position === 0} onClick={() => step(-1)} />
+            <Button
+              label="Next"
+              disabled={playback.position + 1 === playback.ids.length}
+              onClick={() => step(1)}
+            />
+            <Button
+              label="Stop autoplay"
+              onClick={() => {
+                setPlaylistAutoplay(false);
+                navigate(Routes.Video(videoId), { replace: true, state: null });
+              }}
+            />
+          </div>
+        </nav>
+      )}
       <VideoPlayer
         key={video.youtube_id}
         video={video}
         sponsorBlock={sponsorBlock}
-        autoplay={playlistAutoplay}
+        autoplay={!!playback || playlistAutoplay}
         seekToTimestamp={seekToTimestamp}
         setSeekToTimestamp={setSeekToTimestamp}
         onWatchStateChanged={() => {
           setRefreshVideoList(true);
         }}
         onVideoEnd={() => {
+          if (playback) {
+            step(1);
+            return;
+          }
           if (!playlistAutoplay) {
             return;
           }
@@ -268,13 +309,9 @@ const Video = () => {
               <p className="video-info-watched">
                 Watched:
                 <WatchedCheckBox
+                  id={videoId}
+                  title={video.title}
                   watched={watched}
-                  onClick={async status => {
-                    await updateWatchedState({
-                      id: videoId,
-                      is_watched: status,
-                    });
-                  }}
                   onDone={() => {
                     setRefreshVideoList(true);
                   }}
@@ -524,25 +561,27 @@ const Video = () => {
                     </h3>
                   </Link>
 
-                  <ToggleConfig
-                    name="playlist-autoplay"
-                    text="Autoplay:"
-                    value={
-                      playlistAutoplay &&
-                      playlistIdForAutoplay === playlistItem.playlist_meta.playlist_id
-                    }
-                    updateCallback={(_, checked) => {
-                      if (checked) {
-                        setPlaylistIDForAutoplay(playlistItem.playlist_meta.playlist_id);
-                        setPlaylistAutoplay(true);
-
-                        return;
+                  {!playback && (
+                    <ToggleConfig
+                      name="playlist-autoplay"
+                      text="Autoplay:"
+                      value={
+                        playlistAutoplay &&
+                        playlistIdForAutoplay === playlistItem.playlist_meta.playlist_id
                       }
+                      updateCallback={(_, checked) => {
+                        if (checked) {
+                          setPlaylistIDForAutoplay(playlistItem.playlist_meta.playlist_id);
+                          setPlaylistAutoplay(true);
 
-                      setPlaylistIDForAutoplay('');
-                      setPlaylistAutoplay(false);
-                    }}
-                  />
+                          return;
+                        }
+
+                        setPlaylistIDForAutoplay('');
+                        setPlaylistAutoplay(false);
+                      }}
+                    />
+                  )}
 
                   <div className="playlist-nav">
                     <div className="playlist-nav-item">

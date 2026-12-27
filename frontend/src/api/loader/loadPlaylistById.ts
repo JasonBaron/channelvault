@@ -6,6 +6,8 @@ export type PlaylistEntryType = {
   uploader: string;
   idx: number;
   downloaded: boolean;
+  watched?: boolean;
+  availability?: 'saved' | 'missing' | 'queued' | 'ignored' | 'excluded' | 'unavailable';
 };
 
 export type PlaylistType = {
@@ -31,8 +33,10 @@ export type PlaylistType = {
 
 export type PlaylistResponseType = PlaylistType;
 
-const loadPlaylistById = async (playlistId: string | undefined) => {
-  return APIClient<PlaylistResponseType>(`/api/playlist/${playlistId}/`);
+const loadPlaylistById = async (playlistId: string | undefined, availability = false) => {
+  return APIClient<PlaylistResponseType>(
+    `/api/playlist/${playlistId}/${availability ? '?availability=1' : ''}`,
+  );
 };
 
 export default loadPlaylistById;

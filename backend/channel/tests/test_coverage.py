@@ -245,3 +245,44 @@ def test_background_scan_only_publishes_current_job(tmp_path, monkeypatch):
                 assert snapshot is None
             else:
                 assert snapshot["job"] == "new"
+
+
+def test_live_watched_and_inventory_actions_stay_on_page():
+    from playlist.views import PlaylistMissingView
+
+    rows = [
+        {"id": IDS[i], "state": state}
+        for i, state in enumerate(["saved", "unqueued", "ignored"])
+    ]
+    with patch.object(
+        cv, "lookup", return_value={IDS[0]: {"player": {"watched": True}}}
+    ) as lookup:
+        api.add_watched(rows)
+        assert rows[0]["watched"]
+        lookup.assert_called_once_with(
+            "ta_video", [IDS[0]], ["player.watched"]
+        )
+
+    def selected(ids, admin=True):
+        req = APIRequestFactory().post(
+            "/?mode=selected&page=2&state=unqueued",
+            {"ids": ids},
+            format="json",
+        )
+        user = MagicMock(is_staff=admin)
+        user.groups.filter.return_value.exists.return_value = False
+        force_authenticate(req, user=user)
+        return api.InventoryDownloadView.as_view()(req, channel_id=CID)
+
+    with patch.object(
+        cv, "report", return_value={"rows": rows}
+    ) as report, patch.object(
+        PlaylistMissingView, "availability", return_value={IDS[1]: "queued"}
+    ) as check:
+        assert selected([IDS[1]], False).status_code == 403
+        assert selected([IDS[0]]).status_code == 400
+        assert selected([IDS[2]]).status_code == 400
+        assert selected([IDS[3]]).status_code == 400
+        assert selected([IDS[1]]).status_code == 204
+        report.assert_called_with(CID, "unqueued", 2)
+        check.assert_called_once_with([{"youtube_id": IDS[1]}])

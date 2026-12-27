@@ -72,3 +72,10 @@
   font-size: 0.88rem;
   opacity: 0.8;
 }
+
+.cv-coverage-row a:last-of-type {
+  flex: 1 1 14rem;
+}
+.cv-coverage-row button.cv-eye {
+  padding: 3px;
+}

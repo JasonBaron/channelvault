@@ -1,3 +1,6 @@
+import useBatch from '../components/useBatch';
+import deleteDownloadById from '../api/actions/deleteDownloadById';
+import updateDownloadQueueStatusById from '../api/actions/updateDownloadQueueStatusById';
 import ChannelOrder from '../components/ChannelOrder';
 import useIsAdmin from '../functions/useIsAdmin';
 import LayoutPicker from '../components/LayoutPicker';
@@ -52,6 +55,7 @@ type Download = {
 export type DownloadResponseType = {
   data?: Download[];
   up_next?: Download[];
+  scheduled?: { first: string[]; last: string[]; revision: number };
   verification?: { retry_at: number | null } | null;
   window?: { start: string; end: string; zone: string; open: boolean } | null;
   config?: ConfigType;
@@ -278,7 +282,7 @@ const Download = () => {
     <div className="cv-next-controls" role="group" aria-label={'Up next actions for ' + item.title}>
       {upNext.length > 1 && (
         <>
-          {index > 1 && (
+          {index > 0 && (
             <Button
               type="button"
               disabled={editingNext}
@@ -301,6 +305,15 @@ const Download = () => {
           >
             Move down
           </Button>
+          {index < upNext.length - 1 && (
+            <Button
+              type="button"
+              disabled={editingNext}
+              onClick={() => editNext(item, 'after', upNext[upNext.length - 1])}
+            >
+              Move to bottom
+            </Button>
+          )}
         </>
       )}
       <Button type="button" disabled={editingNext} onClick={() => editNext(item, 'remove')}>
@@ -310,12 +323,129 @@ const Download = () => {
     </div>
   );
 
+  async function editGroup(ids: string[], action: string) {
+    const result = await APIClient('/api/download/order/', {
+      method: 'PATCH',
+      body: { ids, action },
+    });
+    if (action === 'remove' && result.status === 204) {
+      setRequested(current => (current && ids.includes(current.video) ? undefined : current));
+      setQueueNotice('Removed from Up next. These videos stay in the regular queue.');
+    }
+    return result;
+  }
+  const waiting = useBatch(
+    'Up next',
+    admin ? upNext.map(item => ({ id: item.youtube_id, title: item.title })) : [],
+    [
+      { name: 'Move to top', run: ids => editGroup(ids, 'top') },
+      { name: 'Move to bottom', run: ids => editGroup(ids, 'bottom') },
+      { name: 'Remove from Up next', run: ids => editGroup(ids, 'remove') },
+    ],
+    refreshDownloadQueue,
+    true,
+  );
+  const schedule = downloadResponseData?.scheduled;
+  const move = (ids: string[], action: string) =>
+    APIClient('/api/download/order/', {
+      method: 'POST',
+      body: { ids, action, revision: schedule?.revision },
+    });
+  const [moveNotice, setMoveNotice] = useState('');
+  async function moveOne(id: string, action: string) {
+    if (!action || editingNext) return;
+    setEditingNext(true);
+    try {
+      const result = await move([id], action);
+      setMoveNotice(
+        result.status === 204
+          ? 'Scheduled order updated.'
+          : 'Queue changed. Check the refreshed list.',
+      );
+    } catch {
+      setMoveNotice('Could not verify the move. Check the refreshed list.');
+    } finally {
+      setEditingNext(false);
+      refreshDownloadQueue();
+    }
+  }
+  function moves(item: Download) {
+    const id = item.youtube_id;
+    if (!schedule || item.message || item.now_position) return null;
+    const first = schedule.first.indexOf(id);
+    const last = schedule.last.indexOf(id);
+    return (
+      <div className="button-box">
+        <select
+          value=""
+          disabled={editingNext}
+          aria-label={'Move ' + item.title}
+          onChange={e => moveOne(id, e.target.value)}
+        >
+          <option value="">
+            {first !== -1 ? 'First #' + (first + 1) : last !== -1 ? 'Last #' + (last + 1) : 'Move…'}
+          </option>
+          <option value="top" disabled={first === 0}>
+            Move to top
+          </option>
+          <option value="up" disabled={first === 0}>
+            Move up
+          </option>
+          <option value="down" disabled={last >= 0 && last === schedule.last.length - 1}>
+            Move down
+          </option>
+          <option value="bottom" disabled={last >= 0 && last === schedule.last.length - 1}>
+            Move to bottom
+          </option>
+          {(first >= 0 || last >= 0) && <option value="auto">Restore automatic order</option>}
+        </select>
+      </div>
+    );
+  }
+  const rows = (downloadList ?? []).filter(
+    i => admin && i.youtube_id !== activeVideo && !i.now_position && i.status === showIgnoredFilter,
+  );
+  const batch = useBatch(
+    'downloads',
+    rows.map(i => ({ id: i.youtube_id, title: i.title })),
+    showIgnored
+      ? [
+          { name: 'Add to queue', each: id => updateDownloadQueueStatusById(id, 'pending') },
+          {
+            name: 'Forget',
+            warning: 'Remove these ignore records. A future scan may add the videos again.',
+            each: deleteDownloadById,
+          },
+        ]
+      : [
+          ...(schedule
+            ? [
+                { name: 'Move to top', run: (ids: string[]) => move(ids, 'top') },
+                { name: 'Move to bottom', run: (ids: string[]) => move(ids, 'bottom') },
+                { name: 'Restore automatic order', run: (ids: string[]) => move(ids, 'auto') },
+              ]
+            : []),
+          { name: 'Prioritize', each: id => updateDownloadQueueStatusById(id, 'priority') },
+          {
+            name: 'Ignore',
+            warning: 'Move the selected videos out of the regular queue and into Ignored.',
+            each: id => updateDownloadQueueStatusById(id, 'ignore'),
+          },
+          {
+            name: 'Remove from queue',
+            warning: 'Remove these pending entries. They may return on a future scan.',
+            each: deleteDownloadById,
+          },
+        ],
+    refreshDownloadQueue,
+  );
   const renderItem = (download: Download, pinnedPosition?: number) => (
     <DownloadListItem
       key={download.youtube_id}
+      selection={batch.pick(download.youtube_id)}
       pinnedPosition={pinnedPosition}
       queueControls={
-        admin && pinnedPosition ? queueControls(download, pinnedPosition - 1) : undefined
+        admin && (pinnedPosition ? queueControls(download, pinnedPosition - 1) : moves(download))
       }
       paused={paused}
       verification={!!verification}
@@ -403,9 +533,13 @@ const Download = () => {
             <h2 id="up-next-heading">
               Up next <span>{upNext.length}</span>
             </h2>
+            {waiting.bar}
             <ol>
               {upNext.map((download, index) => (
-                <li key={download.youtube_id}>{renderItem(download, index + 1)}</li>
+                <li key={download.youtube_id}>
+                  {waiting.pick(download.youtube_id)}
+                  {renderItem(download, index + 1)}
+                </li>
               ))}
             </ol>
           </section>
@@ -791,6 +925,14 @@ const Download = () => {
       </div>
 
       <div className={`boxed-content cv-downloads ${gridView}`}>
+        {batch.bar}
+        {admin && schedule && !showIgnored && !!rows.length && (
+          <p className="cv-order-hint">
+            Scheduled order · First, automatic rotation, then Last. Up and down move one step within
+            a group or between groups. Download now runs separately.
+          </p>
+        )}
+        {moveNotice && <p role="status">{moveNotice}</p>}
         <div className={`video-list ${viewStyle} ${gridViewGrid}`}>
           {downloadList?.length === 0 && (
             <p>

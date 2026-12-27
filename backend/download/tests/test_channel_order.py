@@ -83,6 +83,7 @@ def test_equal_priorities_rotate():
     assert order.rank(ROWS[:1], PREFS, [C])[0]["id"] == C
 
 
+@pytest.mark.django_db
 @pytest.mark.parametrize(
     "history,channel,direction", [([], A, "asc"), ([A], B, "desc")]
 )
