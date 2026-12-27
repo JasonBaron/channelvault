@@ -48,6 +48,7 @@ _ROUTES = (
         rf"{_INDEX}/_(?:update|delete)_by_query"
         r"(?:\?(?:refresh=true|wait_for_completion=true))?"
     ),
+    r"ta_video/_doc/[A-Za-z0-9_-]+\?_source=channel\.channel_id,comment_count",
     r"ta_video/_update_by_query\?pipeline=watch_[A-Za-z0-9_-]+",
     r"_ingest/pipeline/watch_[A-Za-z0-9_-]+",
     r"_snapshot/ta_snapshot/[A-Za-z0-9_-][A-Za-z0-9_.-]*(?:/_restore)?",

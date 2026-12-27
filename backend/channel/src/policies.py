@@ -261,6 +261,18 @@ def change_link(book, data):
             link["follow_since"] = since
         else:
             link.pop("follow_since", None)
+        # This setting belongs to the channel even without a profile.
+        if "comment_limit" in data:
+            limit = data["comment_limit"]
+            limits = book.setdefault("comment_limits", {})
+            if limit is None:
+                limits.pop(channel, None)
+            else:
+                require(
+                    type(limit) is int and 0 <= limit <= 100000,
+                    "Choose Off or a limit of 1 to 100,000 comments.",
+                )
+                limits[channel] = limit
         link.update(profile=profile, overrides=overrides)
         validate(effective(book, channel))
     if not assigned(book, channel) and not archived(book, channel):

@@ -9,6 +9,7 @@ import updateChannelOverwrites, {
 } from '../api/actions/updateChannelOverwrite';
 import ProfileSuggestion from './ProfileSuggestion';
 import ChannelFormat from './ChannelFormat';
+import ChannelComments from './ChannelComments';
 import { ChannelScan, type OptionsEditor, SponsorBlock, WatchedCleanup } from './ChannelOptions';
 import './ChannelPolicies.css';
 
@@ -44,6 +45,7 @@ type Book = {
   inventory?: { saved?: number; queued?: number };
   profiles: Record<string, Profile>;
   links: Record<string, Binding>;
+  comment_limits?: Record<string, number>;
   originals: Record<string, Profile>;
   retention: Retention;
   base: Rules;
@@ -160,7 +162,9 @@ function Fields({
   change,
   book,
   options,
+  comments,
 }: {
+  comments?: React.ReactNode;
   options?: OptionsEditor;
   rules: Rules;
   change: (v: Partial<Rules>) => void;
@@ -169,6 +173,7 @@ function Fields({
   const [tab, setTab] = useState('Downloads');
   const tabs = ['Downloads', 'Filters', 'Quality and audio', 'Retention', 'Schedule'];
   if (options) tabs.splice(1, 0, 'Scan depth');
+  if (comments) tabs.push('Comments');
   const s = r.schedule;
   return (
     <>
@@ -179,6 +184,7 @@ function Fields({
           </button>
         ))}
       </div>
+      {tab === 'Comments' && comments}
       {tab === 'Downloads' && (
         <>
           <div className="cvp-types">
@@ -687,6 +693,11 @@ function ChannelEditor({
   subscribed?: boolean;
 }) {
   const link = book.links[id] || {};
+  const savedLimit = book.comment_limits?.[id] ?? null;
+  const [commentLimit, setCommentLimit] = useState(savedLimit);
+  const invalidLimit =
+    commentLimit !== null &&
+    (!Number.isInteger(commentLimit) || commentLimit < 0 || commentLimit > 100000);
   const [savedOptions, setSavedOptions] = useState<ChannelOptions>(options ?? {});
   const [changes, setChanges] = useState<ChannelOptions>({});
   function update(patch: ChannelOptions) {
@@ -705,6 +716,7 @@ function ChannelEditor({
   const [preview, setPreview] = useState<Row[]>();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [commentBusy, setCommentBusy] = useState(false);
   const source = { ...book.base, ...book.profiles[profile]?.rules };
   const rules = { ...source, ...overrides };
   const { saved, queued } = book.inventory ?? {};
@@ -715,6 +727,7 @@ function ChannelEditor({
   const days = changes.autodelete_days;
   const invalidCleanup = days != null && (!Number.isInteger(days) || days < 1);
   const dirty =
+    commentLimit !== savedLimit ||
     Object.keys(changes).length > 0 ||
     futureOnly !== !!link.follow_since ||
     profile !== (link.profile || '') ||
@@ -783,7 +796,7 @@ function ChannelEditor({
           )}
         </p>
       )}
-      <fieldset disabled={busy}>
+      <fieldset disabled={busy || commentBusy}>
         <ProfileSuggestion
           id={id}
           current={profile}
@@ -811,8 +824,8 @@ function ChannelEditor({
         <p>
           {Object.keys(overrides).length} channel overrides · Retention review ·{' '}
           {describe(rules.retention ?? book.retention)}. Changing the dropdown clears these
-          overrides on save. Scan depth, playlist indexing, SponsorBlock and watched cleanup stay
-          with this channel.
+          overrides on save. Comments, scan depth, playlist indexing, SponsorBlock and watched
+          cleanup stay with this channel.
         </p>
         <label className="cvp-check">
           <input
@@ -854,6 +867,16 @@ function ChannelEditor({
           rules={rules}
           change={change}
           book={book}
+          comments={
+            <ChannelComments
+              id={id}
+              value={commentLimit}
+              saved={savedLimit}
+              change={setCommentLimit}
+              busy={commentBusy}
+              setBusy={setCommentBusy}
+            />
+          }
           options={{
             value: { ...savedOptions, ...changes },
             update,
@@ -863,6 +886,7 @@ function ChannelEditor({
                 : book.profiles[profile]?.name || 'Channel',
           }}
         />
+        {invalidLimit && <p role="alert">Enter a whole number of comments from 1 to 100,000.</p>}
         {invalidDepth && (
           <p role="alert">Enter a whole scan depth from 0 to 100000 or leave it blank.</p>
         )}
@@ -882,6 +906,7 @@ function ChannelEditor({
               setProfile(link.profile || '');
               setOverrides(link.overrides || {});
               setFutureOnly(!!link.follow_since);
+              setCommentLimit(savedLimit);
               setChanges({});
               setError('');
               setPreview(undefined);
@@ -892,7 +917,7 @@ function ChannelEditor({
           <button
             type="button"
             className="cvp-save"
-            disabled={!dirty || invalidDepth || invalidCleanup}
+            disabled={!dirty || invalidDepth || invalidCleanup || invalidLimit}
             onClick={async () => {
               if (
                 days !== undefined &&
@@ -910,6 +935,7 @@ function ChannelEditor({
                   channel: id,
                   profile,
                   overrides,
+                  ...(commentLimit !== savedLimit ? { comment_limit: commentLimit } : {}),
                   future_only: futureOnly,
                 },
                 changes,
@@ -936,8 +962,8 @@ function ChannelEditor({
           <Link to={Routes.SettingsApplication + '#channel-profiles'}>Manage profiles</Link>
         </div>
         <p>
-          Preview contacts YouTube. Results depend on visible tabs, scan depth and estimated upload
-          dates. Previews never queue or delete files.
+          The upload preview contacts YouTube. Results depend on visible tabs, scan depth and
+          estimated upload dates. Previews never queue or delete files.
         </p>
         {busy && <p role="status">Checking titles…</p>}
         {error && <p role="alert">{error}</p>}

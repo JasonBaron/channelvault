@@ -10,6 +10,22 @@ Expand **View inventory** to filter the results. **Missing file** means an index
 
 Results are timestamped snapshots under the cache mount in channel-inventory. A failed scan leaves the prior report in place. A partial scan shows its limitations. Recheck after downloads or rule changes.
 
+## Channel comments
+
+As an admin, open **Channels → select a channel → About → Channel settings → Comments**. Choose a setting and select **Save channel settings**.
+
+- **Use global setting** follows the application limit, including advanced reply limits.
+- **Off** skips comment indexing for new downloads, imports and reindexing. Existing comments remain available.
+- **Custom limit** requests 1 to 100,000 comments per video, even when global indexing is off. The global sort order still applies. YouTube may return fewer comments.
+
+The channel setting survives profile changes. Saving does not start a backfill or purge. A later successful reindex can replace the old comments with a smaller set.
+
+### Purge indexed comments
+
+To prevent future indexing, save **Off** first. Select **Preview purge** and check the channel name, indexed comment count, comment records and video counts. A record belongs to one video and may be empty. Choose **Cancel purge** to leave the index alone or **Purge indexed comments** to confirm. A preview expires after five minutes. If records change or a batch fails, preview again to check what remains. A retry can clear leftover video counts.
+
+The purge affects the local search index only. It leaves media files, embedded metadata, backups and YouTube unchanged. Indexing or restoring a backup can bring comments back. Explicit local imports can restore embedded comments when the channel inherits global settings. Choose **Off** to block that import path.
+
 ## Playlist discovery
 
 Open **Channel > Playlists > Scan playlists** for a one-time metadata scan, including playlists with no saved videos. Previously skipped playlists need a new scan. This can take time on large channels. Follow the job log and let the list refresh. The scan does not change the channel’s indexing setting, subscribe to playlists or queue videos.

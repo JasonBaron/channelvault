@@ -181,6 +181,10 @@
   color: var(--accent-font-light);
   border-color: var(--accent-font-dark);
 }
+.cvp button.cvp-purge {
+  color: var(--highlight-error-light);
+  border-color: currentColor;
+}
 .cvp button.cvp-save {
   background: var(--accent-font-light);
   color: var(--main-bg);

@@ -57,6 +57,8 @@ Local checks covered a 500-upload selection, two simulated 5,000-upload inventor
 ### UI Phase 3. Playlists and synchronization
 
 - [x] Filter [playlists](docs/channel-policies.md#playlist-discovery) by subscription status and one or more channels across the full index. Search by name or channel ID. Preserve selection through pagination and reload. Use consistent thumbnail dimensions in compact rows.
+- [ ] Hide individual playlists or every playlist from a channel by default, including future discoveries. Persist exclusions across scans and restarts. Offer **Show hidden** and a way to restore visibility. Keep subscriptions, downloads and saved videos unchanged.
+- [ ] Let admins delete imported playlists from the local catalog. Preview affected subscriptions and memberships, confirm removal and preserve saved videos, other playlists and the original YouTube playlist. Explain rediscovery on the next scan and offer persistent hiding.
 - [ ] Add optional tag, age and size filters. Distinguish the playlist date from the last local refresh, and saved media size from the number of entries.
 
 - [x] Show playlist publication and YouTube update dates separately from the local refresh. Label the date range of saved videos when the publication date is unavailable.
@@ -153,7 +155,8 @@ See [Channel profiles and archive protection](docs/channel-policies.md) for setu
 
 ### Next checks and improvements
 
-- [ ] Give each channel a comment indexing setting. Inherit the global setting, disable indexing or set a custom limit. Keep existing comments unless an admin explicitly purges them.
+- [x] Set [comment indexing](docs/channel-policies.md#channel-comments) per channel. Inherit global settings, disable indexing or set a custom limit. Preview and confirm an administrator purge of indexed comments separately.
+- [ ] Verify comment settings on a trial channel with indexed comments. Compare a second channel, reindex with **Off**, cancel a preview, then test a confirmed purge on disposable data and recheck after restart.
 - [ ] Make Shorts-only and audio-only choices easy to find. Keep rules for future downloads separate from cleanup of existing files. Preview purges by media type, age and count, with estimated space savings. Protect archived items, confirm destructive changes, verify audio before removing originals and preserve deletion exclusions.
 
 - [ ] Run the acceptance test below with a real library. Verify existing overrides, overnight results, archive protection and daylight saving transitions.

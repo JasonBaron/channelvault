@@ -10,6 +10,7 @@ from datetime import datetime
 from typing import Literal, TypedDict
 
 from appsettings.src.config import AppConfig
+from channel.src.admission import lock
 from channel.src.index import YoutubeChannel
 from channel.src.remote_query import get_last_channel_videos
 from common.src.env_settings import EnvironmentSettings
@@ -21,7 +22,7 @@ from download.src.yt_dlp_base import CookieHandler
 from playlist.src.index import YoutubePlaylist
 from task.models import CustomPeriodicTask
 from task.src.job_log import record
-from video.src.comments import Comments
+from video.src.comments import Comments, video_fields
 from video.src.index import YoutubeVideo
 
 
@@ -380,10 +381,27 @@ class Reindex(ReindexBase):
         if es_meta.get("playlist"):
             video.json_data["playlist"] = es_meta.get("playlist")
 
-        video.upload_to_es()
+        self._save_video(video, es_meta)
         self.processed["videos"] += 1
 
         return video
+
+    @staticmethod
+    def _save_video(video, es_meta):
+        cid = (es_meta.get("channel") or {}).get("channel_id")
+        if not cid:
+            video.upload_to_es()
+            return
+        # A purge or comment refresh may have finished during extraction.
+        with lock(f"comments-{cid}"):
+            current = video_fields(video.youtube_id)
+            if current.get("channel", {}).get("channel_id") != cid:
+                raise ValueError("Video changed while refreshing metadata")
+            if "comment_count" in current:
+                video.json_data["comment_count"] = current["comment_count"]
+            else:
+                video.json_data.pop("comment_count", None)
+            video.upload_to_es()
 
     def _reindex_video_related(self, video: YoutubeVideo) -> None:
         """reindex video related metadata and fields"""

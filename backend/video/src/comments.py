@@ -8,10 +8,35 @@ Functionality:
 from datetime import datetime
 
 from appsettings.src.config import AppConfig
+from channel.src.admission import lock
+from channel.src.policies import read_book
 from common.src.es_connect import ElasticWrap
 from common.src.helper import rand_sleep
 from common.src.ta_redis import RedisQueue
 from download.src.yt_dlp_base import YtWrap
+
+
+def video_fields(youtube_id):
+    """Real-time read even when the video is too new for search."""
+    doc, code = ElasticWrap(
+        f"ta_video/_doc/{youtube_id}?_source=channel.channel_id,comment_count"
+    ).get()
+    if code == 404:
+        return {}
+    if code != 200:
+        raise ValueError("Cannot read video comment settings")
+    return doc["_source"]
+
+
+def video_owner(youtube_id):
+    return (video_fields(youtube_id).get("channel") or {}).get("channel_id")
+
+
+def comment_limit(channel_id, default):
+    override = read_book().get("comment_limits", {}).get(channel_id)
+    if override is None:
+        return default
+    return str(override) if override else None
 
 
 class Comments:
@@ -24,16 +49,18 @@ class Comments:
         self.config = config
         self.is_activated = False
         self.comments_format = False
+        self.channel_id = None
+        self.limit = None
 
     def build_json(self, upload: bool = False):
         """build json document for es"""
-        print(f"{self.youtube_id}: get comments")
+        self.json_data = False
         self.check_config()
         if not self.is_activated:
             return
 
         comments_raw, channel_id = self.get_yt_comments()
-        if not comments_raw and not channel_id:
+        if channel_id != self.channel_id:
             return
 
         self.format_comments(comments_raw)
@@ -52,16 +79,20 @@ class Comments:
         if not self.config:
             self.config = AppConfig().config
 
-        self.is_activated = bool(self.config["downloads"]["comment_max"])
+        self.channel_id = video_owner(self.youtube_id)
+        self.limit = self.channel_id and comment_limit(
+            self.channel_id, self.config["downloads"].get("comment_max")
+        )
+        self.is_activated = bool(self.limit)
 
     def build_yt_obs(self):
         """
         get extractor config
         max-comments,max-parents,max-replies,max-replies-per-thread
         """
-        max_comments = self.config["downloads"]["comment_max"]
+        max_comments = self.limit
         max_comments_list = [i.strip() for i in max_comments.split(",")]
-        comment_sort = self.config["downloads"]["comment_sort"]
+        comment_sort = self.config["downloads"].get("comment_sort") or "top"
 
         yt_obs = {
             "check_formats": None,
@@ -142,16 +173,39 @@ class Comments:
 
         return cleaned_comment
 
-    def upload_comments(self):
-        """upload comments to es"""
-        print(f"{self.youtube_id}: upload comments")
-        _, _ = ElasticWrap(self.es_path).put(self.json_data)
+    def upload_comments(self, restore=False):
+        """Recheck channel policy after extraction and serialize with purges."""
+        cid = self.json_data["comment_channel_id"]
+        with lock(f"comments-{cid}"):
+            if not cid or video_owner(self.youtube_id) != cid:
+                return
+            # Explicit local restores historically ignore the global default.
+            default = (
+                "all"
+                if restore
+                else self.config["downloads"].get("comment_max")
+            )
+            limit = comment_limit(cid, default)
+            if not limit:
+                return
+            if str(limit).isdigit():
+                self.json_data["comment_comments"] = self.json_data[
+                    "comment_comments"
+                ][: int(limit)]
+            self._write()
+
+    def _write(self):
+        _, code = ElasticWrap(self.es_path).put(self.json_data)
+        if code not in (200, 201):
+            raise ValueError("Could not index comments")
 
         vid_path = f"ta_video/_update/{self.youtube_id}"
         data = {
             "doc": {"comment_count": len(self.json_data["comment_comments"])}
         }
-        _, _ = ElasticWrap(vid_path).post(data=data)
+        _, code = ElasticWrap(vid_path).post(data=data)
+        if code != 200:
+            raise ValueError("Could not update video comment count")
 
     def delete_comments(self):
         """delete comments from es"""
@@ -169,25 +223,10 @@ class Comments:
 
     def reindex_comments(self):
         """update comments from youtube"""
-        self.check_config()
-        if not self.is_activated:
-            return
-
         self.build_json()
-        if not self.json_data:
-            return
-
-        es_comments = self.get_es_comments()
-
-        if not self.comments_format:
-            return
-
-        if not self.comments_format and es_comments["comment_comments"]:
-            # don't overwrite comments in es
-            return
-
-        self.delete_comments()
-        self.upload_comments()
+        if self.json_data and self.comments_format:
+            # PUT replaces atomically. Preserve the old record on an empty refresh.
+            self.upload_comments()
 
 
 class CommentList:
@@ -201,7 +240,10 @@ class CommentList:
 
     def add(self, video_ids: list[str]) -> None:
         """add list of videos to get comments, if enabled in config"""
-        if not self.config["downloads"].get("comment_max"):
+        if not video_ids or (
+            not self.config["downloads"].get("comment_max")
+            and not any(read_book().get("comment_limits", {}).values())
+        ):
             return
 
         RedisQueue(self.COMMENT_QUEUE).add_list(video_ids)
@@ -223,7 +265,8 @@ class CommentList:
             if comment.json_data:
                 comment.upload_comments()
 
-            rand_sleep(self.config)
+            if comment.is_activated:
+                rand_sleep(self.config)
 
     def notify(self, idx, total_videos):
         """send notification on task"""

@@ -289,6 +289,9 @@ class PolicyView(ApiBaseView):
                 )
             if data.get("action") in ("archive", "assign"):
                 get_channel(data.get("channel"))
+                if data["action"] == "assign" and "comment_limit" in data:
+                    with admission.lock(f"comments-{data['channel']}"):
+                        return Response(update(data))
             return Response(update(data))
         except ScanUnavailable:
             return Response(
