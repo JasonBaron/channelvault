@@ -52,7 +52,7 @@ export default function ReindexActions({
           title={'Reindex ' + title}
           onClick={() => start(false)}
         >
-          Reindex
+          {type === 'channel' ? 'Reindex channel' : 'Reindex'}
         </button>
       )}
       {type !== 'video' && (
@@ -62,7 +62,7 @@ export default function ReindexActions({
           title={'Reindex videos of ' + title}
           onClick={() => start(true)}
         >
-          Reindex videos
+          {type === 'channel' ? 'Reindex saved videos' : 'Reindex videos'}
         </button>
       )}
       {error && (

@@ -229,6 +229,7 @@ class PendingList(PendingIndex):
                 continue
             rules = effective(book, cid)
             if rules["schedule"]["mode"] == "manual":
+                record(self.task, "manual_only", item=cid)
                 continue
             if cid not in self.policy_groups:
                 jobs.append(entry)
@@ -312,6 +313,7 @@ class PendingList(PendingIndex):
                 lambda: bool(self.task and self.task.is_stopped()),
             )
         except ScanUnavailable as exc:
+            record(self.task, "scan_failed", item=cid)
             print(f"{cid}: skipping incomplete channel scan. {exc}")
             return
         print(f"{cid}: policy chose {len(results)} of {len(report)}")
@@ -345,12 +347,19 @@ class PendingList(PendingIndex):
             vid_type = getattr(VideoTypeEnum, vid_type.upper())
 
         limit = entry.get("limit")
-        video_results = get_last_channel_videos(
-            channel_id=url,
-            config=self.config,
-            limit=limit,
-            query_filter=vid_type,
-        )
+        from channel.src.remote_query import ScanUnavailable
+
+        try:
+            video_results = get_last_channel_videos(
+                channel_id=url,
+                config=self.config,
+                limit=limit,
+                query_filter=vid_type,
+                require_response=self.channel_scan,
+            )
+        except ScanUnavailable:
+            record(self.task, "scan_failed", item=url)
+            return
         if not video_results:
             print(f"{url}: no videos to add from channel, skipping")
             return

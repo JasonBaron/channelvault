@@ -2,6 +2,14 @@
 
 Start with one subscribed channel. You need an administrator account to make these changes. Existing channels keep their current settings until you assign a profile or save overrides.
 
+## Subscribe, scan or reindex
+
+- **Subscribe** adds a channel to future subscription scans. Select **Scan these channels now and queue missing videos** to scan the submitted channels immediately.
+- For an existing subscription, open **Channels → select a channel → About**. Save any policy changes, then choose **Scan and queue missing videos**. Check **Jobs** for the result. The scan applies the saved scan depth, limits, date filters and exclusions. It leaves other channels and playlists alone and does not start the download queue. For manual-only channels, use **Download newest videos once** to pick titles.
+- **Reindex** refreshes metadata for channels and existing library items. It does not queue missing uploads. **Downloads → Rescan subscriptions** runs the broader scan and can start downloads if automatic start is enabled.
+
+**Download order** counts pending items without errors separately from those with errors. A channel can have zero ready items and still have failed downloads under **Needs attention**. **Subscribers unknown** means no positive count is available. Older records used zero for missing counts.
+
 ## Try a profile
 
 1. In **Settings → Application → Channel profiles**, choose a reusable profile. Edit it, duplicate it or create your own. Reset restores a built-in to its factory rules and a custom profile to the version you first saved. Remove a custom profile only after detaching it from every channel.

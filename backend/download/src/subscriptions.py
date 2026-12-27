@@ -11,6 +11,7 @@ from common.src.helper import get_channels, get_playlists
 from common.src.urlparser import ParsedURLType, Parser
 from download.src.queue import PendingList
 from playlist.src.index import YoutubePlaylist
+from task.src.job_log import record
 from video.src.constants import VideoTypeEnum
 from video.src.index import YoutubeVideo
 
@@ -22,8 +23,8 @@ class ChannelSubscription:
         self.config = AppConfig().config
         self.task = task
 
-    def find_missing(self) -> int:
-        """find missing videos from channel subscriptions"""
+    def find_missing(self, channel_ids=None) -> int:
+        """An explicit selection never expands to the full subscription list."""
         if self.task:
             self.task.send_progress(["Looking up channels."])
 
@@ -31,10 +32,30 @@ class ChannelSubscription:
             subscribed_only=True,
             source=["channel_id", "channel_overwrites", "channel_tabs"],
         )
+        if channel_ids is not None:
+            selected = set(channel_ids)
+            all_channels = [
+                c for c in all_channels if c["channel_id"] in selected
+            ]
         if not all_channels:
             return 0
 
+        for channel in all_channels:
+            if channel_video_types(channel):
+                continue
+            # Empty cached tabs can come from a failed probe during signup.
+            # Only use freshly confirmed tabs, and still honor disabled depths.
+            if self.task and self.task.is_stopped():
+                return 0
+            cid = channel["channel_id"]
+            channel["channel_tabs"] = YoutubeChannel(cid).get_channel_tabs()
         all_channel_urls = self._process_channel_urls(all_channels)
+        scanned = {item["url"] for item in all_channel_urls}
+        for channel in all_channels:
+            if channel["channel_id"] not in scanned:
+                record(self.task, "no_tabs", item=channel["channel_id"])
+        if not all_channel_urls:
+            return 0
 
         if self.task:
             self.task.send_progress([f"Scanning {len(all_channels)} channels"])
@@ -42,7 +63,8 @@ class ChannelSubscription:
         pending_handler = PendingList(
             youtube_ids=all_channel_urls,
             task=self.task,
-            auto_start=self.config["subscriptions"].get("auto_start", False),
+            auto_start=channel_ids is None
+            and self.config["subscriptions"].get("auto_start", False),
             flat=self.config["subscriptions"].get("extract_flat", False),
         )
         pending_handler.channel_scan = True
@@ -144,6 +166,7 @@ class SubscriptionHandler:
         self.url_str = url_str
         self.task = task
         self.to_subscribe = False
+        self.channel_ids = set()
 
     def subscribe(self, expected_type=False):
         """subscribe to url_str items"""
@@ -191,6 +214,8 @@ class SubscriptionHandler:
     def _subscribe(self, channel_id):
         """subscribe to channel"""
         YoutubeChannel(channel_id).change_subscribe(new_subscribe_state=True)
+        self.channel_ids.add(channel_id)
+        record(self.task, "subscribed", item=channel_id)
 
     def _notify(self, idx, item, total):
         """send notification message to redis"""

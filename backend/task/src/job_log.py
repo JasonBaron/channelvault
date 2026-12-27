@@ -39,6 +39,10 @@ STAGES = {
     "resume": "Retry started",
     "retry": "Waiting to retry",
     "scan": "Checking subscription or URL",
+    "subscribed": "Channel subscribed",
+    "no_tabs": "No available upload tabs. Check scan depth and channel access",
+    "manual_only": "Manual imports only. Automatic discovery skipped",
+    "scan_failed": "Could not read channel uploads. Retry the scan",
     "scanned": "Finished URL",
     "pacing": "Scheduled pause",
     "manual": "Download now requested",
@@ -258,9 +262,23 @@ def write(job, title, stage, **context):
     ):
         pipe.hincrby(key, context["outcome"], 1)
     pipe.hset(key, mapping=data)
-    if stage in ("issue", "queue_error", "invalid_cookie", "miss", "verify"):
+    if stage in (
+        "issue",
+        "queue_error",
+        "invalid_cookie",
+        "miss",
+        "verify",
+        "scan_failed",
+        "no_tabs",
+    ):
         pipe.hset(key, "last_issue", entry["text"])
-    if stage in ("issue", "queue_error", "invalid_cookie"):
+    if stage in (
+        "issue",
+        "queue_error",
+        "invalid_cookie",
+        "scan_failed",
+        "no_tabs",
+    ):
         pipe.hincrby(key, "issues", 1)
     if stage == "queued" and type(context.get("added")) is int:
         pipe.hincrby(key, "added", context["added"])

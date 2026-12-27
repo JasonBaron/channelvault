@@ -18,7 +18,11 @@ from channel.src.index import YoutubeChannel
 from common.src.ta_redis import RedisArchivist
 from common.src.urlparser import ParsedURLType, Parser
 from download.src.queue import PendingList
-from download.src.subscriptions import SubscriptionHandler, SubscriptionScanner
+from download.src.subscriptions import (
+    ChannelSubscription,
+    SubscriptionHandler,
+    SubscriptionScanner,
+)
 from download.src.thumbnails import ThumbValidator
 from download.src.verification import VerificationGate, VerificationRequired
 from download.src.yt_dlp_handler import VideoDownloader
@@ -156,7 +160,7 @@ class BaseTask(Task):
 
 
 @shared_task(name="update_subscribed", bind=True, base=BaseTask)
-def update_subscribed(self):
+def update_subscribed(self, channel_id=None):
     """look for missing videos and add to pending"""
     manager = TaskManager()
     if manager.is_pending(self):
@@ -166,6 +170,8 @@ def update_subscribed(self):
         return None
 
     manager.init(self)
+    if channel_id is not None:
+        return _scan_selected(self, [channel_id])
     handler = SubscriptionScanner(task=self)
     added = handler.scan()
     auto_start = handler.auto_start
@@ -428,12 +434,25 @@ def re_sync_metadata(self):
 
 
 @shared_task(bind=True, name="subscribe_to", base=BaseTask)
-def subscribe_to(self, url_str: str, expected_type: str | bool = False):
+def subscribe_to(
+    self, url_str: str, expected_type: str | bool = False, scan=False
+):
     """
     take a list of urls to subscribe to
     optionally validate expected_type channel / playlist
     """
-    SubscriptionHandler(url_str, task=self).subscribe(expected_type)
+    handler = SubscriptionHandler(url_str, task=self)
+    handler.subscribe(expected_type)
+    if scan and expected_type == "channel" and handler.channel_ids:
+        return _scan_selected(self, handler.channel_ids)
+    return None
+
+
+def _scan_selected(task, ids):
+    """Queue only the requested channels. Never wake the full download queue."""
+    added = ChannelSubscription(task=task).find_missing(channel_ids=ids)
+    record(task, "queued", added=added)
+    return f"Added {added} videos to the queue."
 
 
 @shared_task(bind=True, name="index_playlists", base=BaseTask)

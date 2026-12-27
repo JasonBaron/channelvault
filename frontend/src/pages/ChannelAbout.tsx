@@ -170,6 +170,10 @@ const ChannelAbout = () => {
                     )}
                   </div>
                   <br></br>
+                  <p>
+                    Reindexing refreshes metadata for this channel and its saved videos. Use Channel
+                    policy below to queue missing uploads.
+                  </p>
                   <ReindexActions
                     key={channelId}
                     id={channelId}
@@ -215,7 +219,11 @@ const ChannelAbout = () => {
 
         {isAdmin && (
           <div className="info-box">
-            <ChannelPolicies mode="channel" channelId={channel.channel_id} />
+            <ChannelPolicies
+              mode="channel"
+              channelId={channel.channel_id}
+              subscribed={channel.channel_subscribed}
+            />
             <div className="info-box-item">
               <h2>Channel Customization</h2>
               {userConfig.show_help_text && (

@@ -71,12 +71,19 @@ const ChannelList = ({ channelList, refreshChannelList }: ChannelListProps) => {
                   <h3>
                     <Link to={Routes.Channel(channel.channel_id)}>{channel.channel_name}</Link>
                   </h3>
-                  {channel.channel_subs == null ? (
+                  {!channel.channel_subs ? (
                     <p>Subscribers unknown</p>
                   ) : (
                     <FormattedNumber text="Subscribers:" number={channel.channel_subs} />
                   )}
                   <ChannelInventory inventory={channel.inventory} />
+                  {channel.channel_subscribed &&
+                    channel.inventory?.queued === 0 &&
+                    channel.inventory.saved === 0 && (
+                      <Link to={Routes.ChannelAbout(channel.channel_id)}>
+                        Review download options
+                      </Link>
+                    )}
                 </div>
               </div>
               <div className="info-box-item">

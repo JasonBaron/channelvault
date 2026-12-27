@@ -1,6 +1,10 @@
 import APIClient from '../../functions/APIClient';
 
-const updateBulkChannelSubscriptions = async (channelIds: string, status: boolean) => {
+const updateBulkChannelSubscriptions = async (
+  channelIds: string,
+  status: boolean,
+  scan = false,
+) => {
   const channels = [];
   const containsMultiple = channelIds.includes('\n');
 
@@ -16,9 +20,9 @@ const updateBulkChannelSubscriptions = async (channelIds: string, status: boolea
     channels.push({ channel_id: channelIds, channel_subscribed: status });
   }
 
-  return APIClient('/api/channel/', {
+  return APIClient<{ task_id?: string }>('/api/channel/', {
     method: 'POST',
-    body: { data: [...channels] },
+    body: { data: [...channels], ...(scan ? { scan: true } : {}) },
   });
 };
 

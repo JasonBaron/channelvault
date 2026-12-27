@@ -62,8 +62,9 @@ class YoutubeChannel(YouTubeItem):
 
     def process_youtube_meta(self):
         """extract relevant fields"""
+        tabs = self.get_channel_tabs()
         subscribers = self.youtube_meta.get("channel_follower_count")
-        if subscribers is None and self.json_data:
+        if not subscribers and self.json_data:
             subscribers = self.json_data.get("channel_subs")
         self.youtube_meta["thumbnails"].reverse()
         channel_name = self.youtube_meta["uploader"] or self.youtube_meta["id"]
@@ -74,10 +75,10 @@ class YoutubeChannel(YouTubeItem):
             "channel_id": self.youtube_id,
             "channel_last_refresh": int(datetime.now().timestamp()),
             "channel_name": channel_name,
-            "channel_subs": subscribers,
+            "channel_subs": subscribers or None,
             "channel_subscribed": False,
             "channel_tags": self.youtube_meta.get("tags", []),
-            "channel_tabs": self.get_channel_tabs(),
+            "channel_tabs": tabs,
         }
 
         self._get_thumb_art()
@@ -119,7 +120,16 @@ class YoutubeChannel(YouTubeItem):
 
     def get_channel_tabs(self) -> list[str]:
         """get channel tabs"""
-        tabs = VideoTypeEnum.values_known()
+
+        # Reuse tab metadata when the channel landing page omits the count.
+        def read_followers(meta):
+            if self.youtube_meta and not self.youtube_meta.get(
+                "channel_follower_count"
+            ):
+                count = meta.get("channel_follower_count")
+                if isinstance(count, int) and count > 0:
+                    self.youtube_meta["channel_follower_count"] = count
+
         config_cp = self.config.copy()
         tabs = []
         for query_filter in VideoTypeEnum:
@@ -131,6 +141,7 @@ class YoutubeChannel(YouTubeItem):
                 config=config_cp,
                 limit=1,
                 query_filter=query_filter,
+                on_tab=read_followers,
             )
             if videos:
                 tabs.append(query_filter.value)
@@ -143,7 +154,7 @@ class YoutubeChannel(YouTubeItem):
         self.json_data = {
             "channel_active": False,
             "channel_last_refresh": int(datetime.now().timestamp()),
-            "channel_subs": fallback.get("channel_follower_count"),
+            "channel_subs": fallback.get("channel_follower_count") or None,
             "channel_name": fallback["uploader"],
             "channel_id": self.youtube_id,
             "channel_subscribed": False,

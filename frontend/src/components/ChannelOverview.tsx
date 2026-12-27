@@ -38,7 +38,11 @@ const ChannelOverview = ({
             <Link to={Routes.ChannelVideo(channelId)}>{channelname}</Link>
           </h3>
 
-          {channelSubs !== null && <FormattedNumber text="Subscribers:" number={channelSubs} />}
+          {channelSubs ? (
+            <FormattedNumber text="Subscribers:" number={channelSubs} />
+          ) : (
+            <p>Subscribers unknown</p>
+          )}
 
           {isAdmin && (
             <>

@@ -39,6 +39,7 @@ def candidates(query, labels=False):
     }
     metrics = {"first": {"min": {"field": "timestamp"}}}
     if labels:
+        metrics["errors"] = {"filter": {"exists": {"field": "message"}}}
         metrics["sample"] = {
             "top_hits": {"size": 1, "_source": ["channel_name"]}
         }
@@ -57,6 +58,8 @@ def candidates(query, labels=False):
                 "first": entry["first"]["value"] or 0,
             }
             if labels:
+                row["errors"] = entry.get("errors", {}).get("doc_count", 0)
+                row["count"] -= row["errors"]
                 hit = entry["sample"]["hits"]["hits"][0]
                 row["name"] = hit["_source"].get("channel_name") or row["id"]
             yield row
@@ -124,12 +127,8 @@ def next_item(query, order):
 
 def overview(channels, order):
     """Include queued channels even before their first archived video."""
-    query = {
-        "bool": {
-            "filter": [{"term": {"status": "pending"}}],
-            "must_not": [{"exists": {"field": "message"}}],
-        }
-    }
+    # Count both categories in the same snapshot. Worker selection is separate.
+    query = {"term": {"status": "pending"}}
     found = {r["id"]: r for r in candidates(query, labels=True)}
     for channel in channels:
         cid = channel["channel_id"]
@@ -142,6 +141,7 @@ def overview(channels, order):
                 "name": channel.get("channel_name") or cid,
             },
         )
+        found[cid]["subscribed"] = channel.get("channel_subscribed")
     for cid in order["channels"]:
         found.setdefault(cid, {"id": cid, "count": 0, "first": 0, "name": cid})
     return sorted(

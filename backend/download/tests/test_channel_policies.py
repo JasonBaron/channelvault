@@ -159,6 +159,7 @@ def test_grouped_channel_scan():
         dict(type="channel", url=OTHER, vid_type=Kind.VIDEOS, limit=4)
     )
     q = object.__new__(PendingList)
+    q.task = None
     q.youtube_ids = items
     q.all_pending = q.all_videos = q.all_ignored = []
     q._group_policies()

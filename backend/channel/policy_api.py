@@ -179,7 +179,9 @@ class PolicyView(ApiBaseView):
         if request.query_params.get("queue") == "1":
             book = read_book()
             order = book.get("queue_order", DEFAULT_QUEUE)
-            channels = get_channels(False, ["channel_id", "channel_name"])
+            channels = get_channels(
+                False, ["channel_id", "channel_name", "channel_subscribed"]
+            )
             return Response(
                 {
                     "revision": book["revision"],
@@ -214,6 +216,21 @@ class PolicyView(ApiBaseView):
         try:
             data = request.data
             require(isinstance(data, dict))
+            if data.get("action") == "scan":
+                from task.tasks import update_subscribed
+
+                cid = data.get("channel")
+                require(
+                    get_channel(cid).get("channel_subscribed"),
+                    "Subscribe before scanning or use Download newest videos once.",
+                )
+                rules = effective(read_book(), cid)
+                require(
+                    rules["schedule"]["mode"] != "manual",
+                    "Manual imports only. Use Download newest videos once.",
+                )
+                task = update_subscribed.delay(channel_id=cid)
+                return Response({"task_id": task.id})
             if data.get("action") == "newest":
                 return Response(newest(read_book(), data))
             if data.get("action") == "queue_newest":

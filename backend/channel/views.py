@@ -76,6 +76,9 @@ class ChannelApiListView(ApiBaseView):
             print(message)
             return Response({"message": message}, status=400)
 
+        scan = data.get("scan", False)
+        if type(scan) is not bool:
+            return Response({"error": "Invalid scan option."}, status=400)
         pending = []
         for channel_item in to_add:
             channel_id = channel_item["channel_id"]
@@ -86,6 +89,11 @@ class ChannelApiListView(ApiBaseView):
 
         if pending:
             url_str = " ".join(pending)
+            if scan:
+                task = subscribe_to.delay(
+                    url_str, expected_type="channel", scan=True
+                )
+                return Response({**data, "task_id": task.id})
             subscribe_to.delay(url_str, expected_type="channel")
 
         return Response(data)

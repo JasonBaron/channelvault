@@ -8,7 +8,7 @@ type Order = { enabled: boolean; default: string; channels: Record<string, Choic
 type Snapshot = {
   revision: number;
   order: Order;
-  channels: { id: string; name: string; count: number }[];
+  channels: { id: string; name: string; count: number; errors?: number; subscribed?: boolean }[];
 };
 const url = '/api/channel/policies/';
 
@@ -153,13 +153,17 @@ export default function ChannelOrder() {
                 </label>
               </div>
               <div className="cv-order-list">
-                {rows.map(({ id, name, count }) => {
+                {rows.map(({ id, name, count, errors = 0, subscribed }) => {
                   const choice = order.channels[id] || {};
                   return (
                     <div key={id} className="cv-order-row">
                       <div>
                         <strong>{name}</strong>
-                        <small>{count} pending without errors</small>
+                        <small>
+                          {count} pending without errors
+                          {errors > 0 && ' · ' + errors + ' with errors'}
+                          {subscribed === false && ' · Unsubscribed'}
+                        </small>
                       </div>
                       <select
                         aria-label={name + ' priority'}

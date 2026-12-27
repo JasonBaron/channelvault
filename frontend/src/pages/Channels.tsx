@@ -1,7 +1,8 @@
 import { useAuthStore } from '../stores/AuthDataStore';
 import './LibraryTools.css';
 import useLocalPreference from '../functions/useLocalPreference';
-import { useOutletContext } from 'react-router-dom';
+import Routes from '../configuration/routes/RouteList';
+import { Link, useOutletContext } from 'react-router-dom';
 import loadChannelList, { ChannelsListResponse } from '../api/loader/loadChannelList';
 
 import VaultIcon from '../components/VaultIcon';
@@ -62,6 +63,11 @@ const ChannelBrowser = ({ userId }: { userId: number }) => {
 
   const [channelListResponse, setChannelListResponse] =
     useState<ApiResponseType<ChannelsListResponse>>();
+  const [scan, setScan] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [subscriptionError, setSubscriptionError] = useState('');
+  const [subscriptionNotice, setSubscriptionNotice] = useState('');
+  const [subscriptionJob, setSubscriptionJob] = useState('');
   const [showAddForm, setShowAddForm] = useState(false);
   const [compact, setCompact] = useLocalPreference(userId, 'compact-channels', false);
   const density = compact ? 'compact' : 'comfortable';
@@ -105,7 +111,13 @@ const ChannelBrowser = ({ userId }: { userId: number }) => {
               <button
                 type="button"
                 aria-expanded={showAddForm}
-                onClick={() => setShowAddForm(!showAddForm)}
+                onClick={() => {
+                  setShowAddForm(!showAddForm);
+                  setScan(false);
+                  setSubscriptionError('');
+                  setSubscriptionNotice('');
+                }}
+                disabled={adding}
               >
                 <VaultIcon name={showAddForm ? 'close' : 'plus'} />
                 {showAddForm ? 'Cancel' : 'Add channel'}
@@ -127,20 +139,67 @@ const ChannelBrowser = ({ userId }: { userId: number }) => {
                 rows={3}
                 placeholder="Channel IDs, channel URLs or video URLs"
               />
+              <label>
+                <input
+                  type="checkbox"
+                  checked={scan}
+                  disabled={adding}
+                  onChange={e => setScan(e.target.checked)}
+                />{' '}
+                Scan these channels now and queue missing videos
+              </label>
+              <p>
+                {scan
+                  ? 'Uses saved filters and scan depth. This can queue many videos.'
+                  : 'The next scheduled rescan checks for uploads. For selected titles, use Download newest videos once on the channel’s About page.'}
+              </p>
               <Button
-                label="Subscribe"
-                type="submit"
+                label={scan ? 'Subscribe and scan' : 'Subscribe'}
+                type="button"
+                disabled={adding || !channelsToSubscribeTo.trim()}
                 onClick={async () => {
-                  if (channelsToSubscribeTo.trim()) {
-                    await updateBulkChannelSubscriptions(channelsToSubscribeTo, true);
-
+                  setAdding(true);
+                  setSubscriptionError('');
+                  try {
+                    const result = await updateBulkChannelSubscriptions(
+                      channelsToSubscribeTo,
+                      true,
+                      scan,
+                    );
+                    if (result.status !== 200 || (scan && !result.data?.task_id)) throw Error();
+                    setSubscriptionJob(result.data?.task_id ?? '');
+                    setSubscriptionNotice(
+                      scan
+                        ? 'Subscription and upload scan requested.'
+                        : 'Subscription requested. Uploads will be checked on the next rescan.',
+                    );
+                    setChannelsToSubscribeTo('');
                     setShowNotification(true);
                     setShowAddForm(false);
+                  } catch {
+                    setSubscriptionError(
+                      'Could not confirm the request. Check Jobs before retrying.',
+                    );
+                  } finally {
+                    setAdding(false);
                   }
                 }}
               />
+              {subscriptionError && <p role="alert">{subscriptionError}</p>}
             </div>
           </div>
+        )}
+        {subscriptionNotice && (
+          <p role="status">
+            {subscriptionNotice}{' '}
+            <Link
+              to={
+                Routes.Jobs + (subscriptionJob ? '?job=' + encodeURIComponent(subscriptionJob) : '')
+              }
+            >
+              View jobs
+            </Link>
+          </p>
         )}
         <Notifications
           pageName="all"

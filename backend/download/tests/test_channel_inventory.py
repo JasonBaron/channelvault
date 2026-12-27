@@ -108,7 +108,9 @@ def test_unavailable_counts_are_not_zero(failure):
     "old, new, expected",
     [
         (1200, None, 1200),
-        (1200, 0, 0),
+        (1200, 0, 1200),
+        (0, None, None),
+        (None, 0, None),
         (None, None, None),
         (1200, 1300, 1300),
     ],

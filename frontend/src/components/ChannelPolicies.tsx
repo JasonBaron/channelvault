@@ -639,7 +639,54 @@ function Newest({ channel }: { channel: string }) {
   );
 }
 
-function ChannelEditor({ id, book, save }: { id: string; book: Book; save: Save }) {
+function ScanChannel({ channel }: { channel: string }) {
+  const [job, setJob] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function scan() {
+    setError('');
+    setBusy(true);
+    try {
+      const result = await request<{ task_id: string }>({ action: 'scan', channel });
+      setJob(result.task_id);
+    } catch (err) {
+      setError(message(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="cvp-guard">
+      <p>
+        Scan only this channel using saved filters, limits and scan depth. All missing matches go
+        into the queue. For a smaller selection, preview the newest videos below.
+      </p>
+      {job ? (
+        <p role="status">
+          Scan requested.{' '}
+          <Link to={Routes.Jobs + '?job=' + encodeURIComponent(job)}>View job log</Link>
+        </p>
+      ) : (
+        <button type="button" disabled={busy} onClick={scan}>
+          Scan and queue missing videos
+        </button>
+      )}
+      {error && <p role="alert">{error}</p>}
+    </div>
+  );
+}
+
+function ChannelEditor({
+  id,
+  book,
+  save,
+  subscribed,
+}: {
+  id: string;
+  book: Book;
+  save: Save;
+  subscribed?: boolean;
+}) {
   const link = book.links[id] || {};
   const [profile, setProfile] = useState(link.profile || '');
   const [overrides, setOverrides] = useState<Partial<Rules>>(link.overrides || {});
@@ -707,8 +754,11 @@ function ChannelEditor({ id, book, save }: { id: string; book: Book; save: Save 
           )}
         </p>
       )}
+      {!dirty && subscribed && rules.schedule.mode !== 'manual' && (
+        <ScanChannel key={book.revision} channel={id} />
+      )}
       {dirty ? (
-        <p>Save or cancel changes to preview a one-time download.</p>
+        <p>Save or cancel changes to scan or preview a one-time download.</p>
       ) : (
         <Newest key={book.revision} channel={id} />
       )}
@@ -1032,8 +1082,8 @@ function Library({ book, save, channels }: { book: Book; save: Save; channels: C
     </>
   );
 }
-type Mode = { mode: 'library' | 'settings' | 'channel'; channelId?: string };
-function Editor({ mode, channelId }: Mode) {
+type Mode = { mode: 'library' | 'settings' | 'channel'; channelId?: string; subscribed?: boolean };
+function Editor({ mode, channelId, subscribed }: Mode) {
   const [book, setBook] = useState<Book>();
   const [channels, setChannels] = useState<Channel[]>([]);
   const [busy, setBusy] = useState(false);
@@ -1097,7 +1147,7 @@ function Editor({ mode, channelId }: Mode) {
               <Manager book={book} save={save} />
             </>
           ) : (
-            <ChannelEditor id={channelId!} book={book} save={save} />
+            <ChannelEditor subscribed={subscribed} id={channelId!} book={book} save={save} />
           )}
         </fieldset>
       ) : (
