@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { useOutletContext } from 'react-router-dom';
+import { useEffect, useMemo, useState } from 'react';
+import { useOutletContext, useSearchParams } from 'react-router-dom';
 
 import VaultIcon from '../components/VaultIcon';
 
@@ -14,6 +14,7 @@ import Button from '../components/Button';
 import useIsAdmin from '../functions/useIsAdmin';
 import { useUserConfigStore } from '../stores/UserConfigStore';
 import Notifications from '../components/Notifications';
+import PlaylistChannels from '../components/PlaylistChannels';
 import PlaylistScope from '../components/PlaylistScope';
 import { ApiResponseType } from '../functions/APIClient';
 import LayoutPicker from '../components/LayoutPicker';
@@ -24,12 +25,16 @@ const Playlists = () => {
   const isAdmin = useIsAdmin();
 
   const [showAddForm, setShowAddForm] = useState(false);
-  const [refresh, setRefresh] = useState(false);
+  const [revision, setRevision] = useState(0);
+  function setRefresh(refresh: boolean) {
+    if (refresh) setRevision(n => n + 1);
+  }
   const [showNotification, setShowNotification] = useState(false);
   const [playlistsToAddText, setPlaylistsToAddText] = useState('');
   const [customPlaylistsToAddText, setCustomPlaylistsToAddText] = useState('');
 
-  const [playlistResponse, setPlaylistReponse] = useState<ApiResponseType<PlaylistsResponseType>>();
+  const [playlistResponse, setPlaylistResponse] =
+    useState<ApiResponseType<PlaylistsResponseType>>();
 
   const { data: playlistResponseData } = playlistResponse ?? {};
 
@@ -37,25 +42,46 @@ const Playlists = () => {
   const pagination = playlistResponseData?.paginate;
 
   const viewStyle = userConfig.view_style_playlist;
-  const [scope, setScope] = useState<boolean | null>(true);
+  const [params, setParams] = useSearchParams();
+  const scope = params.get('subscribed') === 'all' ? null : params.get('subscribed') !== 'false';
+  const channels = useMemo(() => [...new Set(params.getAll('channel').filter(Boolean))], [params]);
+  const [failed, setFailed] = useState(false);
+  const pageFilters = new URLSearchParams(params);
+  pageFilters.delete('page');
 
-  function switchScope(value: boolean | null) {
-    setScope(value);
-    setCurrentPage(0);
+  function filter(value: boolean | null, ids: string[]) {
+    const next = new URLSearchParams(params);
+    next.delete('page');
+    next.delete('channel');
+    next.set('subscribed', value === null ? 'all' : String(value));
+    ids.forEach(id => next.append('channel', id));
+    setParams(next, { replace: true });
   }
 
   useEffect(() => {
     let cancelled = false;
-    void loadPlaylistList({ page: currentPage, subscribed: scope }).then(playlist => {
-      if (cancelled) return;
-      setPlaylistReponse(playlist);
-      setRefresh(false);
-      setShowNotification(false);
-    });
+    void loadPlaylistList({ page: currentPage, subscribed: scope, channel: channels })
+      .then(playlist => {
+        if (cancelled) return;
+        if (playlist.status !== 200 || !playlist.data) throw Error();
+        setFailed(false);
+        setPlaylistResponse(playlist);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setFailed(true);
+          setPlaylistResponse(undefined);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setShowNotification(false);
+        }
+      });
     return () => {
       cancelled = true;
     };
-  }, [refresh, scope, currentPage]);
+  }, [revision, scope, channels, currentPage]);
 
   return (
     <>
@@ -98,7 +124,7 @@ const Playlists = () => {
                 onClick={async () => {
                   if (playlistsToAddText.trim()) {
                     await updateBulkPlaylistSubscriptions(playlistsToAddText, true);
-                    switchScope(true);
+                    filter(true, []);
                     setShowNotification(true);
                     setShowAddForm(false);
                   }
@@ -125,7 +151,7 @@ const Playlists = () => {
                 onClick={async () => {
                   if (customPlaylistsToAddText.trim()) {
                     await createCustomPlaylist(customPlaylistsToAddText);
-                    switchScope(null);
+                    filter(null, []);
                     setRefresh(true);
                   }
                 }}
@@ -144,16 +170,37 @@ const Playlists = () => {
         />
 
         <div className="cv-browse-tools">
-          <PlaylistScope value={scope} change={switchScope} />
+          <div className="cv-playlist-filters">
+            <PlaylistScope value={scope} change={value => filter(value, channels)} />
+            <PlaylistChannels
+              revision={revision}
+              selected={channels}
+              change={ids => filter(scope, ids)}
+            />
+          </div>
           <LayoutPicker playlist />
         </div>
         <div className={`playlist-list ${viewStyle}`}>
-          <PlaylistList playlistList={playlistList} setRefresh={setRefresh} />
+          {failed ? (
+            <p role="alert">
+              Could not load playlists.{' '}
+              <button type="button" onClick={() => setRefresh(true)}>
+                Retry
+              </button>
+            </p>
+          ) : (
+            <PlaylistList playlistList={playlistList} setRefresh={setRefresh} />
+          )}
         </div>
       </div>
 
       <div className="boxed-content">
-        {pagination && <Pagination pagination={pagination} setPage={setCurrentPage} />}
+        {pagination && (
+          <Pagination
+            pagination={{ ...pagination, params: pageFilters.toString() }}
+            setPage={setCurrentPage}
+          />
+        )}
       </div>
     </>
   );

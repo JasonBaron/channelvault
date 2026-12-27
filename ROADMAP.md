@@ -56,6 +56,9 @@ Local checks covered a 500-upload selection, two simulated 5,000-upload inventor
 
 ### UI Phase 3. Playlists and synchronization
 
+- [x] Filter [playlists](docs/channel-policies.md#playlist-discovery) by subscription status and one or more channels across the full index. Search by name or channel ID. Preserve selection through pagination and reload. Use consistent thumbnail dimensions in compact rows.
+- [ ] Add optional tag, age and size filters. Distinguish the playlist date from the last local refresh, and saved media size from the number of entries.
+
 - [x] Show playlist publication and YouTube update dates separately from the local refresh. Label the date range of saved videos when the publication date is unavailable.
 
 - [x] Let admins scan a channel’s playlists on demand, including playlists with no saved videos. Default the channel tab to All available and the sidebar to Subscribed. Keep subscription filters independent and show scan progress in Activity.
@@ -149,6 +152,9 @@ See [Channel profiles and archive protection](docs/channel-policies.md) for setu
 - [x] Start general retention at Keep everything. Review by age, watched date, count or size. Protect channels from automatic watched cleanup individually or in bulk.
 
 ### Next checks and improvements
+
+- [ ] Give each channel a comment indexing setting. Inherit the global setting, disable indexing or set a custom limit. Keep existing comments unless an admin explicitly purges them.
+- [ ] Make Shorts-only and audio-only choices easy to find. Keep rules for future downloads separate from cleanup of existing files. Preview purges by media type, age and count, with estimated space savings. Protect archived items, confirm destructive changes, verify audio before removing originals and preserve deletion exclusions.
 
 - [ ] Run the acceptance test below with a real library. Verify existing overrides, overnight results, archive protection and daylight saving transitions.
 - [ ] Track the last successful subscription scan separately from the inventory report. Handle premieres, featured uploads and upcoming events.

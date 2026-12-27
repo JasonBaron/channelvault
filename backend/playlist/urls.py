@@ -10,6 +10,11 @@ urlpatterns = [
         name="api-playlist-list",
     ),
     path(
+        "filters/channels/",
+        views.PlaylistChannelsView.as_view(),
+        name="api-playlist-channels",
+    ),
+    path(
         "custom/",
         views.PlaylistCustomApiListView.as_view(),
         name="api-custom-playlist-list",

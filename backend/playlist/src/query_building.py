@@ -22,7 +22,9 @@ class QueryBuilder:
         """build query key"""
         must_list = []
         channel = self.request_params.get("channel")
-        if channel:
+        if isinstance(channel, list) and channel:
+            must_list.append({"terms": {"playlist_channel_id": channel}})
+        elif channel:
             must_list.append({"match": {"playlist_channel_id": channel}})
 
         subscribed = self.request_params.get("subscribed")

@@ -14,7 +14,11 @@ Results are timestamped snapshots under the cache mount in channel-inventory. A 
 
 Open **Channel > Playlists > Scan playlists** for a one-time metadata scan, including playlists with no saved videos. Previously skipped playlists need a new scan. This can take time on large channels. Follow the job log and let the list refresh. The scan does not change the channel’s indexing setting, subscribe to playlists or queue videos.
 
-The channel tab starts on **All available** for that creator. The sidebar’s **Playlists** page starts on **Subscribed**. Both views have independent filters. **All available** shows indexed playlists and includes custom playlists on the sidebar page. YouTube can omit private or unavailable playlists.
+The channel tab starts on **All available** for that creator. The sidebar’s **Playlists** page starts on **Subscribed**. Use the subscription dropdown in either view to switch between **Subscribed**, **All available** and **Unsubscribed**. YouTube can omit private or unavailable playlists.
+
+On the sidebar’s **Playlists** page, open **All channels** and search by name or channel ID. Check one or more channels and choose **Apply**. This searches all indexed playlist owners, including channels without subscriptions. Each playlist must match the subscription status and one of the selected channels. Press Escape to discard pending changes. Choose **All channels** to clear the channel filter. Custom playlists have no channel and appear under **All available** with **All channels** selected.
+
+Changing a filter returns to the first page. The URL keeps the filters when you reload or return from a playlist. Filtering never changes subscriptions or starts downloads.
 
 Start with one subscribed channel. You need an administrator account to make these changes. Existing channels keep their current settings until you assign a profile or save overrides.
 

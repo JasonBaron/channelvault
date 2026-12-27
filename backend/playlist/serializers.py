@@ -51,12 +51,32 @@ class PlaylistListSerializer(serializers.Serializer):
 class PlaylistListQuerySerializer(serializers.Serializer):
     """serialize playlist list query params"""
 
-    channel = serializers.CharField(required=False)
+    channel = serializers.ListField(
+        child=serializers.CharField(),
+        required=False,
+        help_text="Repeat channel for playlists from any selected channel.",
+    )
     subscribed = serializers.BooleanField(required=False, allow_null=True)
     type = serializers.ChoiceField(
         choices=["regular", "custom"], required=False
     )
     page = serializers.IntegerField(required=False)
+
+
+class PlaylistChannelQuerySerializer(serializers.Serializer):
+    """Cursor for the playlist channel picker."""
+
+    after = serializers.CharField(required=False)
+
+
+class PlaylistChannelSerializer(serializers.Serializer):
+    id = serializers.CharField()
+    name = serializers.CharField()
+
+
+class PlaylistChannelsSerializer(serializers.Serializer):
+    channels = PlaylistChannelSerializer(many=True)
+    after = serializers.CharField(allow_null=True)
 
 
 class PlaylistSingleAddSerializer(serializers.Serializer):

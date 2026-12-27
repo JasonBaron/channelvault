@@ -1,4 +1,4 @@
-import './Queue.css';
+import './PlaylistFilters.css';
 
 type Scope = boolean | null;
 
@@ -10,17 +10,16 @@ export default function PlaylistScope({
   change: (value: Scope) => void;
 }) {
   return (
-    <div className="cv-queue-tabs" role="group" aria-label="Subscription status">
-      {[true, null, false].map(scope => (
-        <button
-          type="button"
-          key={String(scope)}
-          aria-pressed={scope === value}
-          onClick={() => change(scope)}
-        >
-          {scope === null ? 'All available' : scope ? 'Subscribed' : 'Unsubscribed'}
-        </button>
-      ))}
-    </div>
+    <select
+      className="cv-playlist-status"
+      aria-label="Subscription status"
+      value={value === null ? 'all' : String(value)}
+      onKeyDown={event => event.stopPropagation()}
+      onChange={({ target }) => change(target.value === 'all' ? null : target.value === 'true')}
+    >
+      <option value="true">Subscribed</option>
+      <option value="all">All available</option>
+      <option value="false">Unsubscribed</option>
+    </select>
   );
 }

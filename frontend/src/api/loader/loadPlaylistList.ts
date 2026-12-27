@@ -10,7 +10,7 @@ export type PlaylistsResponseType = {
 type PlaylistCategoryType = 'regular' | 'custom';
 
 type LoadPlaylistListProps = {
-  channel?: string;
+  channel?: string | string[];
   page?: number | undefined;
   subscribed?: boolean | null;
   type?: PlaylistCategoryType;
@@ -19,7 +19,10 @@ type LoadPlaylistListProps = {
 const loadPlaylistList = async ({ channel, page, subscribed, type }: LoadPlaylistListProps) => {
   const searchParams = new URLSearchParams();
 
-  if (channel) searchParams.append('channel', channel);
+  if (channel) {
+    for (const id of Array.isArray(channel) ? channel : [channel])
+      searchParams.append('channel', id);
+  }
   if (page) searchParams.append('page', page.toString());
   if (subscribed !== undefined && subscribed !== null)
     searchParams.append('subscribed', subscribed.toString());
