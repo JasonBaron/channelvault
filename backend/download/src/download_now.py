@@ -1,35 +1,93 @@
-"""Serialize immediate requests with the active download worker in Redis."""
+"""Durable, ordered immediate requests shared by the API and worker."""
 
-import json
 from uuid import uuid4
 
-from common.src.ta_redis import RedisArchivist
+from common.src.ta_redis import RedisArchivist, TaskRedis
+from django.db import transaction
+from download.models import DownloadRunState
 
 
 class DownloadRun:
-    """One owner, one active video and an ordered list of explicit requests."""
-
-    KEY = "download:immediate"
+    """Only explicitly selected videos can restart outside the schedule."""
 
     def __init__(self, job=None):
-        cache = RedisArchivist()
-        self.db = cache.conn
-        self.key = cache.NAME_SPACE + self.KEY
         self.job = job
 
-    def _update(self, edit):
-        # WATCH retries concurrent clicks and the worker's final empty check.
-        def update(pipe):
-            state = json.loads(pipe.get(self.key) or "{}")
-            result = edit(state)
-            pipe.multi()
-            if state:
-                pipe.set(self.key, json.dumps(state), ex=86400)
-            else:
-                pipe.delete(self.key)
-            return result
+    @staticmethod
+    def snapshot():
+        return (
+            DownloadRunState.objects.filter(pk=1)
+            .values_list("state", flat=True)
+            .first()
+            or {}
+        )
 
-        return self.db.transaction(update, self.key, value_from_callable=True)
+    @staticmethod
+    @transaction.atomic
+    def _update(edit):
+        # SQLite has no row locks. Make the first statement a write so
+        # concurrent API clicks and the worker cannot read the same old FIFO.
+        DownloadRunState.objects.bulk_create(
+            [DownloadRunState(pk=1)], ignore_conflicts=True
+        )
+        row = DownloadRunState.objects.select_for_update().get(pk=1)
+        result = edit(row.state)
+        row.save(update_fields=["state"])
+        return result
+
+    @classmethod
+    def prepare_restart(cls):
+        """Before startup cleanup, detach the interrupted worker from its work."""
+        cache = RedisArchivist()
+        legacy_key = "download:immediate"
+        legacy = cache.get_message_dict(legacy_key)
+        state = cls.snapshot() or legacy
+        if not state:
+            return None
+        job = state["job"]
+        stopped = TaskRedis().get_single(job).get("command") in (
+            "STOP",
+            "KILL",
+        )
+        active = state.get("active")
+        manual = state.get("manual", False)
+        if active and "manual" not in state:
+            # The previous build identified manual transfers in Activity.
+            message = cache.get_message_dict(
+                "message:download:run:" + job.split("-")[0]
+            )
+            transfer = message.get("transfer") or {}
+            manual = state.get("reserved") or (
+                transfer.get("single") and transfer.get("video_id") == active
+            )
+
+        def restore(current):
+            if (current or legacy) != state:
+                raise RuntimeError("Download run changed during startup")
+            waiting = list(state["waiting"])
+            if manual and active:
+                waiting.insert(0, active)
+            retry = state.get("retry")
+            current.clear()
+            if stopped or not waiting:
+                return None
+            first, *remaining = dict.fromkeys(waiting)
+            current.update(
+                job=job if retry else str(uuid4()),
+                active=first,
+                manual=True,
+                waiting=remaining,
+                reserved=True,
+                recovered=True,
+            )
+            if retry:
+                current["retry"] = retry
+            return current.copy()
+
+        recovered = cls._update(restore)
+        if legacy:
+            cache.del_message(legacy_key)
+        return recovered
 
     def request(self, video):
         """Reserve the idle worker or append to its FIFO exactly once."""
@@ -37,7 +95,11 @@ class DownloadRun:
         def enqueue(state):
             if not state:
                 state.update(
-                    job=str(uuid4()), active=video, waiting=[], reserved=True
+                    job=str(uuid4()),
+                    active=video,
+                    manual=True,
+                    waiting=[],
+                    reserved=True,
                 )
                 return state["job"], "requested"
             if state["active"] == video:
@@ -49,19 +111,28 @@ class DownloadRun:
         self.job, status = self._update(enqueue)
         return status
 
-    def start(self, video, followups):
-        """Claim a reservation or open a scheduled run or retry."""
+    def start(self, video, followups, resume=None):
+        """Only the reserved task can start a new manual run."""
 
         def claim(state):
-            if state and (
-                state["job"] != self.job or not state.get("reserved")
-            ):
+            if state:
+                if state["job"] != self.job or not state.get("reserved"):
+                    return False
+                if state.get("retry", {}).get("key") != resume:
+                    return False
+                if state.get("manual") and state["active"] != video:
+                    if resume and not video and not state.get("recovered"):
+                        state["waiting"].insert(0, state["active"])
+                    else:
+                        return False
+                state.pop("reserved")
+                state.pop("retry", None)
+            elif video and not resume:
+                # A stale broker delivery must not reopen a completed run.
                 return False
-            if not state:
-                state.update(
-                    job=self.job, active=video, waiting=followups or []
-                )
-            state.pop("reserved", None)
+            else:
+                state.update(job=self.job, waiting=followups or [])
+            state.update(active=video, manual=bool(video))
             return True
 
         return self._update(claim)
@@ -73,21 +144,41 @@ class DownloadRun:
             if state.get("job") != self.job:
                 raise RuntimeError("Download worker lost ownership")
             if state["waiting"]:
+                state["manual"] = True
                 state["active"] = state["waiting"].pop(0)
                 return state["active"]
             if close:
                 state.clear()
             else:
-                state["active"] = candidate
+                state.update(active=candidate, manual=False)
             return None
 
         return self._update(select)
 
-    def release(self):
+    def defer(self, key, due, interrupted):
+        """Preserve explicit requests during a scheduled verification retry."""
+
+        def pause(state):
+            if state.get("job") != self.job:
+                return []
+            waiting = list(state["waiting"])
+            if interrupted:
+                state.update(active=interrupted, manual=True)
+            if state["manual"] or waiting:
+                state.update(retry={"key": key, "due": due}, reserved=True)
+            else:
+                state.clear()
+            return waiting
+
+        return self._update(pause)
+
+    def release(self, cancel=False):
         """A stopped or failed worker may only release its own run."""
 
         def finish(state):
-            if state.get("job") != self.job:
+            if state.get("job") != self.job or (
+                "retry" in state and not cancel
+            ):
                 return []
             waiting = state["waiting"]
             state.clear()
@@ -96,5 +187,5 @@ class DownloadRun:
         return self._update(finish)
 
     def positions(self):
-        state = json.loads(self.db.get(self.key) or "{}")
+        state = self.snapshot()
         return {vid: i for i, vid in enumerate(state.get("waiting", []), 1)}

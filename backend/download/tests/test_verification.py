@@ -53,7 +53,6 @@ class Cache:
 def clock():
     with (
         patch.object(v, "RedisArchivist") as redis,
-        patch.object(download_now, "RedisArchivist", redis),
         patch.object(v, "download_window", return_value=WINDOW),
         patch.object(v.timezone, "localtime") as local,
     ):
@@ -128,7 +127,7 @@ def test_retry_crosses_midnight_without_changing_window(clock):
 
 
 @pytest.fixture
-def task(clock):
+def task(clock, db):
     with (
         patch.object(tasks, "TaskManager") as manager,
         patch.object(tasks, "VideoDownloader") as downloader,
@@ -147,6 +146,12 @@ def task(clock):
 
 
 def run(obj, **kwargs):
+    if kwargs.get("single_id") and not kwargs.get("resume"):
+        run_state = download_now.DownloadRun()
+        run_state.request(kwargs["single_id"])
+        obj.request.id = run_state.job
+        for video in kwargs.get("followups", []):
+            run_state.request(video)
     return tasks.download_pending.run.__func__(obj, **kwargs)
 
 

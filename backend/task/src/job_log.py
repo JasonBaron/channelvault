@@ -46,6 +46,7 @@ STAGES = {
     "scanned": "Finished URL",
     "pacing": "Scheduled pause",
     "manual": "Download now requested",
+    "restored": "Restored Download now after restart",
     "gone": "Video no longer pending",
     "excluded": "Skipped deleted video",
     "full": "Paused at saved-video limit",

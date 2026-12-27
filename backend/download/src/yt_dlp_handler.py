@@ -17,6 +17,7 @@ from channel.src import admission, policies
 from channel.src.index import YoutubeChannel
 from common.src.env_settings import EnvironmentSettings
 from common.src.es_connect import ElasticWrap, IndexPaginate
+from common.src.file_paths import video_path
 from common.src.helper import (
     get_channel_overwrites,
     get_playlists,
@@ -62,6 +63,7 @@ class VideoDownloader(DownloaderBase):
     rotating = False
     immediate = None
     interrupted_id = None
+    recovering = False
 
     def __init__(self, task=False):
         super().__init__(task)
@@ -143,14 +145,36 @@ class VideoDownloader(DownloaderBase):
             self.task.request.cv_skipped = True
             record(self.task, "gone", item=video_id)
             return False
-        if not self._download(item, None, single=True):
+        # A restart can land between the archive move and pending cleanup.
+        archived = self.recovering and self._already_archived(item)
+        if archived:
+            self._delete_from_pending(video_id)
+            record(self.task, "saved", item=video_id)
+        elif not self._download(item, None, single=True):
             return False
         post = DownloadPostProcess(self.task)
         record(self.task, "comments")
-        self._notify(item, "Checking comments", "comments")
+        if archived:
+            self.task.send_progress(["Already saved. Checking comments."])
+        else:
+            self._notify(item, "Checking comments", "comments")
         post.get_comments([video_id])
         post.embed_metadata([video_id])
         return True
+
+    def _already_archived(self, item):
+        """An index entry alone can predate an interrupted archive move."""
+        vid, channel = item["youtube_id"], item["channel_id"]
+        path = video_path(self.MEDIA_DIR, channel, vid)
+        if not path.is_file():
+            return False
+        result, status = ElasticWrap(f"ta_video/_doc/{vid}").get()
+        video = result.get("_source", {})
+        return (
+            status == 200
+            and video.get("media_url") == f"{channel}/{vid}.mp4"
+            and video.get("media_size") == path.stat().st_size > 0
+        )
 
     def _download(self, video_data, observed, single=False):
         """Recheck before transfer, including retries and Download now."""

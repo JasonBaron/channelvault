@@ -39,7 +39,7 @@ def record_revoke(request=None, **kwargs):
     """Terminated workers do not run success or failure callbacks."""
     if request:
         if request.name == "download_pending":
-            DownloadRun(request.id).release()
+            DownloadRun(request.id).release(cancel=True)
         record_id(request.id, request.name, "cancelled")
 
 
@@ -202,23 +202,31 @@ def download_pending(
     resume=None,
     single_id=None,
     followups=None,
+    recovered=False,
 ):
     """Use the same worker for scheduled and immediate downloads."""
     run = DownloadRun(self.request.id)
-    if not run.start(single_id, followups):
+    if not run.start(single_id, followups, resume):
         self.request.cv_skipped = True
         self.send_progress(["Download Queue is already running."])
         return None
 
+    # Preserve the checkpoint on process termination (SystemExit or a
+    # hard kill). Normal returns, explicit stops and task errors release it.
     try:
-        return _run_downloads(
-            self, run, auto_only, policy_start, resume, single_id
+        result = _run_downloads(
+            self, run, auto_only, policy_start, resume, single_id, recovered
         )
-    finally:
+    except Exception:
         run.release()
+        raise
+    run.release()
+    return result
 
 
-def _run_downloads(task, run, auto_only, policy_start, resume, single_id):
+def _run_downloads(
+    task, run, auto_only, policy_start, resume, single_id, recovered
+):
     gate = VerificationGate.current()
     if resume and not gate:
         return "Scheduled verification retry cancelled."
@@ -231,6 +239,9 @@ def _run_downloads(task, run, auto_only, policy_start, resume, single_id):
     scope = {"auto_only": auto_only, "policy_start": policy_start}
     downloader = VideoDownloader(task=task)
     downloader.immediate = run
+    if recovered:
+        record(task, "restored", item=single_id)
+        downloader.recovering = True
     downloaded = failed = 0
     try:
         if single_id is not None:
@@ -280,8 +291,7 @@ def _verification_retry(task, gate, scope, run, interrupted):
         raise VerificationRequired(
             "YouTube verification required. Waiting for the next window."
         ) from None
-    # Close admission before detaching the remaining manual requests.
-    waiting = run.release()
+    waiting = run.defer(current.key, retry_at, interrupted)
     if interrupted:
         if "single_id" in scope:
             scope["single_id"] = interrupted

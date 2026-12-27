@@ -25,16 +25,8 @@ ITEM = dict(
 
 @pytest.fixture
 def runs():
-    """Use the same in-memory state for the API and worker."""
-    with patch.object(download_now, "RedisArchivist") as cache:
-        values = {}
-        redis = cache.return_value.conn
-        cache.return_value.NAME_SPACE = "test:"
-        redis.transaction.side_effect = lambda fn, *a, **kw: fn(redis)
-        redis.get.side_effect = values.get
-        redis.set.side_effect = lambda k, v, **kw: values.update({k: v})
-        redis.delete.side_effect = lambda k: values.pop(k, None)
-        yield download_now.DownloadRun
+    """Use the real queue on the isolated Django test database."""
+    return download_now.DownloadRun
 
 
 @pytest.fixture
@@ -51,7 +43,8 @@ def api(runs):
 
 def test_up_next_across_pages_in_worker_order(runs):
     run = runs("job")
-    assert run.start("current", None)
+    assert run.start(None, None)
+    run.take("current")
     for vid in ("first", "ignored", VID, "removed", "last"):
         runs().request(vid)
 
@@ -129,7 +122,8 @@ def test_up_next_uses_current_page_without_lookup(runs):
         rows = [ITEM.copy()]
         assert not views.DownloadApiListView._up_next(rows)
         run = runs("job")
-        run.start("active", None)
+        run.start(None, None)
+        run.take("active")
         runs().request(VID)
         assert views.DownloadApiListView._up_next(rows) == rows
         es.assert_not_called()
@@ -138,7 +132,8 @@ def test_up_next_uses_current_page_without_lookup(runs):
 
 
 def test_partial_lookup_does_not_promote_second_video(runs):
-    runs("job").start("active", None)
+    runs("job").start(None, None)
+    runs("job").take("active")
     runs().request("first")
     runs().request(VID)
     with (
