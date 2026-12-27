@@ -53,3 +53,22 @@ test('Skips unrelated, insecure, malformed and misleading destinations', () => {
     assert.deepEqual(creatorLinks(line), [], line);
   }
 });
+
+test('Publisher links include an explicit Store tab, preserve referrals and suppress duplicates', () => {
+  const store = 'https://www.youtube.com/@creator/store';
+  const support = 'https://patreon.com/sample?ref=creator';
+  const result = creatorLinks(support, [
+    store,
+    support,
+    'https://unrelated.example/',
+    'javascript:alert(1)',
+  ]);
+  assert.deepEqual(
+    result.map(x => x.href),
+    [store, support],
+  );
+  assert.deepEqual(
+    result.map(x => x.label),
+    ['Store', 'Patreon'],
+  );
+});

@@ -20,11 +20,11 @@ function destination(url: URL, prefix: string) {
     return 'Store';
 }
 
-// Only highlight direct HTTPS destinations published in the channel description.
+// Only highlight direct HTTPS destinations published in the channel header or description.
 // Keep the original query and fragment, including creator referral parameters.
-export default function creatorLinks(description?: string | null) {
+export default function creatorLinks(description?: string | null, published: string[] = []) {
   const links = new Map<string, CreatorLink>();
-  for (const line of (description ?? '').split(/\r?\n/)) {
+  for (const line of [...published, ...(description ?? '').split(/\r?\n/)]) {
     for (const match of line.matchAll(/(?:^|[\s(<])(https:\/\/[^\s<>"']+)/gi)) {
       const href = match[1]
         .replace(/[.,!]+$/, '')

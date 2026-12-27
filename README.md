@@ -4,6 +4,8 @@ A self-hosted media harvester and library.
 
 ChannelVault is an independent fork of [Tube Archivist](https://github.com/tubearchivist/tubearchivist), focused on clearer configuration, usability, and Plex workflows. YouTube is currently the supported source; support for other media sources is a future direction, not an implemented feature.
 
+[See ChannelVault screenshots](SHOWCASE.MD) · [Roadmap](ROADMAP.md)
+
 ## Builds
 
 [![Build and scan](https://github.com/JasonBaron/channelvault/actions/workflows/channelvault-ghcr.yml/badge.svg?branch=develop&event=push)](https://github.com/JasonBaron/channelvault/actions/workflows/channelvault-ghcr.yml?query=branch%3Adevelop)

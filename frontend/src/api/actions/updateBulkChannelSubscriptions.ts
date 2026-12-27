@@ -22,7 +22,11 @@ const updateBulkChannelSubscriptions = async (
 
   return APIClient<{ task_id?: string }>('/api/channel/', {
     method: 'POST',
-    body: { data: [...channels], ...(scan ? { scan: true } : {}) },
+    body: {
+      data: [...channels],
+      ...(scan ? { scan: true } : {}),
+      ...(status ? { review: true } : {}),
+    },
   });
 };
 

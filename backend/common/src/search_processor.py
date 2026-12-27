@@ -6,6 +6,7 @@ Functionality:
 
 import urllib.parse
 
+from channel.src.public_metadata import annotate
 from common.src.file_paths import video_thumbnail
 from common.src.helper import date_parser, get_duration_str
 from common.src.ta_redis import RedisArchivist
@@ -67,6 +68,7 @@ class SearchProcess:
         if index.startswith("ta_video"):
             processed = self._process_video(result["_source"])
         if index.startswith("ta_channel"):
+            annotate(result["_source"])
             processed = self._process_channel(result["_source"])
         if index.startswith("ta_playlist"):
             processed = self._process_playlist(result["_source"])

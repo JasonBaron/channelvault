@@ -5,6 +5,7 @@ import Routes from '../configuration/routes/RouteList';
 import { Link, useOutletContext } from 'react-router-dom';
 import loadChannelList, { ChannelsListResponse } from '../api/loader/loadChannelList';
 
+import { AddedChannels } from '../components/ProfileSuggestion';
 import VaultIcon from '../components/VaultIcon';
 import { useEffect, useState } from 'react';
 import Pagination from '../components/Pagination';
@@ -39,6 +40,12 @@ export type ChannelType = {
   channel_name: string;
   channel_overwrites?: ChannelOverwritesType;
   channel_subs: number | null;
+  channel_observation?: {
+    observed_at: number | null;
+    source: 'header' | 'extractor' | null;
+    retained: boolean;
+    links: string[];
+  };
   inventory?: {
     saved?: number;
     media_size?: number;
@@ -200,6 +207,9 @@ const ChannelBrowser = ({ userId }: { userId: number }) => {
               View jobs
             </Link>
           </p>
+        )}
+        {isAdmin && subscriptionJob && (
+          <AddedChannels key={subscriptionJob} job={subscriptionJob} />
         )}
         <Notifications
           pageName="all"

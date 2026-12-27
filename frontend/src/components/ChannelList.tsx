@@ -5,7 +5,7 @@ import updateChannelSubscription from '../api/actions/updateChannelSubscription'
 import formatDate from '../functions/formatDates';
 import humanFileSize from '../functions/humanFileSize';
 import { FileSizeUnits } from '../api/actions/updateUserConfig';
-import FormattedNumber from './FormattedNumber';
+import SubscriberCount from './SubscriberCount';
 import Button from './Button';
 import ChannelIcon from './ChannelIcon';
 import ChannelBanner from './ChannelBanner';
@@ -71,11 +71,10 @@ const ChannelList = ({ channelList, refreshChannelList }: ChannelListProps) => {
                   <h3>
                     <Link to={Routes.Channel(channel.channel_id)}>{channel.channel_name}</Link>
                   </h3>
-                  {!channel.channel_subs ? (
-                    <p>Subscribers unknown</p>
-                  ) : (
-                    <FormattedNumber text="Subscribers:" number={channel.channel_subs} />
-                  )}
+                  <SubscriberCount
+                    count={channel.channel_subs}
+                    observation={channel.channel_observation}
+                  />
                   <ChannelInventory inventory={channel.inventory} />
                   {channel.channel_subscribed &&
                     channel.inventory?.queued === 0 &&

@@ -7,6 +7,7 @@ import updateChannelOverwrites, {
   depths,
   type ChannelOptions,
 } from '../api/actions/updateChannelOverwrite';
+import ProfileSuggestion from './ProfileSuggestion';
 import ChannelFormat from './ChannelFormat';
 import { ChannelScan, type OptionsEditor, SponsorBlock, WatchedCleanup } from './ChannelOptions';
 import './ChannelPolicies.css';
@@ -783,6 +784,19 @@ function ChannelEditor({
         </p>
       )}
       <fieldset disabled={busy}>
+        <ProfileSuggestion
+          id={id}
+          current={profile}
+          choose={key => {
+            if (!book.profiles[key]) {
+              setError('The suggested profile changed. Reload to review it.');
+              return;
+            }
+            setProfile(key);
+            setPreview(undefined);
+            setError('');
+          }}
+        />
         <label>
           Reusable profile
           <select value={profile} onChange={e => choose(e.target.value)}>
@@ -796,9 +810,9 @@ function ChannelEditor({
         </label>
         <p>
           {Object.keys(overrides).length} channel overrides · Retention review ·{' '}
-          {describe(rules.retention ?? book.retention)}. Switching profiles clears these overrides
-          on save. Scan depth, playlist indexing, SponsorBlock and watched cleanup stay with this
-          channel.
+          {describe(rules.retention ?? book.retention)}. Changing the dropdown clears these
+          overrides on save. Scan depth, playlist indexing, SponsorBlock and watched cleanup stay
+          with this channel.
         </p>
         <label className="cvp-check">
           <input
@@ -1270,7 +1284,7 @@ export default function ChannelPolicies(props: Mode) {
   if (!admin) return null;
   if (props.mode === 'channel')
     return (
-      <div className="cvp-container cvp-channel">
+      <div className="cvp-container cvp-channel" id="channel-settings">
         <h2>Channel settings</h2>
         <Editor key={props.channelId} {...props} />
       </div>

@@ -6,6 +6,7 @@ functionality:
 
 from datetime import datetime
 
+from channel.src import public_metadata
 from channel.src.admission import remove_media
 from channel.src.remote_query import get_last_channel_videos
 from common.src.env_settings import EnvironmentSettings
@@ -32,7 +33,20 @@ class YoutubeChannel(YouTubeItem):
     def __init__(self, youtube_id, task=False):
         super().__init__(youtube_id)
         self.all_playlists = False
+        self.observation = None
+        self.header = {}
         self.task = task
+
+    def get_from_youtube(self, obs_overwrite=None):
+        super().get_from_youtube(obs_overwrite)
+        if self.youtube_meta:
+            self.header = public_metadata.fetch_header(self.youtube_id)
+
+    def upload_to_es(self):
+        super().upload_to_es()
+        if self.observation:
+            public_metadata.save(self.observation)
+            self.observation = None
 
     def build_json(self, upload=False, fallback=False):
         """get from es or from youtube"""
@@ -63,9 +77,13 @@ class YoutubeChannel(YouTubeItem):
     def process_youtube_meta(self):
         """extract relevant fields"""
         tabs = self.get_channel_tabs()
-        subscribers = self.youtube_meta.get("channel_follower_count")
-        if not subscribers and self.json_data:
-            subscribers = self.json_data.get("channel_subs")
+        self.observation = public_metadata.observe(
+            self.youtube_id,
+            self.json_data,
+            self.youtube_meta.get("channel_follower_count"),
+            self.header,
+            int(datetime.now().timestamp()),
+        )
         self.youtube_meta["thumbnails"].reverse()
         channel_name = self.youtube_meta["uploader"] or self.youtube_meta["id"]
         description = self.youtube_meta.get("description") or None
@@ -73,9 +91,9 @@ class YoutubeChannel(YouTubeItem):
             "channel_active": True,
             "channel_description": description,
             "channel_id": self.youtube_id,
-            "channel_last_refresh": int(datetime.now().timestamp()),
+            "channel_last_refresh": self.observation["refresh"],
             "channel_name": channel_name,
-            "channel_subs": subscribers or None,
+            "channel_subs": self.observation["count"],
             "channel_subscribed": False,
             "channel_tags": self.youtube_meta.get("tags", []),
             "channel_tabs": tabs,
@@ -151,10 +169,17 @@ class YoutubeChannel(YouTubeItem):
     def _video_fallback(self, fallback):
         """use video metadata as fallback"""
         print(f"{self.youtube_id}: fallback to video metadata")
+        self.observation = public_metadata.observe(
+            self.youtube_id,
+            None,
+            fallback.get("channel_follower_count"),
+            {},
+            int(datetime.now().timestamp()),
+        )
         self.json_data = {
             "channel_active": False,
-            "channel_last_refresh": int(datetime.now().timestamp()),
-            "channel_subs": fallback.get("channel_follower_count") or None,
+            "channel_last_refresh": self.observation["refresh"],
+            "channel_subs": self.observation["count"],
             "channel_name": fallback["uploader"],
             "channel_id": self.youtube_id,
             "channel_subscribed": False,

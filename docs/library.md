@@ -11,7 +11,17 @@ Channels supports Cards, Large list and Compact. The browser remembers your pref
 
 ## Creator links
 
-On a channel’s Videos or About page, select the avatar or name to open YouTube in a new tab. Other library links still open the local channel. The header shows recognized HTTPS links from the saved description, including stores, merchandise, Patreon, YouTube memberships, Ko-fi and Buy Me a Coffee. Look for the destination domain beside each label. These links come from the description and are not independently verified. A Store tab or link that appears only on YouTube may be absent here.
+On a channel’s Videos or About page, select the avatar or name to open YouTube in a new tab. Other library links still open the local channel. Look for stores, merchandise, Patreon, YouTube memberships, Ko-fi and Buy Me a Coffee beside the name. ChannelVault recognizes direct HTTPS links in the description and public header, including a Store tab for that channel. Check the destination domain before visiting. YouTube can omit links or hide them behind a dialog.
+
+## Subscriber counts
+
+Use **About → Reindex channel** to refresh existing channels. Indexing makes one additional public channel request without your YouTube cookies. Opening the page reads local data. ChannelVault uses a positive extractor count first, then an explicitly labeled subscriber count from the matching public header. YouTube may round the total.
+
+- **Reported** shows when ChannelVault last obtained the count. Only an explicit public zero confirms zero subscribers.
+- **Last known** keeps the earlier count and date when a refresh supplies no usable number. Older counts may have no observation date.
+- **Subscribers unknown** means there is no usable count. This includes legacy zeros without confirmation.
+
+The optional channel-details directory under the cache mount holds the observation date, source and header links. The record must match the indexed channel ID, refresh time and count. If it is lost, reindex to collect fresh evidence.
 
 ## Removing videos
 

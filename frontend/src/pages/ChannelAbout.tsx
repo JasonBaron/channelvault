@@ -1,5 +1,5 @@
 import ChannelPolicies from '../components/ChannelPolicies';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import ChannelOverview from '../components/ChannelOverview';
 import { useEffect, useState } from 'react';
 import loadChannelById, { ChannelResponseType } from '../api/loader/loadChannelById';
@@ -34,6 +34,12 @@ const ChannelAbout = () => {
   const [channelResponse, setChannelResponse] = useState<ApiResponseType<ChannelResponseType>>();
 
   const channel = channelResponse?.data;
+  const { hash } = useLocation();
+
+  useEffect(() => {
+    if (hash === '#channel-settings' && channel?.channel_id === channelId && isAdmin)
+      document.getElementById('channel-settings')?.scrollIntoView();
+  }, [hash, channel?.channel_id, channelId, isAdmin]);
 
   useEffect(() => {
     if (!refresh && channel?.channel_id === channelId) return;
@@ -59,7 +65,10 @@ const ChannelAbout = () => {
       <div className="boxed-content">
         <div className="info-box info-box-3">
           <ChannelOverview
-            channelPage={{ description: channel.channel_description }}
+            channelPage={{
+              description: channel.channel_description,
+              observation: channel.channel_observation,
+            }}
             channelId={channel.channel_id}
             channelname={channel.channel_name}
             channelSubs={channel.channel_subs}

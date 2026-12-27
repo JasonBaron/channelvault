@@ -24,7 +24,7 @@ Start with one subscribed channel. You need an administrator account to make the
 - For an existing subscription, open **Channels → select a channel → About**. Save any policy changes, then choose **Scan and queue missing videos**. Check **Jobs** for the result. The scan applies the saved scan depth, limits, date filters and exclusions. It leaves other channels and playlists alone and does not start the download queue. For manual-only channels, use **Download newest videos once** to pick titles.
 - **Reindex** refreshes metadata for channels and existing library items. It does not queue missing uploads. **Downloads → Rescan subscriptions** runs the broader scan and can start downloads if automatic start is enabled.
 
-**Download order** counts pending items without errors separately from those with errors. A channel can have zero ready items and still have failed downloads under **Needs attention**. **Subscribers unknown** means no positive count is available. Older records used zero for missing counts.
+**Download order** counts pending items without errors separately from those with errors. A channel can have zero ready items and still have failed downloads under **Needs attention**. See [subscriber counts](library.md#subscriber-counts) for how to check an unknown or retained value.
 
 ## Playlist dates
 
@@ -45,6 +45,14 @@ Open **Channels → select a channel → About**, check **Follow only future upl
 Channel subscription scans, **Preview uploads** and **Download newest videos once** use this boundary alongside the existing filters, limits and scan depth. ChannelVault checks publication times for recent candidates because channel tabs can show rounded dates. This can make scans slower. It skips new candidates without a usable date or a confirmed timestamp later than the start. A direct video import or independent playlist subscription can still add an older video.
 
 This option does not subscribe the channel or change its schedule. Existing files, pending downloads, ignored items and deletion exclusions stay in place.
+
+## Review a profile suggestion
+
+After adding a subscription, click **Review profile suggestions**. This reads the channels already recorded in the subscription job. If the job is still running, check again when it finishes. You can also open **About → Channel settings** on an indexed channel.
+
+ChannelVault matches channel tags and the tags and categories of up to 20 recently downloaded videos. If none match, it checks the historical YouNiverse catalog. A single matching group uses the default profile assigned in Media processing. Mixed groups or a missing assignment require a manual choice.
+
+**Try Gaming in draft** is an example of the suggested action. It keeps channel overrides. Changing the profile dropdown manually resets those overrides on save. Review the draft and choose **Save channel settings** or **Cancel**. The suggestion itself never assigns a profile. An immediate scan requested during subscription uses the settings in effect when it runs.
 
 ## Try a profile
 

@@ -25,26 +25,34 @@ This milestone has its own phase numbers, independent of the playback and catalo
 
 ### UI Phase 2. Channels, selective downloads and retention
 
+**Implementation complete on the Phase 2 branch. Trial acceptance pending.** The [showcase](SHOWCASE.MD) uses sample data. The separate timeline preview milestone below has its own checks.
+
 - [x] Show saved counts, indexed size and last download on Channels. Include pending and ignored counts for admins. Preserve known subscriber totals on refresh when YouTube omits the count.
 - [x] Add an inclusive publication cutoff to [channel profiles and overrides](docs/channel-policies.md). Use the same date rules for preview and channel subscription scans.
 - [x] Keep [Download now](docs/channel-order.md#restarting-during-a-download) and **Up next** across restarts. Let admins reorder waiting videos or remove a selection from **Up next** while keeping it in the regular queue.
 - [x] Give every eligible video in a subscribed playlist **High** download priority, including existing pending items and future additions, regardless of how they entered the queue. Apply this per video, leave unrelated uploads at their channel priority and keep **Download now** first. Respect download windows, limits, ignored items and deletion exclusions. Avoid duplicates across playlists. Restore the usual priority when the last subscribed playlist containing the video no longer applies.
-- [ ] Verify [playlist priority](docs/channel-order.md#subscribed-playlist-priority) on a trial queue with rotation on and off. Check an existing pending video, a new addition, an unrelated upload and two overlapping subscriptions.
-- [ ] Verify the edited order across a trial deployment. Remove one waiting selection, check that it stays pending with its original priority and confirm the active transfer continues.
 - [x] Add a read-only [channel inventory and download coverage report](docs/channel-policies.md#channel-inventory). Scan beyond subscription depth, check indexed files and distinguish pending, ignored, excluded, missing and unqueued uploads. Withhold percentages on partial scans.
-- [ ] Verify a large inventory against the trial library. Compare a channel with a shallow scan limit and an unsubscribed channel. Confirm queue counts and subscriptions stay unchanged.
 - [x] Preview the newest eligible uploads once and queue selected titles. Apply separate per-scan and saved-video limits. Pending items reserve space. Pause at capacity without evicting files.
 - [x] Default intentional library deletions to **Do not download again**. Store provider and video ID in SQLite, enforce exclusions during queueing and before transfer, and allow explicit restoration from About or Settings.
-- [ ] Run the [selective download deployment checks](docs/channel-policies.md#deployment-checks) on a capped gaming channel, a channel with a date cutoff and a playlist containing a deleted video. Verify restart and index rebuild on a test copy.
 - [x] Add [Follow only future uploads](docs/channel-policies.md#follow-only-future-uploads) to individual channel policies. Keep its start time across profile changes and use it for scans and previews.
-- [ ] Verify future-only discovery on a subscribed trial channel. Compare a same-day upload from before activation with a later upload. Confirm the saved start time survives a restart.
 - [x] Combine profiles, quality, audio, retention, scan depth and download rules in [Channel settings](docs/channel-policies.md#try-a-profile). Preview draft scan depths and filters. Inherit global SponsorBlock settings unless overridden. Keep individual archive protection and manage bulk protection and profile assignment in Settings.
-- [ ] Verify the unified editor on a trial channel. Preview a draft, reload saved settings, test SponsorBlock inheritance and check that bulk protection preserves assigned profiles and overrides.
-- [ ] Surface existing tag and category suggestions when adding or editing channels. Explain each match and require approval by default. Allow optional automatic assignment and opt-in AI suggestions later. Preserve overrides unless a change is confirmed.
+- [x] Explain [profile suggestions](docs/channel-policies.md#review-a-profile-suggestion) when subscribing or editing a channel. Keep overrides in the suggested draft and require an explicit save.
 - [x] On channel detail pages, open the creator’s YouTube channel in a new tab from either the avatar or channel name. Keep library navigation internal elsewhere.
-- [ ] Investigate unknown subscriber counts on Many A True Nerd and similar channels. Compare source, stored metadata and API responses. Keep the last verified count with its date and distinguish missing counts from a genuine zero.
+- [x] Check [subscriber counts](docs/library.md#subscriber-counts) against the matching public channel header when the extractor omits them. Distinguish verified zero, unknown and last known. Preserve the original observation date when available.
 - [x] Show direct HTTPS store, merch, Patreon, membership and other recognized support links from channel descriptions beside the channel name. Show the destination host and keep referral parameters.
-- [ ] Check whether YouTube supplies additional creator links and Store tabs outside descriptions. Use only creator-published destinations and verify on the trial library.
+- [x] Include matching YouTube Store tabs and recognized creator links from the public header. Never construct a storefront from the channel name.
+
+#### Trial deployment checks
+
+Local checks covered a 500-upload selection, two simulated 5,000-upload inventories, playlist priority with rotation on and off, queue recovery after restarting the application process and deletion exclusions after copying indexes. The isolated trial used Elasticsearch 9.5.5, Redis and a temporary library. Browser checks used sample API responses. A live transfer through a deployment still needs verification.
+
+- [ ] Verify [playlist priority](docs/channel-order.md#subscribed-playlist-priority) on a trial queue with rotation on and off. Check an existing pending video, a new addition, an unrelated upload and two overlapping subscriptions.
+- [ ] Verify the edited **Up next** order across a deployment. Check that a removed selection stays pending at regular priority and that an interrupted request runs again without creating a duplicate.
+- [ ] Verify a large inventory against the trial library. Compare a channel with a shallow scan limit and an unsubscribed channel. Confirm queue counts and subscriptions stay unchanged.
+- [ ] Run the [selective download deployment checks](docs/channel-policies.md#deployment-checks) on a capped gaming channel, a channel with a date cutoff and a playlist containing a deleted video. Verify restart and index rebuild on a test copy.
+- [ ] Verify future-only discovery on a subscribed trial channel. Compare a same-day upload from before activation with a later upload. Confirm the saved start time survives a restart.
+- [ ] Verify the unified editor on a trial channel. Preview a draft, reload saved settings, test SponsorBlock inheritance and check that bulk protection preserves assigned profiles and overrides. Try a profile suggestion with an existing override. Cancel, then save and reload to compare the results.
+- [ ] Reindex Many A True Nerd and a channel with a Store tab on the trial library. Compare the public header, indexed subscriber count, API response and channel page. Check the link destination and observation date.
 
 ### UI Phase 3. Playlists and synchronization
 
@@ -131,24 +139,25 @@ This milestone has its own phase numbers, independent of the playback and catalo
 - [x] Built-in library metrics, duplicate scans by size and SHA-256, and small in-memory compression samples.
 - [x] Optional MP4 metadata and artwork embedding. GHCR builds, image identification and Trivy reporting.
 
-## Sidebar candidate · Channel policies
+## Channel policies and retention
 
 See [Channel profiles and archive protection](docs/channel-policies.md) for setup and rollback.
 
 - [x] Create, edit, duplicate and reset reusable profiles. Assign them individually or in batches. Preserve original settings and allow channel overrides.
 - [x] Filter channel subscription scans by age, newest count, video type, duration, title, indexed playlists, local watched status and known membership restrictions. Preview uploads and select quality or audio formats.
 - [x] Offer manual imports, global scheduling and narrower channel windows. Gaming starts with the last 30 days of uploads, a 90-day retention review and up to 1080p.
-- [x] Start general retention at Keep everything. Review by age, watched date, count or size. Protect channels from automatic watched cleanup independently from Library.
+- [x] Start general retention at Keep everything. Review by age, watched date, count or size. Protect channels from automatic watched cleanup individually or in bulk.
 
 ### Next checks and improvements
 
 - [ ] Run the acceptance test below with a real library. Verify existing overrides, overnight results, archive protection and daylight saving transitions.
-- [ ] Show effective defaults and scan coverage, support a fixed start date and explicit backfill, and track the last successful scan. Handle premieres, featured uploads and upcoming events.
+- [ ] Track the last successful subscription scan separately from the inventory report. Handle premieres, featured uploads and upcoming events.
 - [ ] Show matched rules, estimated bytes and access problems. Distinguish missing sign-in, expired sessions, missing entitlement, private, unavailable and temporary failures.
 - [ ] Offer explicit ignore for watched items separately from skipping. Offer both video and audio together, with fallback controls.
 - [ ] Preview bulk changes, next opening times and schedule conflicts. Add weekday and weekend windows and peak speed caps.
 - [ ] Show protected storage over budget, add pin and favorite controls and estimate recoverable bytes. Keep cleanup separate from imports. Require explicit confirmation before enabling scheduled deletion.
-- [ ] Keep a deletion and ignore history keyed by provider and source ID. Prevent automatic re-downloads, with an explicit restore or re-download action.
+- [ ] Combine saved deletion exclusions and ignored items into one history with explicit restore actions.
+- [ ] Evaluate opt-in automatic profile assignment and AI suggestions. Keep manual approval as the default.
 - [ ] Offer a recoverable trash period, show its disk use and record final removal. Clean up only sidecars owned by ChannelVault.
 
 **First acceptance test.** Subscribe to a channel with 500 videos. Select its newest 30 qualifying uploads, of which 12 are saved and 3 queued. The preview should offer 15 new downloads. Repeat the scan after queuing and get zero new entries. Older saved files stay in place until retention is reviewed separately.
@@ -156,7 +165,7 @@ See [Channel profiles and archive protection](docs/channel-policies.md) for setu
 ## Support creators across platforms
 
 - [ ] Show **Watch original** and **Support creator** on videos and channels. Let a creator have multiple destinations, including [YouTube memberships](https://support.google.com/youtube/answer/14915302?hl=en-GB), Patreon, stores and merchandise, paid posts, tips and other platform links. Open the official destination for payment. Keep this separate from funding ChannelVault.
-- [ ] Discover creator-published HTTPS links in source metadata. Show the destination and provenance for review, allow corrections and never guess a Patreon page from a name. Key each creator account by provider and stable account ID. Require confirmation to associate accounts across providers.
+- [ ] Extend channel support links to other providers. Show provenance for review, allow corrections and never guess a Patreon page from a name. Key each creator account by provider and stable account ID. Require confirmation to associate accounts across providers.
 - [ ] Give each platform its own supported actions and permissions. Keep local favorites private. Only submit a like after an explicit user action on an authorized account. [YouTube API ratings](https://developers.google.com/youtube/data/reference/rest/v3/videos/rate) update personal ratings and the Likes playlist without increasing the public count. Offer the original page for public engagement.
 - [ ] Never simulate views, send automatic likes or promise revenue from local playback. Support user-controlled history imports per platform. Start with a Google Takeout export because [YouTube Data API history access is restricted](https://developers.google.com/youtube/v3/revision_history).
 

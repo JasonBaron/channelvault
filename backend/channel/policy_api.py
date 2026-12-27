@@ -29,6 +29,7 @@ from common.views_base import AdminOnly, ApiBaseView
 from django.core import signing
 from django.utils import timezone
 from download.src.channel_order import overview
+from requests.exceptions import RequestException
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from task.src.download_window import download_window
@@ -165,6 +166,24 @@ class PolicyView(ApiBaseView):
     permission_classes = [IsAuthenticated, AdminOnly]
 
     def get(self, request):
+        if cid := request.query_params.get("suggestion"):
+            from stats.src import processing
+            from stats.src.processing_groups import channel_suggestion
+
+            try:
+                channel = get_channel(cid)
+                with processing.state(write=False) as state:
+                    groups = state["plan"]["groups"]
+                suggestion = channel_suggestion(
+                    channel, groups, read_book()["profiles"]
+                )
+                return Response(
+                    suggestion, headers={"Cache-Control": "private, no-store"}
+                )
+            except (ValueError, RequestException, OSError, KeyError):
+                return Response(
+                    {"error": "Profile suggestions unavailable."}, status=400
+                )
         if request.query_params.get("exclusions") == "1":
             entries = admission.exclusions().order_by("-pk")
             if cid := request.query_params.get("channel"):

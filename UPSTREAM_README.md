@@ -1,5 +1,5 @@
 ![Tube Archivist](assets/tube-archivist-front.jpg?raw=true "Tube Archivist Banner")
-[*more screenshots and video*](SHOWCASE.MD)
+[*more screenshots and video*](UPSTREAM_SHOWCASE.MD)
 
 <div align="center">
 <a href="https://hub.docker.com/r/bbilly1/tubearchivist" target="_blank"><img src="https://tiles.tilefy.me/t/tubearchivist-docker.png" alt="tubearchivist-docker" title="Tube Archivist Docker Pulls" height="50" width="190"/></a>

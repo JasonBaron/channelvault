@@ -1,7 +1,8 @@
+import type { ChannelType } from '../pages/Channels';
 import { Link } from 'react-router-dom';
 import Routes from '../configuration/routes/RouteList';
 import updateChannelSubscription from '../api/actions/updateChannelSubscription';
-import FormattedNumber from './FormattedNumber';
+import SubscriberCount from './SubscriberCount';
 import Button from './Button';
 import ChannelIcon from './ChannelIcon';
 import creatorLinks from '../functions/creatorLinks';
@@ -9,7 +10,7 @@ import './ChannelOverview.css';
 import useIsAdmin from '../functions/useIsAdmin';
 
 type ChannelOverviewProps = {
-  channelPage?: { description?: string | null };
+  channelPage?: { description?: string | null; observation?: ChannelType['channel_observation'] };
   channelId: string;
   channelname: string;
   channelSubs: number | null;
@@ -28,7 +29,7 @@ const ChannelOverview = ({
   setRefresh,
 }: ChannelOverviewProps) => {
   const isAdmin = useIsAdmin();
-  const links = creatorLinks(channelPage?.description);
+  const links = creatorLinks(channelPage?.description, channelPage?.observation?.links);
   const youtube = 'https://www.youtube.com/channel/' + encodeURIComponent(channelId);
   const icon = <ChannelIcon channelId={channelId} channelThumbUrl={channelThumbUrl} />;
 
@@ -65,12 +66,7 @@ const ChannelOverview = ({
             )}
           </h3>
 
-          {channelSubs ? (
-            <FormattedNumber text="Subscribers:" number={channelSubs} />
-          ) : (
-            <p>Subscribers unknown</p>
-          )}
-
+          <SubscriberCount count={channelSubs} observation={channelPage?.observation} />
           {isAdmin && (
             <>
               {channelSubscribed ? (
@@ -100,7 +96,7 @@ const ChannelOverview = ({
         </div>
         {links.length > 0 && (
           <div className="cv-creator-links">
-            <small>From the channel description</small>
+            <small>From the creator’s YouTube channel</small>
             {links.map(link => (
               <a
                 key={link.href}
