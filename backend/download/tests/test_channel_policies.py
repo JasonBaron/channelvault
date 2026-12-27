@@ -34,6 +34,139 @@ def assign(profile="gaming", cid=CID, **kw):
     return action("assign", profile=profile, channel=cid, overrides=kw)
 
 
+def follow(enabled):
+    return action(
+        "assign", profile="", channel=CID, overrides={}, future_only=enabled
+    )
+
+
+def test_follow_start_is_server_owned_and_per_channel():
+    with patch.object(p.timezone, "now") as clock:
+        clock.return_value.timestamp.return_value = NOW
+        book = follow(True)
+        assert p.assigned(book, CID)
+        assert p.scan_rules(p.read_book(), CID)["follow_since"] == NOW
+        assert "follow_since" not in p.scan_rules(book, OTHER)
+        clock.return_value.timestamp.return_value = NOW + 60
+        follow(True)
+        assign("gaming", limit=5)
+        book = action("apply", channels=[CID, OTHER], profile="news")
+        assert p.scan_rules(book, CID)["follow_since"] == NOW
+        assert p.scan_rules(book, CID)["limit"] == 5
+        assert "follow_since" not in p.scan_rules(book, OTHER)
+        assert "follow_since" not in p.effective(book, CID)
+        assert not p.assigned(follow(False), CID)
+        assert p.scan_rules(follow(True), CID)["follow_since"] == NOW + 60
+    with pytest.raises(p.InputError):
+        follow("false")
+    with pytest.raises(p.InputError):
+        assign(follow_since=1)
+
+
+def test_follow_without_profile_selects_channel_policy_scan():
+    book = follow(True)
+    q = object.__new__(PendingList)
+    q.task = None
+    q.youtube_ids = [
+        dict(type="channel", url=CID, vid_type=Kind.VIDEOS, limit=10)
+    ]
+    q.all_pending = q.all_videos = q.all_ignored = []
+    q._group_policies()
+    rules, _ = q.policy_groups[CID]
+    assert rules["follow_since"] == book["links"][CID]["follow_since"]
+
+
+def test_future_preview_and_scan_confirm_dates_without_backfill():
+    since = 1700000000
+    entries = [
+        dict(id=name, vid_type="videos", timestamp=estimate)
+        for name, estimate in (
+            ("before", since + 30),
+            ("at", since),
+            ("after", since - 1800),
+            ("after", since),
+            ("missing", since + 10),
+            ("other", since + 50),
+            ("old", since - 90000),
+            ("undated", None),
+            ("deleted", since + 20),
+        )
+    ]
+    actual = {
+        "before": since - 1,
+        "at": since,
+        "after": since + 1,
+        "other": since + 5,
+    }
+
+    def verify(url):
+        key = url.split("=")[1]
+        return {
+            "id": key,
+            "channel_id": OTHER if key == "other" else CID,
+            "timestamp": actual.get(key),
+        }, None
+
+    with (
+        patch.object(s, "get_last_channel_videos", return_value=entries),
+        patch.object(s, "YtWrap") as wrap,
+        patch.object(
+            policy_api,
+            "get_channel",
+            return_value={"channel_tabs": ["videos"]},
+        ),
+        patch.object(policy_api, "IndexPaginate") as page,
+        patch.object(
+            policy_api.admission, "excluded_ids", return_value={"deleted"}
+        ),
+        patch.object(policy_api, "AppConfig") as config,
+        patch.object(p.timezone, "now") as clock,
+    ):
+        page.return_value.get_results.return_value = []
+        config.return_value.config = {"subscriptions": {"channel_size": 10}}
+        clock.return_value.timestamp.return_value = since
+        wrap.return_value.extract.side_effect = verify
+        draft = policy_api.preview(
+            p.read_book(),
+            dict(
+                action="preview", channel=CID, rules=p.BASE, future_only=True
+            ),
+        )
+        assert p.read_book()["revision"] == 0
+        assert wrap.return_value.extract.call_count == 5
+        assert wrap.call_args.args[0]["skip_download"]
+        assert wrap.call_args.args[0]["simulate"]
+        book = follow(True)
+        chosen, report = s.discover(
+            CID,
+            [(Kind.VIDEOS, 10)],
+            {},
+            p.scan_rules(book, CID),
+            s.catalog([], [], [], ["deleted"]),
+        )
+        assert report == draft
+        assert [(i["id"], i["timestamp"]) for i in chosen] == [
+            ("after", since + 1)
+        ]
+        assert [r["id"] for r in report if r["reason"] == "New"] == ["after"]
+        assert (
+            policy_api.newest(
+                book,
+                dict(
+                    action="newest", channel=CID, count=10, future_only=False
+                ),
+            )["rows"]
+            == report
+        )
+        wrap.reset_mock()
+        normal = policy_api.preview(
+            book, dict(action="preview", channel=CID, future_only=False)
+        )
+        assert len([row for row in normal if row["reason"] == "New"]) > 1
+        wrap.assert_not_called()
+        assert p.scan_rules(p.read_book(), CID)["follow_since"] == since
+
+
 def test_gaming_and_general():
     book = assign()
     rules = p.effective(book, CID)

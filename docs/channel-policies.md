@@ -10,6 +10,20 @@ Start with one subscribed channel. You need an administrator account to make the
 
 **Download order** counts pending items without errors separately from those with errors. A channel can have zero ready items and still have failed downloads under **Needs attention**. **Subscribers unknown** means no positive count is available. Older records used zero for missing counts.
 
+## Download all missing
+
+Open a YouTube playlist and select **Download all missing** to check the full indexed playlist, including entries outside the visible page. Refresh the playlist first if its membership changed. The button skips saved, pending, ignored and excluded videos and checks repeated entries once. It works on subscribed and unsubscribed playlists.
+
+Follow the job to see how many videos entered the regular queue. Unavailable videos and uploader limits can reduce that count. The action leaves subscription settings, **Up next** and download windows unchanged.
+
+## Follow only future uploads
+
+Open **Channels → select a channel → About**, check **Follow only future uploads** and select **Save channel policy**. The server records the start time for this channel. Previewing an unsaved switch uses the current time. Saving other settings, changing profiles and restarting preserve the original time. Saving with the switch off allows older matching uploads again. Re-enabling it starts a new period.
+
+Channel subscription scans, **Preview uploads** and **Download newest videos once** use this boundary alongside the existing filters, limits and scan depth. ChannelVault checks publication times for recent candidates because channel tabs can show rounded dates. This can make scans slower. It skips new candidates without a usable date or a confirmed timestamp later than the start. A direct video import or independent playlist subscription can still add an older video.
+
+This option does not subscribe the channel or change its schedule. Existing files, pending downloads, ignored items and deletion exclusions stay in place.
+
 ## Try a profile
 
 1. In **Settings → Application → Channel profiles**, choose a reusable profile. Edit it, duplicate it or create your own. Reset restores a built-in to its factory rules and a custom profile to the version you first saved. Remove a custom profile only after detaching it from every channel.

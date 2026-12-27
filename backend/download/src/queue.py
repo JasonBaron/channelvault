@@ -216,7 +216,7 @@ class PendingList(PendingIndex):
 
     def _group_policies(self):
         """Merge enabled tabs before counting the newest matches."""
-        from channel.src.policies import assigned, effective, read_book
+        from channel.src.policies import assigned, read_book, scan_rules
         from channel.src.selection import catalog
 
         book = read_book()
@@ -227,7 +227,7 @@ class PendingList(PendingIndex):
             if not assigned(book, cid):
                 jobs.append(entry)
                 continue
-            rules = effective(book, cid)
+            rules = scan_rules(book, cid)
             if rules["schedule"]["mode"] == "manual":
                 record(self.task, "manual_only", item=cid)
                 continue

@@ -27,7 +27,12 @@ type Rules = {
   schedule: { mode: string; start: string; end: string };
 };
 type Profile = { name: string; rules: Rules };
-type Binding = { profile?: string; overrides?: Partial<Rules>; archive?: boolean };
+type Binding = {
+  profile?: string;
+  overrides?: Partial<Rules>;
+  archive?: boolean;
+  follow_since?: number;
+};
 type Book = {
   revision: number;
   inventory?: { saved?: number; queued?: number };
@@ -690,6 +695,7 @@ function ChannelEditor({
   const link = book.links[id] || {};
   const [profile, setProfile] = useState(link.profile || '');
   const [overrides, setOverrides] = useState<Partial<Rules>>(link.overrides || {});
+  const [futureOnly, setFutureOnly] = useState(!!link.follow_since);
   const [preview, setPreview] = useState<Row[]>();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -697,6 +703,7 @@ function ChannelEditor({
   const rules = { ...source, ...overrides };
   const { saved, queued } = book.inventory ?? {};
   const dirty =
+    futureOnly !== !!link.follow_since ||
     profile !== (link.profile || '') ||
     JSON.stringify(overrides) !== JSON.stringify(link.overrides || {});
   function choose(key: string) {
@@ -718,7 +725,12 @@ function ChannelEditor({
     setError('');
     setBusy(true);
     try {
-      const result = await request<{ rows: Row[] }>({ action, channel: id, rules });
+      const result = await request<{ rows: Row[] }>({
+        action,
+        channel: id,
+        rules,
+        future_only: futureOnly,
+      });
       setPreview(result.rows);
     } catch (err) {
       setError(message(err));
@@ -780,6 +792,41 @@ function ChannelEditor({
           {describe(rules.retention ?? book.retention)}. Switching profiles clears these overrides
           on save. Original channel settings below are preserved.
         </p>
+        <label className="cvp-check">
+          <input
+            type="checkbox"
+            checked={futureOnly}
+            onChange={e => {
+              setFutureOnly(e.target.checked);
+              setPreview(undefined);
+              setError('');
+            }}
+          />
+          Follow only future uploads
+        </label>
+        {futureOnly ? (
+          <p>
+            {link.follow_since
+              ? 'Following uploads published after ' +
+                new Date(link.follow_since * 1000).toLocaleString(undefined, {
+                  timeZone: book.zone,
+                }) +
+                ' (' +
+                book.zone +
+                ').'
+              : 'Starts when you save. Preview uses the current time.'}{' '}
+            Scans and previews skip uploads without a confirmed publication time. Saved and queued
+            videos stay in place.{' '}
+            {!subscribed && 'Subscribe to this channel to enable automatic scans.'}
+            {subscribed &&
+              rules.schedule.mode === 'manual' &&
+              'Manual imports only is still enabled.'}
+          </p>
+        ) : link.follow_since ? (
+          <p>After saving, the next scan can queue older uploads that match your other filters.</p>
+        ) : (
+          <p>Skip the existing catalog and follow new uploads from the time you save.</p>
+        )}
         <Fields key={profile} rules={rules} change={change} book={book} />
         <div className="cvp-actions">
           <button type="button" onClick={() => choose(profile)}>
@@ -793,6 +840,7 @@ function ChannelEditor({
             onClick={() => {
               setProfile(link.profile || '');
               setOverrides(link.overrides || {});
+              setFutureOnly(!!link.follow_since);
               setPreview(undefined);
             }}
           >
@@ -803,7 +851,13 @@ function ChannelEditor({
             className="cvp-save"
             disabled={!dirty}
             onClick={async () => {
-              const result = await save({ action: 'assign', channel: id, profile, overrides });
+              const result = await save({
+                action: 'assign',
+                channel: id,
+                profile,
+                overrides,
+                future_only: futureOnly,
+              });
               if (result) setPreview(undefined);
             }}
           >

@@ -14,8 +14,8 @@ from channel.src.policies import (
     effective,
     read_book,
     require,
+    scan_rules,
     update,
-    validate,
 )
 from channel.src.remote_query import (
     ScanUnavailable,
@@ -48,7 +48,8 @@ def get_channel(cid):
 def preview(book, data):
     cid = data.get("channel")
     doc = get_channel(cid)
-    rules = effective(book, cid)
+    draft = None if data["action"] == "newest" else data
+    rules = scan_rules(book, cid, draft)
     if data["action"] == "newest":
         count = data.get("count")
         require(
@@ -56,8 +57,6 @@ def preview(book, data):
             "Choose 1 to 500 uploads.",
         )
         rules["limit"] = min(count, rules["limit"] or count)
-    else:
-        rules = validate(data.get("rules", rules))
     saved = IndexPaginate(
         "ta_video",
         {

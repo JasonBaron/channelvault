@@ -20,6 +20,11 @@ urlpatterns = [
         name="api-custom-playlist",
     ),
     path(
+        "<slug:playlist_id>/missing/",
+        views.PlaylistMissingView.as_view(),
+        name="api-playlist-missing",
+    ),
+    path(
         "<slug:playlist_id>/",
         views.PlaylistApiView.as_view(),
         name="api-playlist",

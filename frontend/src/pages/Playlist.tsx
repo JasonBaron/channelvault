@@ -30,7 +30,7 @@ import loadVideoListByFilter, {
 } from '../api/loader/loadVideoListByPage';
 import useIsAdmin from '../functions/useIsAdmin';
 import { useUserConfigStore } from '../stores/UserConfigStore';
-import { ApiResponseType } from '../functions/APIClient';
+import APIClient, { ApiResponseType } from '../functions/APIClient';
 import NotFound from './NotFound';
 import updatePlaylistSortOrder from '../api/actions/updatePlaylistSortOrder';
 import { useFilterBarTempConf } from '../stores/FilterbarTempConf';
@@ -40,6 +40,51 @@ export type VideoResponseType = {
   data?: VideoType[];
   paginate?: PaginationType;
 };
+
+function DownloadMissing({ id }: { id: string }) {
+  const [busy, setBusy] = useState(false);
+  const [job, setJob] = useState('');
+  const [notice, setNotice] = useState('');
+  async function queueMissing() {
+    if (busy || job) return;
+    setBusy(true);
+    setNotice('');
+    try {
+      const result = await APIClient<{ task_id: string; count: number }>(
+        '/api/playlist/' + encodeURIComponent(id) + '/missing/',
+        { method: 'POST' },
+      );
+      if (result.status === 204) {
+        setNotice('No missing videos to queue in the indexed playlist.');
+      } else if (result.status === 202 && result.data?.task_id) {
+        setJob(result.data.task_id);
+        setNotice(
+          'Checking ' +
+            result.data.count +
+            (result.data.count === 1 ? ' missing video.' : ' missing videos.'),
+        );
+      } else {
+        setNotice(result.error?.error || 'Couldn’t check this playlist. Try again.');
+      }
+    } catch {
+      setNotice('Couldn’t confirm the request. Check Jobs before retrying.');
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div>
+      <Button type="button" disabled={busy || !!job} onClick={queueMissing}>
+        {busy ? 'Checking playlist…' : 'Download all missing'}
+      </Button>
+      <p role="status">
+        {notice ||
+          'Adds missing videos from the full indexed playlist to the regular queue. Skips ignored and excluded videos.'}{' '}
+        {job && <Link to={Routes.Jobs + '?job=' + job}>View job</Link>}
+      </p>
+    </div>
+  );
+}
 
 const Playlist = () => {
   const { playlistId } = useParams();
@@ -185,6 +230,9 @@ const Playlist = () => {
                       />
                     )}
                   </p>
+                  {isAdmin && playlist.playlist_type === 'regular' && (
+                    <DownloadMissing key={playlist.playlist_id} id={playlist.playlist_id} />
+                  )}
                   {playlist.playlist_active && (
                     <p>
                       Youtube:{' '}

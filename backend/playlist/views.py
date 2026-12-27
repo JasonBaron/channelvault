@@ -1,11 +1,14 @@
 """all playlist API views"""
 
+import re
 import uuid
 
+from channel.src.admission import excluded_ids
 from common.serializers import (
     AsyncTaskResponseSerializer,
     ErrorResponseSerializer,
 )
+from common.src.es_connect import ElasticWrap
 from common.views_base import AdminWriteOnly, ApiBaseView
 from drf_spectacular.utils import OpenApiResponse, extend_schema
 from playlist.serializers import (
@@ -20,8 +23,9 @@ from playlist.serializers import (
 )
 from playlist.src.index import YoutubePlaylist
 from playlist.src.query_building import QueryBuilder
+from requests.exceptions import RequestException
 from rest_framework.response import Response
-from task.tasks import subscribe_to
+from task.tasks import extrac_dl, subscribe_to
 from user.src.user_config import UserConfig
 
 
@@ -188,6 +192,90 @@ class PlaylistCustomApiView(ApiBaseView):
         response_serializer = PlaylistSerializer(playlist.json_data)
 
         return Response(response_serializer.data)
+
+
+class PlaylistMissingView(ApiBaseView):
+    """Queue the indexed playlist once without changing its subscription."""
+
+    search_base = "ta_playlist/_doc/"
+    permission_classes = [AdminWriteOnly]
+
+    @staticmethod
+    def missing(entries):
+        # Cached downloaded flags can lag behind a save or a deletion.
+        ids = list(
+            dict.fromkeys(
+                row["youtube_id"]
+                for row in entries
+                if isinstance(row, dict)
+                and isinstance(row.get("youtube_id"), str)
+                and re.fullmatch(r"[A-Za-z0-9_-]{11}", row["youtube_id"])
+            )
+        )
+        skip = excluded_ids(ids)
+        for start in range(0, len(ids), 500):
+            batch = ids[start : start + 500]
+            docs = [
+                {"_index": index, "_id": vid}
+                for vid in batch
+                for index in ("ta_video", "ta_download")
+            ]
+            result, status = ElasticWrap("_mget?_source=false").post(
+                {"docs": docs}
+            )
+            hits = result.get("docs", [])
+            if status != 200 or len(hits) != len(docs):
+                return None
+            for expected, hit in zip(docs, hits):
+                if (
+                    hit.get("_id") != expected["_id"]
+                    or type(hit.get("found")) is not bool
+                ):
+                    return None
+                if hit["found"]:
+                    skip.add(hit["_id"])
+        return [vid for vid in ids if vid not in skip]
+
+    @extend_schema(
+        request=None, responses={202: AsyncTaskResponseSerializer(), 204: None}
+    )
+    def post(self, request, playlist_id):
+        """Check all indexed entries, including those outside the current page."""
+        try:
+            self.get_document(playlist_id)
+            if self.status_code == 404:
+                return Response({"error": "Playlist not found."}, status=404)
+            if self.status_code != 200 or not self.response:
+                return Response(
+                    {"error": "Could not read playlist."}, status=503
+                )
+            if self.response.get("playlist_type") != "regular":
+                return Response(
+                    {"error": "Select a YouTube playlist."}, status=400
+                )
+            ids = self.missing(self.response.get("playlist_entries") or [])
+        except RequestException:
+            ids = None
+        if ids is None:
+            return Response(
+                {"error": "Could not verify missing videos."}, status=503
+            )
+        if not ids:
+            return Response(status=204)
+        # The worker checks saved, queued, ignored and excluded IDs again
+        # and applies the actual uploader's channel limit.
+        job = extrac_dl.delay(
+            [{"type": "video", "url": vid, "vid_type": None} for vid in ids],
+            auto_start=False,
+        )
+        return Response(
+            {
+                "task_id": job.id,
+                "message": "Checking missing videos.",
+                "count": len(ids),
+            },
+            status=202,
+        )
 
 
 class PlaylistApiView(ApiBaseView):

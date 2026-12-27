@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 from channel.src.remote_query import get_last_channel_videos
 from common.src.env_settings import EnvironmentSettings
 from common.src.es_connect import IndexPaginate
+from download.src.yt_dlp_base import YtWrap
 
 
 def timestamp(value):
@@ -45,23 +46,38 @@ def match_title(title, words):
     )
 
 
-def reason(p, item, local, when, now, cutoff):
-    if item.get("live_status") in ("is_live", "is_upcoming") or when > now:
+def access_reason(p, item):
+    if item.get("live_status") in ("is_live", "is_upcoming"):
         return "Upcoming or live"
     access = item.get("availability")
     if access in ("private", "needs_auth"):
         return "Access required"
     if access in ("subscriber_only", "premium_only") and not p["members"]:
         return "Members only"
+    return ""
+
+
+def reason(p, item, local, when, now, cutoff):
+    if when > now:
+        return "Upcoming or live"
+    if issue := access_reason(p, item):
+        return issue
     if p["skip_watched"] and (local.get("player") or {}).get("watched"):
         return "Already watched"
+    if since := p.get("follow_since"):
+        if skipped := content_reason(p, item, local):
+            return skipped
+        if not when:
+            return "Upload time unavailable"
+        if when <= since:
+            return "Published before following"
     if (p["days"] or cutoff is not None) and not when:
         return "Unknown upload date"
     if cutoff is not None and when < cutoff:
         return "Before publication cutoff"
     if p["days"] and now - when > p["days"] * 86400:
         return "Outside date range"
-    return content_reason(p, item, local)
+    return "" if p.get("follow_since") else content_reason(p, item, local)
 
 
 def content_reason(p, item, local):
@@ -95,6 +111,8 @@ def choose(p, items, known, now=None, channel=None):
         seen.add(key)
         local = known.get(key, {})
         when = published(entry, local)
+        if p.get("follow_since") and not local:
+            when = timestamp(entry.get("timestamp"))
         rows.append((when, entry, local))
     rows.sort(key=lambda entry: -entry[0])
     chosen = []
@@ -159,7 +177,58 @@ def discover(channel, queries, config, rules, known, stopped=lambda: False):
     if rules["playlists"]:
         ids = playlist_members(channel, rules["playlists"])
         items = [item for item in items if item.get("id") in ids]
+    if rules.get("follow_since"):
+        items = confirm_upload_times(
+            channel, items, known, rules, config, stopped
+        )
     return choose(rules, items, known, channel=channel)
+
+
+def confirm_upload_times(channel, items, known, rules, config, stopped):
+    """Flat tabs round dates. Confirm new candidates before applying limits."""
+    since = rules["follow_since"]
+    checked = set()
+    result = []
+    for item in items:
+        if stopped():
+            return []
+        key = item.get("id")
+        if not key or key in checked:
+            continue
+        checked.add(key)
+        if key in known:
+            result.append(item)
+            continue
+        estimate = timestamp(item.get("timestamp")) or published(item, {})
+        # A same-day relative date can predate the actual upload by hours.
+        # Never accept an estimated time alone as proof of a new upload.
+        when = estimate if estimate < since - 86400 else 0
+        if (
+            estimate
+            and not when
+            and not access_reason(rules, item)
+            and not content_reason(rules, item, {})
+        ):
+            info, _ = YtWrap(
+                {"skip_download": True, "simulate": True, "noplaylist": True},
+                config,
+            ).extract(f"https://www.youtube.com/watch?v={key}")
+            if (
+                info
+                and info.get("id") == key
+                and info.get("channel_id") == channel
+            ):
+                when = timestamp(info.get("timestamp"))
+                item = {
+                    **item,
+                    **{
+                        k: info[k]
+                        for k in ("live_status", "availability")
+                        if info.get(k)
+                    },
+                }
+        result.append({**item, "timestamp": when})
+    return result
 
 
 def playlist_members(channel, names):

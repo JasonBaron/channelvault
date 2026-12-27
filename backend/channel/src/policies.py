@@ -184,7 +184,30 @@ def effective(book, channel):
 
 def assigned(book, channel):
     link = book["links"].get(channel, {})
-    return bool(link.get("profile") or link.get("overrides"))
+    return bool(
+        link.get("profile")
+        or link.get("overrides")
+        or link.get("follow_since")
+    )
+
+
+def follow_since(book, channel, data):
+    """Only the server sets the start time. Draft previews never save it."""
+    since = book["links"].get(channel, {}).get("follow_since")
+    enabled = data.get("future_only", bool(since))
+    require(type(enabled) is bool)
+    if enabled:
+        return since or int(timezone.now().timestamp())
+    return None
+
+
+def scan_rules(book, channel, draft=None):
+    """Keep per-channel start times independent of reusable profiles."""
+    rules = effective(book, channel)
+    if draft and "rules" in draft:
+        rules = validate(draft["rules"])
+    since = follow_since(book, channel, draft or {})
+    return {**rules, "follow_since": since} if since else rules
 
 
 def archived(book, channel):
@@ -233,6 +256,11 @@ def change_link(book, data):
         require(
             isinstance(overrides, dict) and overrides.keys() <= BASE.keys()
         )
+        since = follow_since(book, channel, data)
+        if since:
+            link["follow_since"] = since
+        else:
+            link.pop("follow_since", None)
         link.update(profile=profile, overrides=overrides)
         validate(effective(book, channel))
     if not assigned(book, channel) and not archived(book, channel):
