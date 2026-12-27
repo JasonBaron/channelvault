@@ -20,3 +20,24 @@ class VideoRating(models.Model):
                 fields=("user", "video_id"), name="unique_video_rating"
             )
         ]
+
+
+class PlexPlayback(models.Model):
+    """Latest observation, never an increment or a retention signal."""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE
+    )
+    video_id = models.CharField(max_length=11)
+    plays = models.PositiveIntegerField(default=0)
+    offset_ms = models.PositiveBigIntegerField(default=0)
+    last_viewed = models.PositiveBigIntegerField(default=0)
+    rating = models.CharField(max_length=7, blank=True)
+    ignore_vote = models.BooleanField(default=False)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=("user", "video_id"), name="unique_plex_playback"
+            )
+        ]

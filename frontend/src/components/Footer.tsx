@@ -38,6 +38,10 @@ const Footer = () => {
             GitHub
           </a>{' '}
           ·{' '}
+          <a href="https://www.reddit.com/r/ChannelVault/" target="_blank" rel="noreferrer">
+            r/ChannelVault
+          </a>{' '}
+          ·{' '}
           <a href={supportUrl} target="_blank" rel="noreferrer">
             JeTreL Labs
           </a>

@@ -10,7 +10,7 @@ from common.views_base import AdminWriteOnly, ApiBaseView
 from drf_spectacular.utils import OpenApiResponse, extend_schema
 from playlist.src.index import YoutubePlaylist
 from rest_framework.response import Response
-from video.models import VideoRating
+from video.models import PlexPlayback, VideoRating
 from video.serializers import (
     CommentItemSerializer,
     PlayerSerializer,
@@ -103,6 +103,11 @@ class VideoApiView(ApiBaseView):
             )
         video["my_rating"] = (
             VideoRating.objects.filter(user=request.user, video_id=video_id)
+            .values_list("rating", flat=True)
+            .first()
+            or PlexPlayback.objects.filter(
+                user=request.user, video_id=video_id, ignore_vote=False
+            )
             .values_list("rating", flat=True)
             .first()
             or "none"
@@ -325,6 +330,7 @@ class VideoRatingView(ApiBaseView):
         rating = data.validated_data["rating"]
         key = {"user": request.user, "video_id": video_id}
         if rating == "none":
+            PlexPlayback.objects.filter(**key).update(ignore_vote=True)
             VideoRating.objects.filter(**key).delete()
         else:
             from video.src.comments import video_fields

@@ -3,8 +3,14 @@
 from django.urls import path
 from playlist import views
 from playlist.management_api import RemoveImportView, VisibilityView
+from playlist.sync import PlaylistSyncView
 
 urlpatterns = [
+    path(
+        "<slug:playlist_id>/sync/",
+        PlaylistSyncView.as_view(),
+        name="api-playlist-sync",
+    ),
     path(
         "<slug:playlist_id>/resume/",
         views.PlaylistResumeView.as_view(),

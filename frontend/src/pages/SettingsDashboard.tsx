@@ -190,6 +190,13 @@ function Overview() {
             {admin && <MediaAudit si={si} />}
             <div className="settings-item" id="watch">
               <h2>Watch progress by runtime</h2>
+              {watch?.plex_plays && (
+                <p>
+                  {watch.plex_plays.toLocaleString()} imported Plex plays, including repeats.
+                  Watched totals count each saved video once across ChannelVault and your Plex
+                  account.
+                </p>
+              )}
               {watch ? (
                 <div className="info-box info-box-2">
                   <WatchProgressStats watchProgressStats={watch} />

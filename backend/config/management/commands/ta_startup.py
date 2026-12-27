@@ -53,6 +53,10 @@ class Command(BaseCommand):
         self._init_app_config()
         self._snapshot_check()
         self._create_default_schedules()
+        if os.getenv("CV_PLEX_PULL") == "1":
+            from stats.src.processing import wake
+
+            wake()
         self._update_schedule_tz()
         self._set_ta_startup_time()
 

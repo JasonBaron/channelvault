@@ -357,7 +357,34 @@ def playable(source, vid):
         return False
 
 
-def apply_hit(expected, hit, states, watched):
+def sync_hit(expected, hit, states, paths):
+    """Export only verified files. Explicit exclusions always win."""
+    vid = expected["_id"]
+    # Reindexed libraries expose aliases backed by ta_video_vN, etc.
+    if not re.fullmatch(
+        expected["_index"] + r"(?:_v[0-9]+)?", hit.get("_index", "")
+    ):
+        return False
+    if not hit["found"] or states[vid] == "excluded":
+        return True
+    source = hit.get("_source")
+    if not isinstance(source, dict):
+        return False
+    if expected["_index"] == "ta_video":
+        if not playable(source, vid):
+            return False
+        paths[vid] = source["media_url"]
+        states[vid] = "saved"
+    elif source.get("status") == "ignore":
+        states[vid] = "ignored"
+    elif source.get("status") != "pending":
+        return False
+    elif states[vid] == "missing":
+        states[vid] = "queued"
+    return True
+
+
+def apply_hit(expected, hit, states, watched, sync_paths=None):
     vid = expected["_id"]
     if (
         hit.get("_id") != vid
@@ -365,6 +392,8 @@ def apply_hit(expected, hit, states, watched):
         or type(hit.get("found")) is not bool
     ):
         return False
+    if sync_paths is not None:
+        return sync_hit(expected, hit, states, sync_paths)
     if not hit["found"]:
         return True
     source = hit.get("_source") or {}
@@ -415,7 +444,9 @@ class PlaylistMissingView(ApiBaseView):
     permission_classes = [AdminWriteOnly]
 
     @staticmethod
-    def availability(entries, watched=None, *, saved_only=False):
+    def availability(
+        entries, watched=None, *, saved_only=False, sync_paths=None
+    ):
         # Queue admission uses indexed ownership even if a mount is offline.
         ids = list(
             dict.fromkeys(
@@ -430,7 +461,7 @@ class PlaylistMissingView(ApiBaseView):
         states = {vid: "excluded" if vid in skip else "missing" for vid in ids}
         indices = ("ta_video",) if saved_only else ("ta_video", "ta_download")
         path = "_mget?_source=status"
-        if watched is not None:
+        if watched is not None or sync_paths is not None:
             path += ",player.watched,channel.channel_id,media_url"
         for start in range(0, len(ids), 500):
             end = start + 500
@@ -444,7 +475,7 @@ class PlaylistMissingView(ApiBaseView):
             if status != 200 or len(hits) != len(docs):
                 return None
             for expected, hit in zip(docs, hits):
-                if not apply_hit(expected, hit, states, watched):
+                if not apply_hit(expected, hit, states, watched, sync_paths):
                     return None
         return states
 

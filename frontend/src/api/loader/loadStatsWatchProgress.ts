@@ -1,6 +1,7 @@
 import APIClient from '../../functions/APIClient';
 
 export type WatchProgressStatsType = {
+  plex_plays?: number;
   total: {
     duration: number;
     duration_str: string;

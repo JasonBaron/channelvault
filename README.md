@@ -127,6 +127,8 @@ For a podcast channel, choose **Audio only (AAC)** before downloading. To keep t
 
 The storage scan looks for identical files and tests compression on small samples. It leaves originals untouched. The sample results cannot predict savings across your library. Copying existing streams can preserve quality. Re-encoding video to make it smaller can reduce quality.
 
+ChannelVault includes an optional [Plex sync command](docs/plex.md) for ordered playlist export and personal playback imports. It starts with a preview. Scheduled playback imports are off by default.
+
 The [browser extension](https://github.com/tubearchivist/browser-extension), [Plex integration](https://github.com/tubearchivist/tubearchivist-plex) and [Jellyfin plugin](https://github.com/tubearchivist/tubearchivist-jf-plugin) are separate Tube Archivist projects. Check compatibility with your build before relying on them.
 
 ### Experiments and plans

@@ -1,8 +1,69 @@
 # ChannelVault roadmap
 
-Start with a question most people have when they subscribe to a channel. **Which uploads do I want, and how much of the channel do I want to keep?**
+ChannelVault focuses on choosing what to save, controlling storage, watching the library and keeping it recoverable across upgrades.
 
-Checked items describe the indicated branch or candidate. Test the channel policies on a sample library before promoting the branch. The remaining ideas have no release dates.
+## Alpha 1 readiness
+
+**Private trial in progress.** This review covers the Phase 3 branch through `ce982f1204f1` and the local Plex candidate. A checked implementation means the code exists here. Deployment, production data and release acceptance are tracked separately. The UI phases and playback architecture phases have independent numbering.
+
+| Area | Current evidence | Remaining decision or test |
+| --- | --- | --- |
+| CI and packaging | The pushed resume build passed Python tests and lint. The Plex candidate passed 627 backend tests and 61 frontend tests locally. | Run all release checks on the same candidate and record the image digest. |
+| Playback | Both players passed isolated resume, completion, error recovery and gap tests. | Check deployed desktop and mobile browsers for overlapping audio, wrong selection and cross-device resume. |
+| Downloads | Local recovery and queue order tests passed. An earlier overnight trial ran without a reported problem. | Interrupt an active transfer during deployment. Confirm ordering, schedule limits, exclusions and no duplicate downloads. |
+| Data and access | Local tests cover account-specific state, deletion exclusions and protected media. | Test a clean install, a restored copy, restart, rollback and a second account. Verify intentional cleanup on disposable files only. |
+| Plex | Ordered export and private playback import were tested with a simulated Plex server, Elasticsearch 9.5.5 and migrated SQLite. | Test a real Plex library with the [trial checklist](docs/plex.md#trial-checks). Keep the integration opt-in while validation is pending. |
+
+**Proposed scope.** Stabilize the shared library, queue and player for a small group of trusted testers. Keep optional integrations experimental. Broader user management, new storage backends, AI and additional providers can follow the first alpha. Record the build ID, platform, steps and result for each failed trial.
+
+## CI/CD, testing and security
+
+### Implemented
+
+- [x] Build versioned Linux AMD64 images and identify the build in the app. Keep local Portainer trials separate from [GHCR publication](.github/workflows/channelvault-ghcr.yml). Verify image identity before promoting a branch tag.
+- [x] Run [backend tests](.github/workflows/unit_tests.yml) on pushes and Python pull requests. Install the required system libraries, use Python 3.13 in CI and cache dependencies. Give tests a temporary cache root so channel locks and attempt history work without a deployed `/cache` mount.
+- [x] Run [pre-commit](.github/workflows/pre_commit.yml) across the tree with Black, isort, Flake8, codespell, ESLint and Prettier. Pin workflow actions by commit and scope workflow permissions.
+- [x] Maintain [frontend unit tests](frontend/tests), production builds and [browser regression checks](tools/check_playlist.cjs). Cover queue order, missing videos, repeated subscription changes, playback transitions and bookmark recovery.
+- [x] Configure [CodeQL and Compose validation](.github/workflows/channelvault-security.yml) for Python, JavaScript/TypeScript and Actions. Check isolated Portainer settings, pinned/local images and the NVIDIA overlay.
+- [x] Scan the built image with Trivy before GHCR publication. Require OS and Python coverage, block Critical findings and failed setuptools verification, report High findings and keep raw results for 30 days. Compare the [scan summary](.github/scan_summary.py) with an available prior report.
+- [x] Update the Python base from 3.14.8 to 3.14.11 and Django from 6.1.3 to 6.1.4 in `3565a419`. Restrict Elasticsearch routes and redirects, thumbnail sources, media paths, symlinks and unsafe backup entries in `9ed17b4c`. Maintain [security regression tests](backend/common/tests/test_security.py).
+- [x] Document signing key configuration and [private vulnerability reporting](SECURITY.md). Add [weekly Dependabot checks](.github/dependabot.yml) for pip, npm, GitHub Actions, Docker and Compose.
+- [x] Provide a separate local release kit to check the reviewed tree and image, update the Portainer stack's `CV_IMAGE` and verify the running application. This operator tooling lives outside the public repository.
+
+### Verification still required
+
+- [ ] Run CodeQL, Compose validation, the frontend tests and build, Python tests and Trivy on the exact alpha candidate. Save the SHA, image ID, digest, scan report and disposition of open findings. A local trial build does not run the GHCR publication checks.
+- [ ] Add a dedicated CI step for the frontend unit suite and TypeScript build. Include the browser smoke test with isolated fixtures. Ensure release promotion waits for all required checks on the same SHA.
+- [ ] Confirm Dependabot opens update PRs after the config reaches `develop`. Verify the public security policy link and private reporting workflow.
+- [ ] Track [Pillow GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9). Both manifests resolve to the same 13.0.0 pin. No patched release was listed at the December 27 review. Retest runtime and development installs when a fix ships and confirm both alerts close.
+- [ ] Review remaining High findings, document mitigations with review dates, and verify fixes against the distributed image. Exercise backup restore and rollback on a separate copy before promotion.
+
+**Evidence from December 27, 2026.** [Python](https://github.com/JasonBaron/channelvault/actions/runs/52169291664) and [lint](https://github.com/JasonBaron/channelvault/actions/runs/52169291632) passed on `ce982f1204f1`. The [security run](https://github.com/JasonBaron/channelvault/actions/runs/52003341584) on `5f68c8865036` and [GHCR run](https://github.com/JasonBaron/channelvault/actions/runs/51956683889) on `d2eb613c96df` cover earlier builds.
+
+The local Plex candidate passed the production frontend build, formatting, lint and migration checks. Trivy 0.76.2 scanned the backend requirements, combined Python development requirements and frontend lockfile with development dependencies. The December 27 database returned one unique Medium finding (Pillow) and no High or Critical findings in those manifests. Container OS packages and installed transitive packages still require the release image scan.
+
+## Multi-user support
+
+**Current boundary.** Multiple accounts share one media library. A separate login does not isolate all activity. Full household support is a separate milestone from hosting unrelated tenants.
+
+- [x] Support Django accounts, user preferences and permission checks for administrative actions. Keep individual playlist visibility rules, playlist bookmarks, personal votes and Plex observations account-specific.
+- [ ] Add an in-app Users page for creating and disabling accounts, resetting passwords, changing roles and revoking sessions and API tokens. Protect the last administrator.
+- [ ] Separate watch history, watched flags, Continue watching, personal playlists, favorites and recommendations by account. Preview how to assign old shared history during upgrades. Preserve the current single-user workflow.
+- [ ] Define viewer, contributor and administrator permissions for downloads, requests, shared playlist edits, reindexing, settings and deletion. Enforce them in the API and worker as well as the interface.
+- [ ] Map each Plex user to the correct ChannelVault account. Add independent credentials and schedules, conflict review and disconnect controls. The first integration supports one explicit mapping per deployment.
+- [ ] Test two simultaneous accounts and shared devices. Verify logout, direct URLs, search results, progress, ratings, hidden lists, exports and token revocation. Decide how shared retention should work before using personal activity for cleanup.
+
+## Will not do
+
+- Simulate YouTube views, send votes automatically or promise creators revenue from local playback.
+- Delete a local video because its playlist was hidden, removed or changed upstream, or because storage was unavailable during a scan.
+- Turn a Plex play into an automatic deletion instruction. Treat an absent vote as neutral. Keep local overrides independent.
+- Run whole-library conversions or destructive cleanup implicitly when a profile, encoder or integration is enabled.
+- Put credentials in public issue reports, diagnostics or exported manifests. Preserve upstream licensing and attribution.
+
+### Deferred ideas
+
+Channel posts remain low priority. Additional media servers, multi-tenant hosting and AI recommendations remain open ideas.
 
 ## Tube Archivist compatibility
 
@@ -14,7 +75,7 @@ ChannelVault owns the interface, task descriptions and help. Keep upstream credi
 
 ## UI and workflow continuity
 
-This milestone has its own phase numbers, independent of the playback and catalog work below. Preserve existing settings, saved files and URLs as each workflow moves.
+Preserve existing settings, saved files and URLs as each workflow moves. Use the [UI checklist](docs/ui-phase1-checklist.md) during trial acceptance.
 
 ### UI Phase 1. Shared layout, navigation and activity
 
@@ -25,7 +86,7 @@ This milestone has its own phase numbers, independent of the playback and catalo
 
 ### UI Phase 2. Channels, selective downloads and retention
 
-**Implementation complete on the Phase 2 branch. Trial acceptance pending.** The [showcase](SHOWCASE.MD) uses sample data. The separate timeline preview milestone below has its own checks.
+**Phase 2 features are implemented. Trial acceptance is pending.** The [showcase](SHOWCASE.MD) uses sample data.
 
 - [x] Show saved counts, indexed size and last download on Channels. Include pending and ignored counts for admins. Preserve known subscriber totals on refresh when YouTube omits the count.
 - [x] Add an inclusive publication cutoff to [channel profiles and overrides](docs/channel-policies.md). Use the same date rules for preview and channel subscription scans.
@@ -56,11 +117,13 @@ Local checks covered a 500-upload selection, two simulated 5,000-upload inventor
 
 ### UI Phase 3. Playlists and synchronization
 
+Core functionality is implemented in the candidate. Deployment checks remain open. Additional playlist filters, automatic discovery and recommendation experiments can follow the initial trial.
+
 - [x] Filter [playlists](docs/channel-policies.md#playlist-discovery) by subscription status and one or more channels across the full index. Search by name or channel ID. Preserve selection through pagination and reload. Use consistent thumbnail dimensions in compact rows.
 - [x] [Hide imported playlists](docs/channel-policies.md#hide-or-delete-imported-playlists) individually or by channel for your account. Include future discoveries and restore each rule independently. Hiding leaves subscriptions and downloads unchanged.
 - [x] Let admins preview and remove an imported playlist from the shared catalog and end its subscription while preserving videos, queued downloads and other playlists. Scanning can rediscover it.
 - [ ] Check hide, restore and deletion on the trial deployment. Include a second account, overlapping rules, a playlist with missing videos and a video shared by two playlists.
-- [ ] Add optional tag, age and size filters. Distinguish the playlist date from the last local refresh, and saved media size from the number of entries.
+- [ ] Add optional tag, age and size filters. Use the playlist date for age and saved bytes for size.
 
 - [x] Show playlist publication and YouTube update dates separately from the local refresh. Label the date range of saved videos when the publication date is unavailable.
 
@@ -79,7 +142,8 @@ Local checks covered a 500-upload selection, two simulated 5,000-upload inventor
 - [ ] Validate switching playlists and tabs in deployed browsers. Check audio stops and delayed playback waits for the selected download.
 - [x] Add per-account [playlist resume and Listen all](docs/library.md#resume-a-playlist). Explain Subscribe in Playlist details.
 - [ ] Verify resume across devices and audio-only playlist transitions on the trial stack.
-- [ ] Preserve playlist order, membership and exclusions in plugin sync.
+- [x] Export a [verified, ordered snapshot](docs/plex.md#playlist-export) for Plex. Keep repeat positions and custom order. Omit ignored, excluded, queued and missing items. Respect the viewer’s hidden playlists and channels. Preview changes, require a target for updates and verify the final Plex order.
+- [ ] Verify a real Plex create, reorder, membership change, duplicate and repeat sync. Check the source files and another playlist sharing the same items. Test missing mounts and interrupted edits.
 
 - [x] Compact [video actions](docs/library.md#video-actions), choose icons or labels, refresh details or comments separately and save personal ratings. Add optional explicit YouTube rating submission and Listen for supported audio tracks.
 - [ ] Verify Google authorization with a configured account and test Listen in deployed browsers. Check long files, audio formats, chapter jumps and switching back during playlist playback.
@@ -89,20 +153,23 @@ Local checks covered a 500-upload selection, two simulated 5,000-upload inventor
 
 - [x] Link the title and channel directly in **Up next**. Open pending videos on YouTube and use the local channel page when indexed. Keep the expansion control for queue actions.
 
-- [ ] Link Queue, Download history and Jobs as tabs while keeping Jobs independently available for all tasks. Show the next opening in local schedule time. Display scan scope, cost, last results and a direct run link.
-- [ ] Add searchable channel ordering and drag or keyboard reordering for individual videos. Separate Skip this turn from persistent Ignore.
+- [x] Link Downloads to Jobs and Download history. Show the daily schedule, next opening and matching active job progress.
+- [ ] Bring those destinations into a common tab bar while keeping Jobs independently accessible. Show scan scope, cost, last results and a direct run link.
+- [x] Search the channel ordering list and use individual or bulk move buttons in both download queues.
+- [ ] Add drag or keyboard shortcuts for reordering. Separate Skip this turn from persistent Ignore.
 - [ ] Offer an explicit **Run queue now** outside the window, with optional temporary bandwidth and duration limits. Preview scope and expiry, preserve the single-video action, restore normal limits on stop or expiry and keep the saved schedule unchanged. Honor exclusions and source verification pauses.
 
 ### UI Phase 5. Settings and administration
 
 - [ ] Group settings by account, users and authentication, downloads, channels and profiles, storage and retention, scheduling, notifications, integrations, maintenance and advanced options. Keep routine actions compact and separate destructive operations.
-- [ ] Add Run now to supported tasks with duplicate-run protection and job links. Manage Apprise destinations, enablement and test notifications separately from schedules.
-- [ ] Add native account, password, role and user management. Support optional external authentication including a tested TinyAuth proxy configuration. Retain Django administration as an advanced fallback.
+- [x] Provide manual imports, rescans, backups and an Apprise test action.
+- [ ] Standardize Run now for supported tasks with duplicate-run protection and job links. Manage notification enablement and destinations independently of schedules.
+- [ ] Deliver the [multi-user milestones](#multi-user-support). Retain Django administration as an advanced fallback and verify optional TinyAuth proxy login.
 
 ### UI Phase 6. Overview, search and recommendations
 
-- [ ] Extend Overview with recent downloads, active jobs, storage, failures and upcoming tasks. Add sidebar search with inline video, channel and playlist matches and a link to full search. Continue improving spoken-word search and profile recommendations.
-
+- [x] Show download trends, storage, queue state, channel rankings and watch progress on Overview. Support full search with caption timestamps, exact phrases and filters.
+- [ ] Add active and upcoming tasks, recent titles, failure details and inline sidebar matches. Improve spoken-word search and profile recommendations.
 
 ## Playback and library architecture
 
@@ -111,7 +178,8 @@ Local checks covered a 500-upload selection, two simulated 5,000-upload inventor
 - [x] Adapt the [Tube Archivist player](https://github.com/tubearchivist/tubearchivist/commit/40549d39) and [chapter support](https://github.com/tubearchivist/tubearchivist/commit/a912e589). Load enhanced controls on demand. Allow browser controls under Settings > User. Keep the chapter menu available in either mode when actual cues exist.
 - [x] Keep fractional times when indexing, restoring embedded metadata and returning video details. Preserve existing chapters during partial refreshes. Older items without cues still play. No automatic library backfill.
 - [x] Handle missing channel tabs in subscription scans and policy previews. Respect an explicit empty list and disabled content types. Update downloader and notification dependencies.
-- [ ] Investigate intermittent same-tab audio continuing at the original position after a seek and pause. Test chapter jumps, scrubbing and timestamp links with both players. Check that pausing stops all playback and leaving the page stops the previous element. The working HAR and isolated browser checks did not reproduce the failure.
+- [x] Isolate playlist selection and playback, stop the previous media element on navigation and provide a retry path for failed audio. Add a loading fallback and address unnamed form fields and missing lazy-image dimensions on tested pages.
+- [ ] Recheck intermittent overlapping audio in deployed browsers. Scrub, jump chapters, follow timestamp links, change playlists and pause both players. Confirm only one audio source remains and leaving playback stops it.
 - [ ] Test a fresh image and a restored v0.6.1 index before promotion. Verify playback, seeking, resume, casting, shortcuts, subtitles, SponsorBlock, playlist advance, vertical clips and audio-only files on desktop and mobile. Confirm notification delivery and the installed yt-dlp version after startup.
 - [ ] Offer a missing-only chapter scan. Prefer local metadata or embedded chapters, then allow selective provider refresh. Show which files were checked and avoid downloading media again.
 
@@ -136,12 +204,14 @@ Local checks covered a 500-upload selection, two simulated 5,000-upload inventor
 ### Phase 5. Libraries and access
 
 - [ ] Give existing installations one default workspace and library. Scope new records from the start. Retain Django login and plan roles for administrator, workspace owner, library manager, contributor and viewer.
-- [ ] Separate personal watched status and resume positions from shared media. Preview any import of legacy watched flags. Keep per-user activity independent from automatic retention.
+- [x] Store playlist resume state by account and playlist. Keep personal ratings and imported Plex activity separate from shared watched cleanup.
+- [ ] Migrate shared watched flags with a preview and verify independent activity across the library. See [Multi-user support](#multi-user-support).
 
 ### Phase 6. Channel playlists, local imports and additional providers
 
 - [ ] **Preview channel playlist imports.** Show counts and expected changes before a bulk import. Keep metadata discovery, downloading missing videos and following future additions separate.
-- [ ] Preserve playlist order, repeat positions, inaccessible placeholders and membership across playlists. Match saved and queued items by provider and ID. Show the effect of channel rules and download windows before queuing. Repeating an import should add no duplicate downloads. Never remove a saved file when a creator removes it from a playlist.
+- [x] Preserve stored playlist order and repeated positions during export. Keep discovery, subscription and adding missing downloads separate. Removing a playlist preserves shared files.
+- [ ] Preserve inaccessible placeholders during provider imports. Preview applicable channel rules and download windows, then verify repeated imports and changes to shared membership on a live sample.
 - [ ] Support local files without moving them. Define provider capabilities for discovery, metadata, playlist import and authorized downloads. Start the second remote adapter with podcast RSS and feed-scoped IDs. Keep audio artwork and chapters usable with Audiobookshelf.
 
 ### Phase 7. Tenant isolation and authentication
@@ -149,11 +219,11 @@ Local checks covered a 500-upload selection, two simulated 5,000-upload inventor
 - [ ] Evaluate optional PostgreSQL and row-level security for shared hosting. Keep a simple single-workspace installation. Add OIDC connections for Authentik, Authelia and Entra ID with explicit membership mapping.
 - [ ] Check workspace and library permissions for search, direct IDs, streams, thumbnails, captions, background jobs, exports, credentials, metrics, storage and caches. Test overlapping source IDs, revoked sessions and stale jobs. Keep unrelated tenants on separate installations until isolation is verified.
 
-## Already on the sidebar branch
+## Existing library and sidebar features
 
 - [x] [Media processing](docs/media-processing.md) with an admin trial queue, overnight windows, device selection and profile suggestions from local metadata and a historical YouTube catalog.
 - [x] Midnight theme, sidebar navigation, layout choices, channel cards and compact lists.
-- [x] Library search with filters, exact phrases, indexed captions and timestamp links. Confirm bulk video deletion.
+- [x] Library search with filters, exact phrases, indexed captions and timestamp links. Require confirmation for bulk video deletion.
 - [x] Quality presets, custom yt-dlp expressions, per-channel format overrides and AAC audio-only downloads. Export compatible audio from a saved video.
 - [x] Separate subscription scan sizes for videos, Shorts and streams, plus channel overrides for watched-video cleanup, playlist indexing and SponsorBlock.
 - [x] Two-sample speed test, percentage limits, queue filters, retries, daily download windows, persistent attempts and overnight results.
@@ -183,7 +253,8 @@ See [Channel profiles and archive protection](docs/channel-policies.md) for setu
 - [ ] Show matched rules, estimated bytes and access problems. Distinguish missing sign-in, expired sessions, missing entitlement, private, unavailable and temporary failures.
 - [ ] Offer explicit ignore for watched items separately from skipping. Offer both video and audio together, with fallback controls.
 - [ ] Preview bulk changes, next opening times and schedule conflicts. Add weekday and weekend windows and peak speed caps.
-- [ ] Show protected storage over budget, add pin and favorite controls and estimate recoverable bytes. Keep cleanup separate from imports. Require explicit confirmation before enabling scheduled deletion.
+- [x] Show estimated space recovered by selected channel cleanup before confirmation.
+- [ ] Show protected storage over budget, add pins and favorites, and keep cleanup separate from inventory.
 - [ ] Combine saved deletion exclusions and ignored items into one history with explicit restore actions.
 - [ ] Evaluate opt-in automatic profile assignment and AI suggestions. Keep manual approval as the default.
 - [ ] Offer a recoverable trash period, show its disk use and record final removal. Clean up only sidecars owned by ChannelVault.
@@ -192,26 +263,32 @@ See [Channel profiles and archive protection](docs/channel-policies.md) for setu
 
 ## Support creators across platforms
 
-- [ ] Show **Watch original** and **Support creator** on videos and channels. Let a creator have multiple destinations, including [YouTube memberships](https://support.google.com/youtube/answer/14915302?hl=en-GB), Patreon, stores and merchandise, paid posts, tips and other platform links. Open the official destination for payment. Keep this separate from funding ChannelVault.
+- [x] Link to the original YouTube channel and display recognized creator support and store destinations beside the channel name.
+- [ ] Bring creator support destinations to individual video pages and extend them to additional providers. Show the destination host and keep payments on the official site.
 - [ ] Extend channel support links to other providers. Show provenance for review, allow corrections and never guess a Patreon page from a name. Key each creator account by provider and stable account ID. Require confirmation to associate accounts across providers.
-- [ ] Give each platform its own supported actions and permissions. Keep local favorites private. Only submit a like after an explicit user action on an authorized account. [YouTube API ratings](https://developers.google.com/youtube/data/reference/rest/v3/videos/rate) update personal ratings and the Likes playlist without increasing the public count. Offer the original page for public engagement.
-- [ ] Never simulate views, send automatic likes or promise revenue from local playback. Support user-controlled history imports per platform. Start with a Google Takeout export because [YouTube Data API history access is restricted](https://developers.google.com/youtube/v3/revision_history).
+- [x] Keep local video votes private. Offer [explicit YouTube rating submission](docs/library.md#optional-youtube-ratings) with authorization. Imported votes stay local.
+- [ ] Add provider-specific action and permission controls as other providers are implemented.
+- [ ] Extend user-controlled history imports beyond the local Google Takeout preview. [YouTube history access is restricted](https://developers.google.com/youtube/v3/revision_history).
 
 ## Watch history and playback
 
 - [x] Preview [YouTube exports](docs/takeout.md) locally against saved and queued IDs. Preserve playlist positions, separate repeat plays and show ignored or unmatched entries.
 - [ ] Suggest channels from watch history, watch lists and playlist imports. Group by provider and channel ID. Rank by distinct videos, recency and repeat visits. Exclude followed and dismissed channels, explain each suggestion, and let the user review a channel profile before subscribing. Never auto-subscribe or queue the backlog.
 - [ ] Offer optional AI ranking and topic grouping for those suggestions. Start with local processing and a rules-only fallback. Make external AI opt-in and preview exactly what leaves the browser. Share only approved summaries, never raw history, credentials or export files.
-- [ ] After preview, let a user explicitly confirm a per-user import. Keep a record of applied changes and make repeat imports safe. Defer Plex and other media server sync until after this workflow is tested.
+- [ ] Let users confirm and undo a YouTube Takeout import after preview. Keep a per-user record and test repeat imports. The Plex pull below is an independent opt-in path.
 
-- [ ] Import YouTube watch history from a user-provided export first. Match provider and video ID per user. Preview matches, duplicates and unknowns. Leave unmatched videos out of the download queue.
-- [ ] Let the user choose how a history entry affects watched status. A play event alone does not prove completion. Import resume position only when supplied. Preserve newer local progress and allow an import to be undone.
-- [ ] Offer manual or scheduled imports where a supported source is available. Review conflicts before syncing playback state with other servers. Imported activity must not trigger unexpected cleanup.
-- [ ] Add Continue watching, saved positions, bookmarks and personal watch lists across devices.
+- [x] Pull [Plex playback](docs/plex.md#playback-import) manually or once per enabled processing window. Store counts, offsets, last-played times and personal votes. Repeat imports update observations without accumulating duplicate plays. Count shared and personal watches once per current video on Overview.
+- [x] Treat three through five stars as thumbs up and positive ratings below three as thumbs down. Zero or missing ratings give no imported vote. Respect local votes and explicit clears.
+- [ ] Test a live Plex account across an overnight window and restart. Compare repeat plays, partial playback, removed votes, local choices, the second account and unchanged retention settings.
+- [ ] Review conflicts before applying external resume positions to local players. Preserve newer local progress. A partial play alone cannot establish completion.
+- [ ] Offer additional playback sources, starting with evaluation of Jellyfin and Emby. Keep per-user mapping, no-vote behavior and repeat-run checks consistent.
+- [x] Store the selected playlist item, elapsed time and playback mode on the server for the signed-in account.
+- [ ] Add a dedicated Continue watching view, individual bookmarks and personal watch lists.
 
 ## Queue, scheduling and operations
 
-- [ ] Show attempt history, last error, next retry and a useful action. Retry transient failures with backoff. Hold access errors until credentials or access change. Provide bulk retry, ignore and confirmed removal.
+- [x] Persist download attempts and overnight results. Support bulk ignore, queue removal and restoration. Show the [verification pause and retry time](docs/channel-order.md) during a daily window.
+- [ ] Expand transient-failure backoff, credential recovery, bulk retries and actionable per-item errors. Keep retry policy distinct from source verification pauses.
 - [x] Add [Jobs](docs/library.md#jobs) for administrators with recent worker activity, searchable steps, retry and failure details, progress and filtered downloads of logs.
 - [ ] Add persistent run history for scans, imports, exports, processing, backups and scheduled tasks. Summarize distinct titles, attempts, retries, failures, bytes and unfinished work. Link results back to affected items.
 - [ ] Add optional overnight summaries to the existing Apprise notifications. Offer failures only. Keep the same results visible inside ChannelVault.
@@ -226,20 +303,25 @@ See [Channel profiles and archive protection](docs/channel-policies.md) for setu
 - [ ] Evaluate an optional Scriberr connector for missing captions. Keep original captions, local playback and transcription independent of statistics sharing.
 
 - [ ] Record provider, source ID, channel, path, size, timestamp, codecs, streams, resolution, duration and SHA-256 before and after each transformation. Include MD5 for matching legacy records. Record the operation, encoder, settings and result. Hash the final file after embedding tags.
-- [ ] Identify re-downloads by source ID, identical bytes by hash and possible alternate encodes by content comparison. Group candidates for review. Keep different edits, languages and quality variants distinct.
+- [x] Scan duplicate candidates by size and SHA-256 for review.
+- [ ] Group re-downloads by provider ID and compare possible alternate encodes by content. Preserve distinct edits, languages and quality variants.
 - [ ] Separate exact duplicate savings, stream copying, remuxing, archival compression and re-encoding in reports. Copying compatible streams preserves the encoded content. A smaller re-encode can lose quality. A zlib sample cannot predict a playable file's size.
-- [ ] Offer a one-file comparison before bulk work. Stage outside watched folders, check free space on the actual destination, verify playback, streams, duration, captions and artwork, and retain the original until approval. Preserve the path and extension when the container remains compatible. Record rollback details.
+- [x] Compare HEVC samples on one eligible video, report estimated savings and VMAF, and preserve the original.
+- [ ] Verify whole-file output, destination space, playback, streams, duration, captions and artwork before any replacement. Stage outside watched folders, preserve compatible paths and record rollback details.
 - [ ] Add manual audio extraction and scheduled background exports beyond the current browser export limits. Preserve source video by default. Support audio libraries, sleep playlists and private podcast feeds.
 - [ ] Give each processing task a Run now action and an independent schedule toggle, disabled initially. Set scope, timezone, resource limits and a stopping rule. Prevent concurrent changes to the same file.
-- [ ] Discover CPU software encoders and test each available NVIDIA, Intel or other supported device with generated frames. Allow individual devices, per-device concurrency, CPU thread limits and explicit fallback. Leave headroom for other services.
-- [ ] Document optional GPU access for Compose and Portainer. Verify each device in the deployed container. Keep CPU-only installs working. Hardware access alone must never start conversions.
+- [x] Support CPU trials and NVIDIA test encodes, device selection and up to three parallel trials, one per device.
+- [ ] Evaluate Intel and other hardware, CPU thread limits, explicit fallback and reserved capacity for other services.
+- [x] Document [optional GPU setup](docs/media-processing.md#nvidia-trial-encoders) for Compose and Portainer. Keep CPU-only installs supported.
+- [ ] Verify every selected device in the deployed container and record actual encoder results.
 
 ## Metadata, search and media servers
 
 - [ ] Offer independent options for embedded MP4 metadata, matching NFO files and local artwork. Preserve existing recovery tags and user-edited files. Support manual previews, missing-only backfills and scheduled updates.
 - [ ] Store channel avatars, banners, posters and thumbnails separately. Choose library layouts appropriate for movies, series and audio. Test with a small library and keep canonical archive paths stable.
 - [ ] Connect Audiobookshelf for audio-only channels, podcasts and extracted tracks. Allow library selection, chapter and cover metadata, and optional listening progress sync.
-- [ ] Add optional Plex, Jellyfin and Emby connections with multiple named endpoints, masked API keys or tokens, connection tests, library selection and path mapping. Keep secrets out of exports, logs and browser responses.
+- [x] Support a single opt-in Plex TV library, token-file configuration and matching by uploader and video ID through the [Plex command](docs/plex.md).
+- [ ] Add named Plex, Jellyfin and Emby endpoints, masked connection settings, connection tests, library selection and path mapping in the UI.
 - [ ] Support manual and scheduled refreshes, plus a single targeted refresh after verified changes. Test metadata precedence, matching and watch-state conflicts separately for each server. Keep local features usable without any connector.
 - [ ] Generate timestamped captions when missing, with language selection and source labels. Index them for phrase search and seek-to-match playback. Preserve creator captions.
 - [ ] Offer optional AI tags and summaries with clear attribution, review and correction. Keep manual tags when regenerating. Make any external processing explicit.
@@ -249,9 +331,11 @@ See [Channel profiles and archive protection](docs/channel-policies.md) for setu
 ## Interface, maintenance and project support
 
 - [ ] Finish the channel settings, downloads, search and mobile layouts. Improve keyboard navigation, contrast and empty states across themes. Keep advanced options available behind plain-language controls.
-- [ ] Test the sidebar branch in Portainer before promotion. Check migrations, SQLite restore, Elasticsearch recovery, media mounts and rollback with a sample library. Keep build details and installation instructions current.
-- [ ] Maintain automated tests, dependency updates and Trivy reporting. Verify findings against the published image, retain raw results and document any exceptions and their review dates.
-- [ ] Add an optional Support ChannelVault link in the README and About page after choosing a recipient. Review inherited GitHub funding links. Clearly distinguish support for ChannelVault from support for Tube Archivist, retain attribution and avoid intrusive prompts.
+- [x] Run private Portainer trial builds with a visible build ID. Preserve the existing cache, Redis, search and media mounts in the deployment workflow.
+- [ ] Validate clean install, restore, migration, rollback and permission checks on the exact alpha image with a sample library.
+See [CI/CD, testing and security](#cicd-testing-and-security) for automation, hardening and remaining verification.
+- [x] Link JeTreL Labs from About and the footer, and distinguish upstream sponsorship in the README. Link [r/ChannelVault](https://www.reddit.com/r/ChannelVault/) in the footer.
+- [ ] Decide how to present direct project support in the README and whether to change inherited funding destinations. Keep the current upstream attribution.
 
 ## More ideas to evaluate
 

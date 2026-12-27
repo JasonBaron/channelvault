@@ -28,6 +28,7 @@ from stats.src.aggs import (
     WatchProgress,
 )
 from stats.src.history import history_report
+from video.models import PlexPlayback
 
 
 class StatVideoView(ApiBaseView):
@@ -94,10 +95,21 @@ class StatWatchProgress(ApiBaseView):
     @extend_schema(responses=WatchStatsSerializer())
     def get(self, request):
         """get watched stats"""
-        # pylint: disable=unused-argument
-        serializer = WatchStatsSerializer(WatchProgress().process())
-
-        return Response(serializer.data)
+        plex = dict(
+            PlexPlayback.objects.filter(
+                user=request.user, plays__gt=0
+            ).values_list("video_id", "plays")
+        )
+        progress = WatchProgress()
+        if plex:
+            progress.include_plex(list(plex))
+        result = progress.process()
+        if result and plex:
+            result["plex_plays"] = sum(plex.values())
+        serializer = WatchStatsSerializer(result)
+        return Response(
+            serializer.data, headers={"Cache-Control": "private, no-store"}
+        )
 
 
 class StatDownloadHist(ApiBaseView):

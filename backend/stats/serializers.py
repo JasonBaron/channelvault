@@ -79,6 +79,7 @@ class WatchItemStatsSerializer(serializers.Serializer):
 class WatchStatsSerializer(serializers.Serializer):
     """serialize watch stats"""
 
+    plex_plays = serializers.IntegerField(required=False)
     total = WatchTotalStatsSerializer(allow_null=True)
     unwatched = WatchItemStatsSerializer(allow_null=True)
     watched = WatchItemStatsSerializer(allow_null=True)
