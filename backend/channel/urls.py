@@ -1,10 +1,16 @@
 """all channel API urls"""
 
 from channel import views
+from channel.coverage_api import CoverageView
 from channel.policy_api import PolicyView
 from django.urls import path
 
 urlpatterns = [
+    path(
+        "<slug:channel_id>/inventory/",
+        CoverageView.as_view(),
+        name="channel-inventory",
+    ),
     path("policies/", PolicyView.as_view(), name="channel-policies"),
     path(
         "",

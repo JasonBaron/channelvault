@@ -31,7 +31,8 @@ This milestone has its own phase numbers, independent of the playback and catalo
 - [x] Give every eligible video in a subscribed playlist **High** download priority, including existing pending items and future additions, regardless of how they entered the queue. Apply this per video, leave unrelated uploads at their channel priority and keep **Download now** first. Respect download windows, limits, ignored items and deletion exclusions. Avoid duplicates across playlists. Restore the usual priority when the last subscribed playlist containing the video no longer applies.
 - [ ] Verify [playlist priority](docs/channel-order.md#subscribed-playlist-priority) on a trial queue with rotation on and off. Check an existing pending video, a new addition, an unrelated upload and two overlapping subscriptions.
 - [ ] Verify the edited order across a trial deployment. Remove one waiting selection, check that it stays pending with its original priority and confirm the active transfer continues.
-- [ ] Inventory accessible uploads beyond the current scan depth, independently of subscriptions and downloads. Distinguish exclusions and missing files from ignored items. Label incomplete inventories and only report a coverage percentage against a known total. A catalog scan must never enqueue media by itself.
+- [x] Add a read-only [channel inventory and download coverage report](docs/channel-policies.md#channel-inventory). Scan beyond subscription depth, check indexed files and distinguish pending, ignored, excluded, missing and unqueued uploads. Withhold percentages on partial scans.
+- [ ] Verify a large inventory against the trial library. Compare a channel with a shallow scan limit and an unsubscribed channel. Confirm queue counts and subscriptions stay unchanged.
 - [x] Preview the newest eligible uploads once and queue selected titles. Apply separate per-scan and saved-video limits. Pending items reserve space. Pause at capacity without evicting files.
 - [x] Default intentional library deletions to **Do not download again**. Store provider and video ID in SQLite, enforce exclusions during queueing and before transfer, and allow explicit restoration from About or Settings.
 - [ ] Run the [selective download deployment checks](docs/channel-policies.md#deployment-checks) on a capped gaming channel, a channel with a date cutoff and a playlist containing a deleted video. Verify restart and index rebuild on a test copy.
@@ -39,16 +40,18 @@ This milestone has its own phase numbers, independent of the playback and catalo
 - [ ] Verify future-only discovery on a subscribed trial channel. Compare a same-day upload from before activation with a later upload. Confirm the saved start time survives a restart.
 - [ ] Combine profiles, quality, audio, retention, scan depth and download rules in one editor. Explain title, playlist and duration filters with examples and a preview. Inherit global SponsorBlock settings unless overridden. Keep individual archive protection and move bulk protection and profile assignment to Settings.
 - [ ] Surface existing tag and category suggestions when adding or editing channels. Explain each match and require approval by default. Allow optional automatic assignment and opt-in AI suggestions later. Preserve overrides unless a change is confirmed.
-- [ ] Show creator support links where supplied.
+- [ ] On channel detail pages, open the creator’s YouTube channel in a new tab from either the avatar or channel name. Keep library navigation internal elsewhere.
+- [ ] Investigate unknown subscriber counts on Many A True Nerd and similar channels. Compare source, stored metadata and API responses. Keep the last verified count with its date and distinguish missing counts from a genuine zero.
+- [ ] Show creator-provided support links such as Patreon, memberships and merchandise beside the channel name. Preserve creator destinations and omit unverified links.
 
 ### UI Phase 3. Playlists and synchronization
 
 - [x] Show playlist publication and YouTube update dates separately from the local refresh. Label the date range of saved videos when the publication date is unavailable.
 
-- [x] Explain the current saved-video requirement on the channel and in Activity. Distinguish the item being checked from finished work in playlist scans and reindex jobs.
+- [x] Let admins scan a channel’s playlists on demand, including playlists with no saved videos. Default the channel tab to All available and the sidebar to Subscribed. Keep subscription filters independent and show scan progress in Activity.
 
 - [x] Add **Download all missing** to individual YouTube playlists. Check the full indexed playlist against the library, queue and deletion exclusions. Submit one regular queue job without changing the subscription.
-- [ ] Enable playlist discovery by default for new channels. Show all accessible playlists on the channel, even with no local videos. Keep metadata discovery, one-time downloads and following new additions separate. Coordinate with playback and library architecture Phase 6.
+- [ ] Evaluate automatic playlist discovery for new channels. Measure scan cost on large channels and keep automatic checks separate from downloads and subscriptions. Coordinate with playback and library architecture Phase 6.
 - [ ] Play saved videos in order from the thumbnail. Open details from the title. Offer Play all, Resume and Shuffle. Show availability and gaps, explain Subscribe and preserve order, membership and exclusions in plugin sync.
 
 ### UI Phase 4. Downloads and Jobs
@@ -106,7 +109,7 @@ This milestone has its own phase numbers, independent of the playback and catalo
 
 ### Phase 6. Channel playlists, local imports and additional providers
 
-- [ ] **Import channel playlists.** The current channel indexer skips playlists with no downloaded entries. Let users browse accessible playlists, preview counts and choose metadata only, queue missing entries or follow new additions. Default to metadata only. Allow a one-time import without subscribing.
+- [ ] **Preview channel playlist imports.** Show counts and expected changes before a bulk import. Keep metadata discovery, downloading missing videos and following future additions separate.
 - [ ] Preserve playlist order, repeat positions, inaccessible placeholders and membership across playlists. Match saved and queued items by provider and ID. Show the effect of channel rules and download windows before queuing. Repeating an import should add no duplicate downloads. Never remove a saved file when a creator removes it from a playlist.
 - [ ] Support local files without moving them. Define provider capabilities for discovery, metadata, playlist import and authorized downloads. Start the second remote adapter with podcast RSS and feed-scoped IDs. Keep audio artwork and chapters usable with Audiobookshelf.
 
@@ -218,3 +221,4 @@ See [Channel profiles and archive protection](docs/channel-policies.md) for setu
 - [ ] **Storage budgets.** Show which channels consume the most space per watched hour. Warn before a large backfill fills the cache or media volume.
 - [ ] **Source availability.** Flag private or removed originals so the last local copy can be protected before cleanup.
 - [ ] **Portable library manifest.** Export paths, IDs, checksums, policies and metadata references without credentials. Test rebuilding a small library from it.
+- [ ] **Channel posts (low priority).** Explore a read-only Posts tab if public text, timestamps and source links can be retrieved reliably. Assess image and poll support separately. Keep posts outside upload counts and downloads.

@@ -14,6 +14,7 @@ from appsettings.src.manual import ImportFolderScanner
 from appsettings.src.reindex import Reindex, ReindexManual, ReindexPopulate
 from celery import Task, shared_task
 from celery.signals import task_revoked
+from channel.src import coverage
 from channel.src.index import YoutubeChannel
 from common.src.ta_redis import RedisArchivist
 from common.src.urlparser import ParsedURLType, Parser
@@ -500,6 +501,34 @@ def _scan_selected(task, ids):
     added = ChannelSubscription(task=task).find_missing(channel_ids=ids)
     record(task, "queued", added=added)
     return f"Added {added} videos to the queue."
+
+
+@shared_task(bind=True, name="channel_inventory", base=BaseTask)
+def channel_inventory(self, channel):
+    """Compare remote upload IDs with local files without a queue writer."""
+    TaskManager().init(self)
+    cid = channel["channel_id"]
+    record(self, "inventory", item=cid)
+
+    def progress(message):
+        self.send_progress([channel["channel_name"], message])
+
+    snapshot = coverage.scan(channel, progress)
+    snapshot["job"] = self.request.id
+    if coverage.current_job(cid) != self.request.id:
+        self.request.cv_skipped = True
+        return
+    coverage.save(cid, snapshot)
+    if snapshot["issues"]:
+        record(self, "partial_inventory", item=cid)
+    else:
+        record(
+            self,
+            "coverage",
+            item=cid,
+            current=snapshot["counts"].get("saved", 0),
+            total=snapshot["total"],
+        )
 
 
 @shared_task(bind=True, name="index_playlists", base=BaseTask)

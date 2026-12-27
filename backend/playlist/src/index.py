@@ -248,15 +248,15 @@ class YoutubePlaylist(YouTubeItem):
             # return false to deactivate
             return False
 
-        if skip_on_empty:
-            has_item_downloaded = any(
-                i["downloaded"] for i in self.json_data["playlist_entries"]
-            )
-            if not has_item_downloaded:
-                return True
+        has_local = any(
+            i["downloaded"] for i in self.json_data["playlist_entries"]
+        )
+        if skip_on_empty and not has_local:
+            return True
 
         self.upload_to_es()
-        self.add_vids_to_playlist()
+        if has_local:
+            self.add_vids_to_playlist()
         self.remove_vids_from_playlist()
         self.get_playlist_art()
         return True

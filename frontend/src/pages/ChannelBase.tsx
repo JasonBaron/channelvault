@@ -69,7 +69,7 @@ const ChannelBase = () => {
               <h3>Shorts</h3>
             </Link>
           )}
-          {has_playlists && (
+          {(has_playlists || isAdmin) && (
             <Link to={Routes.ChannelPlaylist(channelId)}>
               <h3>Playlists</h3>
             </Link>

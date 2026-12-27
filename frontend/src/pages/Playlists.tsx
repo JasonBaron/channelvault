@@ -14,12 +14,12 @@ import Button from '../components/Button';
 import useIsAdmin from '../functions/useIsAdmin';
 import { useUserConfigStore } from '../stores/UserConfigStore';
 import Notifications from '../components/Notifications';
-import updateUserConfig, { UserConfigType } from '../api/actions/updateUserConfig';
+import PlaylistScope from '../components/PlaylistScope';
 import { ApiResponseType } from '../functions/APIClient';
 import LayoutPicker from '../components/LayoutPicker';
 
 const Playlists = () => {
-  const { userConfig, setUserConfig } = useUserConfigStore();
+  const { userConfig } = useUserConfigStore();
   const { currentPage, setCurrentPage } = useOutletContext() as OutletContextType;
   const isAdmin = useIsAdmin();
 
@@ -37,30 +37,25 @@ const Playlists = () => {
   const pagination = playlistResponseData?.paginate;
 
   const viewStyle = userConfig.view_style_playlist;
-  const showSubedOnly = userConfig.show_subed_only_playlists;
+  const [scope, setScope] = useState<boolean | null>(true);
+
+  function switchScope(value: boolean | null) {
+    setScope(value);
+    setCurrentPage(0);
+  }
 
   useEffect(() => {
-    (async () => {
-      const playlist = await loadPlaylistList({
-        page: currentPage,
-        subscribed: showSubedOnly,
-      });
-
+    let cancelled = false;
+    void loadPlaylistList({ page: currentPage, subscribed: scope }).then(playlist => {
+      if (cancelled) return;
       setPlaylistReponse(playlist);
       setRefresh(false);
       setShowNotification(false);
-    })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [refresh, userConfig.show_subed_only_playlists, currentPage, pagination?.current_page]);
-
-  const handleUserConfigUpdate = async (config: Partial<UserConfigType>) => {
-    const updatedUserConfig = await updateUserConfig(config);
-    const { data: updatedUserConfigData } = updatedUserConfig;
-
-    if (updatedUserConfigData) {
-      setUserConfig(updatedUserConfigData);
-    }
-  };
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [refresh, scope, currentPage]);
 
   return (
     <>
@@ -103,6 +98,7 @@ const Playlists = () => {
                 onClick={async () => {
                   if (playlistsToAddText.trim()) {
                     await updateBulkPlaylistSubscriptions(playlistsToAddText, true);
+                    switchScope(true);
                     setShowNotification(true);
                     setShowAddForm(false);
                   }
@@ -129,6 +125,7 @@ const Playlists = () => {
                 onClick={async () => {
                   if (customPlaylistsToAddText.trim()) {
                     await createCustomPlaylist(customPlaylistsToAddText);
+                    switchScope(null);
                     setRefresh(true);
                   }
                 }}
@@ -147,21 +144,7 @@ const Playlists = () => {
         />
 
         <div className="cv-browse-tools">
-          <select
-            aria-label="Subscription status"
-            value={String(userConfig.show_subed_only_playlists ?? '')}
-            onChange={event => {
-              const value = event.currentTarget.value;
-              void handleUserConfigUpdate({
-                show_subed_only_playlists: value === '' ? null : value === 'true',
-              });
-              setCurrentPage(0);
-            }}
-          >
-            <option value="">All playlists</option>
-            <option value="true">Subscribed only</option>
-            <option value="false">Unsubscribed only</option>
-          </select>
+          <PlaylistScope value={scope} change={switchScope} />
           <LayoutPicker playlist />
         </div>
         <div className={`playlist-list ${viewStyle}`}>

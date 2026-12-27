@@ -1,0 +1,74 @@
+.cv-coverage {
+  background: var(--highlight-bg);
+  color: var(--main-font);
+  border: 1px solid color-mix(in srgb, var(--main-font) 14%, transparent);
+  border-radius: 10px;
+  padding: 14px 18px;
+  margin: 12px 0;
+  font:
+    0.95rem/1.45 var(--cv-font),
+    sans-serif;
+}
+.cv-coverage-head,
+.cv-coverage-actions,
+.cv-coverage-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.cv-coverage-actions {
+  justify-content: flex-start;
+}
+.cv-coverage strong,
+.cv-coverage b {
+  color: var(--accent-font-light);
+  font-size: 1.04rem;
+}
+.cv-coverage small {
+  display: block;
+  opacity: 0.82;
+  font-size: 0.88rem;
+  margin-top: 3px;
+}
+.cv-coverage progress {
+  display: block;
+  width: 100%;
+  height: 6px;
+  accent-color: var(--accent-font-light);
+  margin: 10px 0;
+}
+.cv-coverage summary {
+  cursor: pointer;
+  margin-top: 10px;
+}
+.cv-coverage details .cv-coverage-actions {
+  margin: 12px 0;
+  gap: 6px;
+}
+.cv-coverage details button {
+  background: var(--main-bg);
+  color: var(--main-font);
+  border: 1px solid color-mix(in srgb, var(--main-font) 28%, transparent);
+  border-radius: 6px;
+  padding: 6px 10px;
+  font: inherit;
+}
+.cv-coverage details button[aria-pressed='true'],
+.cv-coverage details button:hover {
+  color: var(--main-bg);
+  background: var(--accent-font-light);
+}
+.cv-coverage-row {
+  border-top: 1px solid color-mix(in srgb, var(--main-font) 14%, transparent);
+  padding: 8px 0;
+  gap: 4px 12px;
+}
+.cv-coverage-row a {
+  overflow-wrap: anywhere;
+}
+.cv-coverage-row span {
+  font-size: 0.88rem;
+  opacity: 0.8;
+}

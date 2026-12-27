@@ -30,6 +30,9 @@ STAGES = {
     "compress": "Creating ZIP archive",
     "backup": "Created index backup",
     "processed": "Processed records",
+    "inventory": "Checking channel uploads",
+    "coverage": "Verified files among listed uploads",
+    "partial_inventory": "Partial inventory. See channel for details",
     "issue": "Metadata unavailable",
     "queue_error": "Could not add videos to the queue",
     "invalid_cookie": "Reindex stopped because cookies are invalid",
@@ -270,6 +273,7 @@ def write(job, title, stage, **context):
         "miss",
         "verify",
         "scan_failed",
+        "partial_inventory",
         "no_tabs",
     ):
         pipe.hset(key, "last_issue", entry["text"])
@@ -278,6 +282,7 @@ def write(job, title, stage, **context):
         "queue_error",
         "invalid_cookie",
         "scan_failed",
+        "partial_inventory",
         "no_tabs",
     ):
         pipe.hincrby(key, "issues", 1)

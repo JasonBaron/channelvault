@@ -231,9 +231,9 @@ const ChannelAbout = () => {
                   <ul>
                     <li>Autodelete watched after x days overwrites the global setting.</li>
                     <li>
-                      The scan checks one playlist at a time. ChannelVault saves a playlist only if
-                      it contains a video already in your library. The scan does not download
-                      missing videos or subscribe you to the playlist.
+                      Playlist scans include playlists with no saved videos. Scanning does not
+                      subscribe you or queue downloads. For a one-time scan, open Playlists and
+                      choose Scan playlists.
                     </li>
                     <li>
                       Once you click on <i>Configure</i>, this will activate sponsorblock settings.

@@ -1,5 +1,21 @@
 # Channel profiles and archive protection
 
+## Channel inventory
+
+On a channel’s Videos page, choose **Scan inventory** as an admin. The worker checks Videos, Shorts and Streams without a subscription, scan-depth cap or automatic download. You can leave the page and follow the job in Activity. **Rescan inventory** updates the snapshot. Nothing is queued, restored, deleted or subscribed by this action.
+
+Coverage counts unique listed upload IDs with a matching library record and a nonempty MP4 at the expected path. It covers the accessible listings at scan time. Live, upcoming and explicitly restricted entries are skipped. Locally archived videos that no longer appear on YouTube stay outside this calculation. A partial scan or an empty result has no percentage.
+
+Expand **View inventory** to filter the results. **Missing file** means an indexed file is absent or empty. **Not queued** means there is no library record, exclusion or queue entry. It can include uploads outside your subscription rules. **Excluded** covers intentional deletions. **Ignored**, **Queued** and **Needs attention** describe the download queue. Unverified local records are flagged separately. Titles open YouTube.
+
+Results are timestamped snapshots under the cache mount in channel-inventory. A failed scan leaves the prior report in place. A partial scan shows its limitations. Recheck after downloads or rule changes.
+
+## Playlist discovery
+
+Open **Channel > Playlists > Scan playlists** for a one-time metadata scan, including playlists with no saved videos. Previously skipped playlists need a new scan. This can take time on large channels. Follow the job log and let the list refresh. The scan does not change the channel’s indexing setting, subscribe to playlists or queue videos.
+
+The channel tab starts on **All available** for that creator. The sidebar’s **Playlists** page starts on **Subscribed**. Both views have independent filters. **All available** shows indexed playlists and includes custom playlists on the sidebar page. YouTube can omit private or unavailable playlists.
+
 Start with one subscribed channel. You need an administrator account to make these changes. Existing channels keep their current settings until you assign a profile or save overrides.
 
 ## Subscribe, scan or reindex

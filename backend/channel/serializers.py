@@ -95,6 +95,7 @@ class ChannelUpdateSerializer(serializers.Serializer):
 
     channel_subscribed = serializers.BooleanField(required=False)
     channel_overwrites = ChannelOverwriteSerializer(required=False)
+    scan_playlists = serializers.BooleanField(required=False)
 
 
 class ChannelAggBucketSerializer(serializers.Serializer):

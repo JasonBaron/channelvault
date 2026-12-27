@@ -248,7 +248,7 @@ class YoutubeChannel(YouTubeItem):
         channel_name = self.json_data["channel_name"]
         message = [
             f"{channel_name} · Checking playlist {idx + 1} of {total}",
-            "Only playlists with saved videos are indexed.",
+            "Indexing playlist details without adding downloads.",
         ]
         # The current playlist has not been checked yet.
         self.task.send_progress(message, progress=idx / total)
@@ -259,7 +259,7 @@ class YoutubeChannel(YouTubeItem):
 
         try:
             playlist = YoutubePlaylist(playlist[0])
-            playlist.update_playlist(skip_on_empty=True)
+            playlist.update_playlist()
         except ValueError as err:
             message = [
                 f"{self.youtube_id}: skip failed playlist import",
