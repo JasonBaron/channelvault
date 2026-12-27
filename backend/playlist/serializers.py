@@ -18,6 +18,30 @@ class PlaylistEntrySerializer(serializers.Serializer):
     watched = serializers.BooleanField(required=False)
 
 
+class ResumeSerializer(serializers.Serializer):
+    """The client reconciles this bookmark with current saved entries."""
+
+    video = serializers.RegexField(r"^[A-Za-z0-9_-]{11}$")
+    seconds = serializers.IntegerField(min_value=0, max_value=2147483647)
+    audio = serializers.BooleanField()
+    position = serializers.IntegerField(min_value=0, max_value=2147483647)
+    following = serializers.RegexField(r"^[A-Za-z0-9_-]{11}$", required=False)
+    shuffled = serializers.BooleanField(default=False)
+    order = serializers.ListField(
+        child=serializers.RegexField(r"^[A-Za-z0-9_-]{11}$"),
+        required=False,
+        max_length=10000,
+    )
+
+    def validate(self, attrs):
+        order = attrs.get("order")
+        if order is not None:
+            index = attrs["position"]
+            if index >= len(order) or order[index] != attrs["video"]:
+                raise serializers.ValidationError("Invalid playback order.")
+        return attrs
+
+
 class PlaylistSerializer(serializers.Serializer):
     """serialize playlist"""
 
@@ -28,6 +52,7 @@ class PlaylistSerializer(serializers.Serializer):
         allow_null=True, required=False
     )
     playlist_entries = PlaylistEntrySerializer(many=True)
+    resume = ResumeSerializer(required=False, read_only=True)
     playlist_counts = serializers.DictField(
         child=serializers.IntegerField(), required=False
     )

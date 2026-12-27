@@ -25,7 +25,8 @@ import PlaylistDates from '../components/PlaylistDates';
 import updateWatchedState from '../api/actions/updateWatchedState';
 import ScrollToTopOnNavigate from '../components/ScrollToTop';
 import EmbeddableVideoPlayer from '../components/EmbeddableVideoPlayer';
-import { startPlayback } from '../functions/playlistPlayback';
+import formatTime from '../functions/formatTime';
+import { resumePlayback, type Playback, startPlayback } from '../functions/playlistPlayback';
 import Button from '../components/Button';
 import loadVideoListByFilter, {
   VideoTypes,
@@ -185,6 +186,7 @@ const Playlist = () => {
 
   const isCustomPlaylist = playlist.playlist_type === 'custom';
   const playback = startPlayback(playlist, false);
+  const resume = resumePlayback(playback, playlist.resume);
   const playable = new Set(playback.ids);
   const saved = playlist.playlist_entries.filter(e => playable.has(e.youtube_id));
   const videoArchivedCount = saved.length;
@@ -206,10 +208,13 @@ const Playlist = () => {
       setPending(false);
     }
   }
+  function openQueue(queue: Playback) {
+    const id = queue.ids[queue.position];
+    if (id) navigate(Routes.Video(id), { state: { playback: queue } });
+  }
   function play(shuffled: boolean, ids?: string[]) {
     if (!playlist || playlist.playlist_id !== playlistId) return;
-    const playback = startPlayback(playlist, shuffled, ids);
-    if (playback.ids.length) navigate(Routes.Video(playback.ids[0]), { state: { playback } });
+    openQueue({ ...startPlayback(playlist, shuffled, ids), offset: 0 });
   }
 
   // Reset controls on playlist navigation. Siblings must not share the playlist ID as a key.
@@ -252,12 +257,29 @@ const Playlist = () => {
           </div>
 
           <div className="cv-pl-actions" role="group" aria-label="Playlist actions">
+            {resume && (
+              <button
+                title={saved.find(row => row.youtube_id === resume.ids[resume.position])?.title}
+                onClick={() => openQueue(resume)}
+              >
+                Resume{resume.audio ? ' audio' : ''} · {resume.position + 1} of {resume.ids.length}{' '}
+                · {formatTime(resume.offset ?? 0)}
+              </button>
+            )}
             <Button
               label="Play all"
               title="Play all saved entries across pages"
               disabled={!videoArchivedCount}
               onClick={() => play(false)}
             />
+            {isAdmin && (
+              <Button
+                label="Listen all"
+                title="Play saved entries in audio only, in playlist order"
+                disabled={!videoArchivedCount}
+                onClick={() => openQueue({ ...playback, offset: 0, audio: true })}
+              />
+            )}
             <Button label="Shuffle" disabled={videoArchivedCount < 2} onClick={() => play(true)} />
             {isAdmin && !isCustomPlaylist && (
               <button
@@ -361,9 +383,16 @@ const Playlist = () => {
           )}
           <div className="cv-pl-meta">
             <PlaylistDates playlist={playlist} />
-            {(channel || playlist.playlist_description) && (
+            {(!isCustomPlaylist || playlist.playlist_description) && (
               <details className="cv-pl-details">
                 <summary>Playlist details</summary>
+                {!isCustomPlaylist && (
+                  <p>
+                    Subscribe includes this playlist in subscription scans and gives its pending
+                    videos high priority. Unsubscribing keeps saved files and queued downloads. Use
+                    Download missing to queue gaps now.
+                  </p>
+                )}
                 {!isCustomPlaylist && channel && (
                   <ChannelOverview
                     channelId={channel.channel_id}

@@ -1,3 +1,5 @@
+import type { Bookmark } from '../../functions/playlistPlayback';
+import { pendingBookmark } from '../actions/savePlaylistResume';
 import APIClient from '../../functions/APIClient';
 
 export type PlaylistEntryType = {
@@ -11,6 +13,7 @@ export type PlaylistEntryType = {
 };
 
 export type PlaylistType = {
+  resume?: Bookmark;
   playlist_counts?: { downloaded: number; total: number; watched: number; unwatched: number };
   playlist_active: boolean;
   playlist_channel: string;
@@ -35,6 +38,7 @@ export type PlaylistType = {
 export type PlaylistResponseType = PlaylistType;
 
 const loadPlaylistById = async (playlistId: string | undefined, availability = false) => {
+  if (availability && playlistId) await pendingBookmark(playlistId);
   return APIClient<PlaylistResponseType>(
     `/api/playlist/${playlistId}/${availability ? '?availability=1' : ''}`,
   );

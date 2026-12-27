@@ -47,6 +47,14 @@ History starts when the updated worker runs. The page lists up to 200 recent run
 
 Administrators can use Overview → Download history to review the latest overnight window or a time range. History records queue attempts separately from the current queue. A retry can produce another entry for the same video.
 
+## Resume a playlist
+
+**Play all** starts at the beginning of the saved entries, including those on later pages. **Resume** shows your place and restores the track, time and playback mode for your account on this server. Each playlist has its own bookmark. Playing a video outside the playlist leaves that bookmark alone.
+
+Position saves about every ten seconds during playback, on pause, after a seek and when leaving the page. Finishing the final item clears the bookmark. Resume follows the current playlist order by video ID. If that video is missing, it tries the next saved ID from the previous run. Shuffle and selected runs preserve their order and skip entries that are no longer available.
+
+**Listen all** plays saved entries in audio only. It uses the same admin permissions and limits as [Listen](#audio-and-channel-quality) and prepares one track at a time. Audio-only library files play directly. Use Next to skip a failed track, retry it or switch to video. Playback stays in the chosen mode across tracks.
+
 ## Video actions
 
 In **Settings → User → Video actions on this browser**, choose Buttons, Icons or Icons and text (default). The video page shows the publication date, file size and public counts below the title. **Show more** reveals tags, stream information and the last refresh date.

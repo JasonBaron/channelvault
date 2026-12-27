@@ -14,6 +14,7 @@ from common.src.file_paths import indexed_video
 from common.views_base import AdminWriteOnly, ApiBaseView
 from drf_spectacular.utils import OpenApiResponse, extend_schema
 from playlist.management_api import apply_visibility
+from playlist.models import PlaylistResume
 from playlist.serializers import (
     PlaylistBulkAddSerializer,
     PlaylistChannelQuerySerializer,
@@ -25,6 +26,7 @@ from playlist.serializers import (
     PlaylistListSerializer,
     PlaylistSerializer,
     PlaylistSingleUpdate,
+    ResumeSerializer,
 )
 from playlist.src.index import YoutubePlaylist
 from playlist.src.query_building import QueryBuilder
@@ -574,6 +576,38 @@ class PlaylistMissingView(ApiBaseView):
         )
 
 
+class PlaylistResumeView(ApiBaseView):
+    """Update the viewer's bookmark without editing the shared playlist."""
+
+    search_base = "ta_playlist/_doc/"
+
+    @extend_schema(request=ResumeSerializer, responses={204: None})
+    def post(self, request, playlist_id):
+        serializer = ResumeSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        key = {"user": request.user, "playlist_id": playlist_id}
+        previous = PlaylistResume.objects.filter(**key).first()
+        if not previous or previous.bookmark["video"] != data["video"]:
+            self.get_document(playlist_id)
+            rows = self.response.get("playlist_entries") or []
+            if not any(row.get("youtube_id") == data["video"] for row in rows):
+                return Response(
+                    {"error": "Video no longer in playlist."}, status=404
+                )
+        PlaylistResume.objects.update_or_create(
+            **key, defaults={"bookmark": data}
+        )
+        return Response(status=204)
+
+    @extend_schema(responses={204: None})
+    def delete(self, request, playlist_id):
+        PlaylistResume.objects.filter(
+            user=request.user, playlist_id=playlist_id
+        ).delete()
+        return Response(status=204)
+
+
 class PlaylistApiView(ApiBaseView):
     """resolves to /api/playlist/<playlist_id>/
     GET: returns metadata dict of playlist
@@ -599,7 +633,17 @@ class PlaylistApiView(ApiBaseView):
             error = ErrorResponseSerializer({"error": "playlist not found"})
             return Response(error.data, status=404)
 
+        self.response.pop("resume", None)
         if request.query_params.get("availability") == "1":
+            bookmark = (
+                PlaylistResume.objects.filter(
+                    user=request.user, playlist_id=playlist_id
+                )
+                .values_list("bookmark", flat=True)
+                .first()
+            )
+            if bookmark:
+                self.response["resume"] = bookmark
             entries = self.response.get("playlist_entries") or []
             try:
                 watched = {}

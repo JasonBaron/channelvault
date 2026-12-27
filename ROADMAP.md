@@ -77,7 +77,9 @@ Local checks covered a 500-upload selection, two simulated 5,000-upload inventor
 - [ ] Evaluate automatic playlist discovery for new channels. Measure scan cost on large channels and keep automatic checks separate from downloads and subscriptions. Coordinate with playback and library architecture Phase 6.
 - [x] Open playlists from the whole card. Show downloaded, watched and unwatched counts. Start at the selected video. Verify local files and offer browser preferences for missing titles.
 - [ ] Validate switching playlists and tabs in deployed browsers. Check audio stops and delayed playback waits for the selected download.
-- [ ] Add Resume, explain Subscribe and preserve order, membership and exclusions in plugin sync.
+- [x] Add per-account [playlist resume and Listen all](docs/library.md#resume-a-playlist). Explain Subscribe in Playlist details.
+- [ ] Verify resume across devices and audio-only playlist transitions on the trial stack.
+- [ ] Preserve playlist order, membership and exclusions in plugin sync.
 
 - [x] Compact [video actions](docs/library.md#video-actions), choose icons or labels, refresh details or comments separately and save personal ratings. Add optional explicit YouTube rating submission and Listen for supported audio tracks.
 - [ ] Verify Google authorization with a configured account and test Listen in deployed browsers. Check long files, audio formats, chapter jumps and switching back during playlist playback.

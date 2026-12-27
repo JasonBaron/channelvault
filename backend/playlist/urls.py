@@ -5,6 +5,11 @@ from playlist import views
 from playlist.management_api import RemoveImportView, VisibilityView
 
 urlpatterns = [
+    path(
+        "<slug:playlist_id>/resume/",
+        views.PlaylistResumeView.as_view(),
+        name="api-playlist-resume",
+    ),
     path("visibility/", VisibilityView.as_view(), name="playlist-visibility"),
     path(
         "<slug:playlist_id>/remove/",

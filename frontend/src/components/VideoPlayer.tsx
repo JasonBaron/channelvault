@@ -10,6 +10,8 @@ import {
   useRef,
   useState,
 } from 'react';
+import type { Playback } from '../functions/playlistPlayback';
+import { usePlaylistResume } from './usePlaylistResume';
 import { useListen } from './useListen';
 import useIsAdmin from '../functions/useIsAdmin';
 import VaultIcon from './VaultIcon';
@@ -145,6 +147,9 @@ function pauseIfRemoved(element: HTMLVideoElement) {
 }
 
 type VideoPlayerProps = {
+  queue?: Playback;
+  audioSource?: string;
+  changeMode?: (time: number, paused: boolean) => void;
   video: VideoResponseType;
   sponsorBlock?: SponsorBlockType;
   embed?: boolean;
@@ -156,6 +161,9 @@ type VideoPlayerProps = {
 };
 
 const VideoPlayer = ({
+  queue,
+  audioSource,
+  changeMode,
   video,
   sponsorBlock,
   embed,
@@ -176,6 +184,7 @@ const VideoPlayer = ({
     !audioFile &&
     (!video.streams?.length || video.streams.some(s => s.type === 'audio'));
   const [ready, setReady] = useState(false);
+  const resumeFailed = usePlaylistResume(videoRef, ready, queue);
   const [preferences] = useState(() => {
     const volume = Number(localStorage.getItem('playerVolume') ?? 1);
     const rate = Number(localStorage.getItem('playerSpeed') || 1);
@@ -231,6 +240,8 @@ const VideoPlayer = ({
   const videoSubtitles = video.subtitles;
 
   let videoSrcProgress = Number(video.player?.position) > 0 ? Number(video.player?.position) : '';
+
+  if (queue?.offset !== undefined) videoSrcProgress = queue.offset;
 
   if (searchParamVideoProgress !== null) {
     videoSrcProgress = searchParamVideoProgress;
@@ -429,9 +440,9 @@ const VideoPlayer = ({
       const videoProgressResponse = await updateVideoProgressById({
         youtubeId,
         currentProgress: currentTime,
-      });
+      }).catch(() => undefined);
 
-      const { data: videoProgressResponseData } = videoProgressResponse;
+      const videoProgressResponseData = videoProgressResponse?.data;
 
       if (videoProgressResponseData?.watched && watched !== videoProgressResponseData.watched) {
         onWatchStateChanged?.(true);
@@ -455,16 +466,18 @@ const VideoPlayer = ({
     <>
       <div
         id="player"
-        data-listening={listen.active || audioFile}
+        data-listening={!!audioSource || listen.active || audioFile}
         className={embed ? '' : `player-wrapper ${isTheaterMode ? 'theater-mode' : ''}`}
       >
         <div className={embed ? '' : `video-main ${isTheaterMode ? 'theater-mode' : ''}`}>
           <PlaybackSurface
             chapters={video.chapters}
-            preview={video.preview_url ? getApiUrl() + video.preview_url : undefined}
+            preview={
+              !audioSource && video.preview_url ? getApiUrl() + video.preview_url : undefined
+            }
             ref={attachPlayer}
             key={`${getApiUrl()}${videoUrl}`}
-            poster={`${getApiUrl()}${videoThumbUrl}`}
+            poster={audioSource ? undefined : `${getApiUrl()}${videoThumbUrl}`}
             onVolumeChange={(videoTag: VideoTag) => {
               localStorage.setItem('playerVolume', videoTag.currentTarget.volume.toString());
             }}
@@ -500,11 +513,11 @@ const VideoPlayer = ({
             crossOrigin="use-credentials"
           >
             <source
-              src={`${getApiUrl()}${videoUrl}#t=${videoSrcProgress}`}
-              type="video/mp4"
+              src={`${audioSource ?? getApiUrl() + videoUrl}#t=${videoSrcProgress}`}
+              type={audioSource ? undefined : 'video/mp4'}
               id="video-source"
             />
-            {videoSubtitles && <Subtitles subtitles={videoSubtitles} />}
+            {!audioSource && videoSubtitles && <Subtitles subtitles={videoSubtitles} />}
           </PlaybackSurface>
           {(canListen || !!video.chapters?.length) && !isTheaterMode && (
             <div className="cv-chapters">
@@ -512,13 +525,21 @@ const VideoPlayer = ({
                 <button
                   type="button"
                   className="cv-listen"
-                  aria-pressed={listen.active}
+                  aria-pressed={!!audioSource || listen.active}
                   title="Play the first audio track only, up to 256 MiB"
-                  onClick={listen.toggle}
+                  onClick={() => {
+                    const player = videoRef.current;
+                    if (changeMode && player) changeMode(player.currentTime, player.paused);
+                    else void listen.toggle();
+                  }}
                   disabled={!ready || listen.busy}
                 >
                   <VaultIcon name="audio" />
-                  {listen.busy ? 'Preparing…' : listen.active ? 'Back to video' : 'Listen'}
+                  {listen.busy
+                    ? 'Preparing…'
+                    : audioSource || listen.active
+                      ? 'Back to video'
+                      : 'Listen'}
                 </button>
               )}
               {!!video.chapters?.length && (
@@ -551,6 +572,7 @@ const VideoPlayer = ({
         </div>
       </div>
 
+      {resumeFailed && <p role="alert">Couldn’t save your playlist position.</p>}
       <dialog className="video-modal" open={showHelpDialog}>
         <div className="video-modal-text">
           <table className="video-modal-table">

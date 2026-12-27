@@ -1,6 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { playbackState, startPlayback, stepPlayback } from '../src/functions/playlistPlayback.ts';
+import {
+  bookmark,
+  resumePlayback,
+  playbackState,
+  startPlayback,
+  stepPlayback,
+} from '../src/functions/playlistPlayback.ts';
 
 const playlist = {
   playlist_id: 'abc',
@@ -60,4 +66,34 @@ test('stale downloaded flags never make unavailable or unverified entries playab
     'ignored',
   ].map(availability => ({ youtube_id: 'stale', downloaded: true, availability }));
   assert.deepEqual(startPlayback({ ...playlist, playlist_entries }, false).ids, []);
+});
+
+test('resume a video by ID after the playlist changes, including audio mode', () => {
+  const queue = startPlayback(playlist, false);
+  const saved = bookmark({ ...queue, audio: true, position: 1 }, 96.8);
+  const changed = { ...queue, ids: ['new', 'first', 'second', 'third'] };
+  const resume = resumePlayback(changed, saved);
+  assert.equal(resume.position, 2);
+  assert.equal(resume.offset, 96);
+  assert.equal(resume.audio, true);
+  assert.equal(stepPlayback(resume, 1).offset, 0);
+  assert.equal(stepPlayback(resume, -1).audio, true);
+  const next = resumePlayback({ ...queue, ids: ['first', 'third'] }, saved);
+  assert.equal(next.position, 1);
+  assert.equal(next.offset, 0);
+  assert.equal(resumePlayback({ ...queue, ids: ['first'] }, saved), undefined);
+});
+
+test('a shuffled or selected run resumes only its remaining available members', () => {
+  const queue = startPlayback(playlist, false);
+  for (const mode of [{ selected: true }, { shuffled: true }]) {
+    const saved = bookmark({ ...queue, ...mode, ids: ['third', 'first'] }, 42);
+    const run = resumePlayback(queue, saved);
+    assert.deepEqual(run.ids, ['third', 'first']);
+    assert.equal(run.offset, 42);
+    const reduced = resumePlayback({ ...queue, ids: ['first', 'second'] }, saved);
+    assert.deepEqual(reduced.ids, ['first']);
+    assert.equal(reduced.offset, 0);
+    assert.equal(resumePlayback({ ...queue, ids: ['second'] }, saved), undefined);
+  }
 });

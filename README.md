@@ -101,6 +101,12 @@ Before upgrading, record the running image digest, save your stack configuration
 
 ## Reading the security report
 
+For a suspected vulnerability, follow the [security policy](SECURITY.md) and report it privately.
+
+[Dependabot](.github/dependabot.yml) checks Python, frontend packages, GitHub Actions, Docker and Compose weekly on Mondays. Review the proposed changes and CI results before merging.
+
+The two alerts for [GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9) share one Pillow 13.0.0 pin. `requirements-dev.txt` includes `backend/requirements.txt`. As of December 27, 2026, GitHub lists no patched version. The review found no direct use of the affected `ImageMath` operations in ChannelVault. Keep both alerts open until a fix is available, then update the backend pin and retest both environments.
+
 The workflow scans the local Linux AMD64 image before pushing a versioned tag to GHCR. It verifies the published image against the scanned image ID before moving the branch tag. Review the run summary before deploying.
 
 - Trivy checks OS and Python packages. Missing coverage, Critical findings or a failed setuptools check block publication. High findings remain visible for review.

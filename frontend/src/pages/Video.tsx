@@ -3,6 +3,7 @@ import { stepPlayback, type Playback } from '../functions/playlistPlayback';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import loadVideoById, { VideoResponseType } from '../api/loader/loadVideoById';
 import { Fragment, useCallback, useRef, useEffect, useState } from 'react';
+import PlaylistAudio from '../components/PlaylistAudio';
 import VideoPlayer from '../components/VideoPlayer';
 import iconStarFull from '/img/icon-star-full.svg';
 import iconStarEmpty from '/img/icon-star-empty.svg';
@@ -101,6 +102,12 @@ const Video = () => {
   const { state } = useLocation();
   const queue: Playback | undefined = state?.playback;
   const playback = queue?.ids[queue.position] === videoId ? queue : undefined;
+  const [stopped, setStopped] = useState(false);
+  function changeMode(time: number, paused: boolean) {
+    if (!playback) return;
+    const next = { ...playback, audio: !playback.audio, offset: time, paused };
+    navigate(Routes.Video(videoId), { replace: true, state: { playback: next } });
+  }
   function step(direction: 1 | -1) {
     const next = playback && stepPlayback(playback, direction);
     if (next)
@@ -179,6 +186,14 @@ const Video = () => {
   const errorMessage = videoResponseError?.error;
 
   if (errorMessage) {
+    if (playback)
+      return (
+        <div className="boxed-content cv-pl-actions">
+          <p role="alert">This playlist entry is unavailable.</p>
+          <Link to={Routes.Playlist(playback.id)}>{playback.name}</Link>
+          {stepPlayback(playback, 1) && <button onClick={() => step(1)}>Next</button>}
+        </div>
+      );
     return <NotFound failType="video" />;
   }
 
@@ -196,6 +211,9 @@ const Video = () => {
   const useSiUnits = userConfig.file_size_unit === FileSizeUnits.Metric;
 
   const cast = appSettingsConfig.application.enable_cast;
+  const audioFile =
+    video.streams?.some(s => s.type === 'audio') && !video.streams.some(s => s.type === 'video');
+  const extract = playback?.audio && !audioFile;
 
   return (
     <>
@@ -207,6 +225,7 @@ const Video = () => {
           <div className="button-box">
             <Link to={Routes.Playlist(playback.id)}>{playback.name}</Link>
             <span>
+              {playback.audio && 'Audio only · '}
               {playback.shuffled ? 'Shuffle · ' : ''}
               {playback.position + 1} of {playback.ids.length}
             </span>
@@ -217,44 +236,55 @@ const Video = () => {
               onClick={() => step(1)}
             />
             <Button
-              label="Stop autoplay"
+              label={stopped ? 'Start autoplay' : 'Stop autoplay'}
               onClick={() => {
                 setPlaylistAutoplay(false);
-                navigate(Routes.Video(videoId), { replace: true, state: null });
+                setStopped(value => !value);
               }}
             />
           </div>
         </nav>
       )}
-      <VideoPlayer
-        key={video.youtube_id}
-        video={video}
-        sponsorBlock={sponsorBlock}
-        autoplay={!!playback || playlistAutoplay}
-        seekToTimestamp={seekToTimestamp}
-        setSeekToTimestamp={setSeekToTimestamp}
-        onWatchStateChanged={() => {
-          setRefreshVideoList(true);
-        }}
-        onVideoEnd={() => {
-          if (playback) {
-            step(1);
-            return;
-          }
-          if (!playlistAutoplay) {
-            return;
-          }
+      <PlaylistAudio
+        key={[videoId, playback?.id, playback?.position, !!playback?.audio, !!extract].join(':')}
+        id={extract ? videoId : undefined}
+        video={() => changeMode(playback?.offset ?? 0, !!playback?.paused)}
+      >
+        {audioSource => (
+          <VideoPlayer
+            key={video.youtube_id}
+            queue={playback}
+            audioSource={audioSource}
+            changeMode={playback ? changeMode : undefined}
+            video={video}
+            sponsorBlock={sponsorBlock}
+            autoplay={playback ? !playback.paused && !stopped : playlistAutoplay}
+            seekToTimestamp={seekToTimestamp}
+            setSeekToTimestamp={setSeekToTimestamp}
+            onWatchStateChanged={() => {
+              setRefreshVideoList(true);
+            }}
+            onVideoEnd={() => {
+              if (playback) {
+                if (!stopped) step(1);
+                return;
+              }
+              if (!playlistAutoplay) {
+                return;
+              }
 
-          const playlist = videoPlaylistNavResponseData?.find(playlist => {
-            return playlist.playlist_meta.playlist_id === playlistIdForAutoplay;
-          });
-          const nextYoutubeId = playlist?.playlist_next?.youtube_id;
+              const playlist = videoPlaylistNavResponseData?.find(playlist => {
+                return playlist.playlist_meta.playlist_id === playlistIdForAutoplay;
+              });
+              const nextYoutubeId = playlist?.playlist_next?.youtube_id;
 
-          if (nextYoutubeId) {
-            navigate(Routes.Video(nextYoutubeId), { state: { playlistIdForAutoplay } });
-          }
-        }}
-      />
+              if (nextYoutubeId) {
+                navigate(Routes.Video(nextYoutubeId), { state: { playlistIdForAutoplay } });
+              }
+            }}
+          />
+        )}
+      </PlaylistAudio>
 
       <div className="boxed-content">
         <section className="cv-watch" aria-labelledby="video-title">
