@@ -337,14 +337,19 @@ def summarize(root, names):
 TRIAL_CLIPS = ("1-original.mp4", "2-original.mp4", "3-original.mp4")
 
 
-def copy_trial_clip(app, source, destination):
+def container_trial_name(value):
+    """Reserve the legacy app syntax before consulting the host filesystem."""
+    path = Path(value)
+    if path.parent.parts != ("/", "tmp") or not path.name.startswith("cv-trial-"):
+        return None
+    check(re.fullmatch(r"cv-trial-[a-zA-Z0-9_]+", path.name), "Invalid trial folder")
+    return path.name
+
+
+def copy_trial_clip(app, folder, destination):
     """Pin the running container and pass the clip selection as data."""
-    check(
-        source.parent == Path("/tmp")
-        and re.fullmatch(r"cv-trial-[a-zA-Z0-9_]+", source.name)
-        and destination.name in TRIAL_CLIPS,
-        "Expected a legacy trial folder and clip",
-    )
+    check(re.fullmatch(r"cv-trial-[a-zA-Z0-9_]+", folder), "Invalid trial folder")
+    check(destination.name in TRIAL_CLIPS, "Invalid trial clip")
     container = call("docker", "inspect", "--type", "container", "-f", "{{.Id}}", "--", app)
     check(re.fullmatch("[a-f0-9]{64}", container), "Unexpected container ID")
     with destination.open("xb") as output:
@@ -354,7 +359,7 @@ def copy_trial_clip(app, source, destination):
                 "--env", "CV_TRIAL_CLIP", "--", container,
                 "python", "-IB", "-", "--export-trial",
             ],
-            env=dict(os.environ, CV_TRIAL_FOLDER=source.name, CV_TRIAL_CLIP=destination.name),
+            env=dict(os.environ, CV_TRIAL_FOLDER=folder, CV_TRIAL_CLIP=destination.name),
             input=Path(__file__).read_bytes(),
             stdout=output,
             timeout=60,
@@ -545,26 +550,28 @@ def host():
         print("Testing", kind, flush=True)
         sp.run(cmd, input=Path(__file__).read_bytes(), check=True)
 
-    source = Path(a.clips).expanduser()
+    trial = container_trial_name(a.clips)
+    source = None if trial else Path(a.clips).expanduser()
+    if source is not None:
+        check(source.is_file() or source.is_dir(), "Expected a local MP4 or clip folder")
     with tempfile.TemporaryDirectory(dir=base) as temp:
         staging = Path(temp) / "inputs"
         staging.mkdir()
-        local = source.is_file()
+        local = source is not None and source.is_file()
         if local:
             run(staging, "cut", source=source.resolve())
         hashes = []
         for i in (1, 2, 3):
             dst = staging / f"{i}-original.mp4"
-            if not local:
+            if trial:
+                copy_trial_clip(a.app, trial, dst)
+            elif not local:
                 src = source / dst.name
-                if source.is_dir():
-                    check(
-                        src.is_file() and src.stat().st_size < 128 * 1024**2,
-                        "Expected small trial clips",
-                    )
-                    shutil.copyfile(src, dst)
-                else:
-                    copy_trial_clip(a.app, source, dst)
+                check(
+                    src.is_file() and src.stat().st_size < 128 * 1024**2,
+                    "Expected small trial clips",
+                )
+                shutil.copyfile(src, dst)
             check(
                 not dst.is_symlink()
                 and dst.is_file()
