@@ -8,5 +8,5 @@ pytest-django==4.14.0
 pytest==9.2.0
 python-dotenv==1.2.4
 requirementscheck==0.1.1
-types-aiofiles==25.1.0.20261107
+types-aiofiles==25.1.0.20261220
 types-requests==2.33.0.20261030
