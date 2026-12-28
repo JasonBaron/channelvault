@@ -428,9 +428,18 @@ class YoutubePlaylist(YouTubeItem):
                 video.upload_to_es()
 
     def move_video(self, video_id, action, hide_watched=False):
-        """move video within custion playlist based on action"""
+        """Reject stale edits before indexing or popping the last item."""
         self.get_from_es()
+        if not self.json_data:
+            return False
         video_index = self.get_video_index(video_id)
+        if video_index < 0:
+            return False
+
+        return self._move_entry(video_index, action, hide_watched)
+
+    def _move_entry(self, video_index, action, hide_watched):
+        """Apply an edit at a verified position in the current playlist."""
         playlist = self.json_data["playlist_entries"]
         item = playlist[video_index]
         playlist.pop(video_index)
