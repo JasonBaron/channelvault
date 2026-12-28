@@ -38,11 +38,6 @@ id=$(docker run -d --rm -p 127.0.0.1::9200 \
 addr=$(docker port "$id" 9200)
 [[ "$addr" =~ ^127\.0\.0\.1:[0-9]+$ ]]
 url="https://$addr"
-for _ in {1..90}; do
-  # An unauthenticated 401 means the TLS listener is up.
-  if curl --max-time 3 --cacert "$tmp/tls/cert.pem" -s "$url" -o /dev/null; then break; fi
-  sleep 1
-done
 runner=(python -B -u)
 if [[ "${CV_CATALOG_COVERAGE:-0}" == 1 ]]; then
   runner+=(-m coverage run --append)

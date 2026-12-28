@@ -2,11 +2,33 @@
 
 import json
 import os
+import time
 from pathlib import Path
 from unittest.mock import patch
 from zipfile import ZipFile
 
 import requests
+
+
+def wait_for_cluster(client, base):
+    """A TLS listener may be up before Elasticsearch can authenticate."""
+    deadline = time.monotonic() + 120
+    status = "starting"
+    while time.monotonic() < deadline:
+        try:
+            response = client.get(base, timeout=5, allow_redirects=False)
+            status = response.status_code
+            if status == 200:
+                if (
+                    response.json().get("cluster_name")
+                    != os.environ["CV_TEST_CLUSTER"]
+                ):
+                    raise RuntimeError("Unexpected Elasticsearch cluster")
+                return
+        except (requests.ConnectionError, requests.Timeout) as error:
+            status = type(error).__name__
+        time.sleep(1)
+    raise TimeoutError(f"Test cluster not ready. Last response: {status}")
 
 
 def exercise():
@@ -21,15 +43,15 @@ def exercise():
     from common.src.es_connect import ElasticWrap
 
     base = EnvironmentSettings.ES_URL
-    assert base.startswith("https://127.0.0.1:")
+    if not base.startswith("https://127.0.0.1:"):
+        raise RuntimeError("Only a local disposable node is supported")
     client = requests.Session()
     client.auth = (EnvironmentSettings.ES_USER, EnvironmentSettings.ES_PASS)
-    root = client.get(base, timeout=10).json()
-    assert root["cluster_name"] == os.environ["CV_TEST_CLUSTER"]
-    assert (
-        client.get(base + "/_cat/indices/ta_*?format=json", timeout=10).json()
-        == []
-    )
+    wait_for_cluster(client, base)
+    indices = client.get(base + "/_cat/indices/ta_*?format=json", timeout=10)
+    indices.raise_for_status()
+    if indices.json() != []:
+        raise RuntimeError("Expected an empty test cluster")
 
     def put(path, data):
         res = client.put(base + "/" + path, json=data, timeout=60)
