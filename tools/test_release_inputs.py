@@ -80,3 +80,84 @@ def test_listener_default_and_container_setting(monkeypatch, host):
             str(ROOT / "docker_assets/backend_start.py"), run_name="__main__"
         )
     assert run.call_args.kwargs["host"] == (host or "127.0.0.1")
+
+
+def test_verify_runner_image_archive(tmp_path, monkeypatch, capsys):
+    import tarfile
+
+    revision = "a" * 40
+    config = json.dumps(
+        {
+            "os": "linux",
+            "architecture": "amd64",
+            "config": {"Labels": {"org.opencontainers.image.revision": revision}},
+        }
+    ).encode()
+    digest = "sha256:" + hashlib.sha256(config).hexdigest()
+    with tarfile.open(tmp_path / "image.tar", "w") as archive:
+        for name, data in [
+            ("manifest.json", b'[{"Config":"config.json"}]'),
+            ("config.json", config),
+        ]:
+            member = tarfile.TarInfo(name)
+            member.size = len(data)
+            archive.addfile(member, io.BytesIO(data))
+    (tmp_path / "report.json").write_text(json.dumps({"Metadata": {"ImageID": digest}}))
+    monkeypatch.setenv("RUNNER_TEMP", str(tmp_path))
+    monkeypatch.setenv("GITHUB_SHA", revision)
+    script = str(SCAN.with_name("verify_scan.py"))
+    runpy.run_path(script, run_name="__main__")
+    assert capsys.readouterr().out.strip() == digest
+    monkeypatch.setenv("GITHUB_SHA", "b" * 40)
+    with pytest.raises(ValueError, match="revision"):
+        runpy.run_path(script, run_name="__main__")
+
+
+def test_scan_blocks_critical_and_verifies_bundled_copy(monkeypatch):
+    summary = runpy.run_path(str(SCAN))
+    _, package_id, package, installed = summary["PIP_COPY"]
+    findings = [
+        {
+            "VulnerabilityID": package_id,
+            "PkgName": package,
+            "InstalledVersion": installed,
+            "Severity": "HIGH",
+        },
+        {
+            "VulnerabilityID": "test",
+            "PkgName": "sample",
+            "InstalledVersion": "1",
+            "Severity": "CRITICAL",
+        },
+    ]
+    report = {
+        "Results": [
+            {"Class": "os-pkgs"},
+            {"Type": "python-pkg", "Vulnerabilities": findings},
+        ]
+    }
+    monkeypatch.setattr(sys, "argv", ["scan_summary.py", "--image", IMAGE])
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(report)))
+    with patch("subprocess.run") as run, pytest.raises(SystemExit, match="blocked"):
+        summary["main"]()
+    assert run.call_count == 2
+
+
+def test_catalog_cli_reads_stdin(monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["build_channel_catalog.py"])
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(b"unverified")))
+    with pytest.raises(ValueError, match="Unexpected source"):
+        runpy.run_path(catalog.__file__, run_name="__main__")
+    monkeypatch.setattr(sys, "argv", ["build_channel_catalog.py", "channels.gz"])
+    with pytest.raises(SystemExit, match="Usage"):
+        runpy.run_path(catalog.__file__, run_name="__main__")
+
+
+def test_reject_linked_artifacts(tmp_path, monkeypatch):
+    monkeypatch.setenv("RUNNER_TEMP", str(tmp_path))
+    (tmp_path / "image.tar").symlink_to(tmp_path / "missing")
+    with pytest.raises(ValueError, match="Expected local"):
+        runpy.run_path(str(SCAN.with_name("verify_scan.py")), run_name="__main__")
+    (tmp_path / "previous").symlink_to(tmp_path, target_is_directory=True)
+    compare = runpy.run_path(str(SCAN))["compare"]
+    assert "unreadable" in compare([], True)

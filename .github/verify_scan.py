@@ -2,7 +2,8 @@
 
 import hashlib
 import json
-import sys
+import os
+from pathlib import Path
 import tarfile
 
 
@@ -28,5 +29,11 @@ def verify_scan(archive, report, revision):
 
 
 if __name__ == "__main__":
-    with open(sys.argv[2], encoding="utf-8") as stream:
-        print(verify_scan(sys.argv[1], json.load(stream), sys.argv[3]))
+    # Both inputs are created by the same job in its runner-owned directory.
+    root = Path(os.environ["RUNNER_TEMP"])
+    archive = root / "image.tar"
+    report = root / "report.json"
+    if archive.is_symlink() or report.is_symlink():
+        raise ValueError("Expected local scan artifacts")
+    with report.open(encoding="utf-8") as stream:
+        print(verify_scan(archive, json.load(stream), os.environ["GITHUB_SHA"]))

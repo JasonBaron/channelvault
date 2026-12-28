@@ -130,7 +130,7 @@ const VideoListItem = ({
                   refreshVideoList(true);
                 }}
               />
-              {!onHidden && video.player.progress && (
+              {!onHidden && Boolean(video.player.progress) && (
                 <img
                   src={iconClose}
                   className="video-popup-menu-close-button"

@@ -192,7 +192,7 @@ jobs:
             "$TRIVY" image --input /image.tar --scanners vuln --no-progress \
             --timeout 10m --format json > "$RUNNER_TEMP/report.json"
           report="$RUNNER_TEMP/report.json"
-          config_id=$(python3 .github/verify_scan.py "$RUNNER_TEMP/image.tar" "$report" "$GITHUB_SHA")
+          config_id=$(python3 .github/verify_scan.py)
           jq -e 'any(.Results[]; .Class == "os-pkgs") and
             any(.Results[]; .Type == "python-pkg")' "$report" >/dev/null
           jq -r '.Results[].Vulnerabilities[]? |

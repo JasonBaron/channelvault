@@ -44,12 +44,16 @@ const ChannelAbout = () => {
   useEffect(() => {
     if (!refresh && channel?.channel_id === channelId) return;
     let alive = true;
-    loadChannelById(channelId).then(response => {
-      if (alive) {
-        setChannelResponse(response);
-        setRefresh(false);
-      }
-    });
+    loadChannelById(channelId)
+      .then(response => {
+        if (alive) {
+          setChannelResponse(response);
+          setRefresh(false);
+        }
+      })
+      .catch(() => {
+        if (alive) setRefresh(false);
+      });
     return () => {
       alive = false;
     };

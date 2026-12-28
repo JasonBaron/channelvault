@@ -21,9 +21,9 @@ if bash channelvault-install/deploy.sh init trial 2>/dev/null; then
   exit 1
 fi
 cd trial
-test -s secrets/admin_password && test -s secrets/elastic_password || exit 1
+[[ -s secrets/admin_password && -s secrets/elastic_password ]] || exit 1
 ! cmp -s secrets/admin_password secrets/elastic_password || exit 1
-test -z "$(find secrets -type f ! -perm 0400 -print)"
+[[ -z "$(find secrets -type f ! -perm 0400 -print)" ]]
 docker compose config --format json | jq -e --arg digest "$digest" '
   .services as $s |
   ($s.tubearchivist.image == ("ghcr.io/jasonbaron/channelvault@" + $digest)) and

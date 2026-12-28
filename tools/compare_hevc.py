@@ -334,16 +334,44 @@ def summarize(root, names):
     print(f"Private samples and measurements: {root}")
 
 
-def export_trial_clip(folder, name, output):
-    """Open a legacy clip inside the app without following links or special files."""
-    path = Path(folder)
+TRIAL_CLIPS = ("1-original.mp4", "2-original.mp4", "3-original.mp4")
+
+
+def copy_trial_clip(app, source, destination):
+    """Pin the running container and pass the clip selection as data."""
     check(
-        path.parent == Path(tempfile.gettempdir())
-        and re.fullmatch(r"cv-trial-[a-zA-Z0-9_]+", path.name),
-        "Invalid trial folder",
+        source.parent == Path("/tmp")
+        and re.fullmatch(r"cv-trial-[a-zA-Z0-9_]+", source.name)
+        and destination.name in TRIAL_CLIPS,
+        "Expected a legacy trial folder and clip",
     )
-    check(re.fullmatch(r"[123]-original[.]mp4", name), "Invalid trial clip")
-    directory = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    container = call("docker", "inspect", "--type", "container", "-f", "{{.Id}}", "--", app)
+    check(re.fullmatch("[a-f0-9]{64}", container), "Unexpected container ID")
+    with destination.open("xb") as output:
+        sp.run(
+            [
+                "docker", "exec", "-i", "--env", "CV_TRIAL_FOLDER",
+                "--env", "CV_TRIAL_CLIP", "--", container,
+                "python", "-IB", "-", "--export-trial",
+            ],
+            env=dict(os.environ, CV_TRIAL_FOLDER=source.name, CV_TRIAL_CLIP=destination.name),
+            input=Path(__file__).read_bytes(),
+            stdout=output,
+            timeout=60,
+            check=True,
+        )
+
+
+def export_trial_clip(folder, name, output):
+    """Only accept a direct child of the app's temporary directory."""
+    check(re.fullmatch(r"cv-trial-[a-zA-Z0-9_]+", folder), "Invalid trial folder")
+    check(name in TRIAL_CLIPS, "Invalid trial clip")
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    parent = os.open(tempfile.gettempdir(), flags)
+    try:
+        directory = os.open(folder, flags, dir_fd=parent)
+    finally:
+        os.close(parent)
     try:
         info = os.fstat(directory)
         check(
@@ -408,9 +436,9 @@ def host():
         parser.error("Use VAAPI in the container without --host-encoder")
     os.umask(0o077)
     target = a.image or call(
-        "docker", "inspect", "--type", "container", "-f", "{{.Image}}", a.app
+        "docker", "inspect", "--type", "container", "-f", "{{.Image}}", "--", a.app
     )
-    image = call("docker", "image", "inspect", "--format", "{{.Id}}", target)
+    image = call("docker", "image", "inspect", "--format", "{{.Id}}", "--", target)
     check(re.fullmatch("sha256:[0-9a-f]{64}", image), "Could not resolve local image")
     base = a.cache.expanduser().resolve()
     base.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -536,19 +564,7 @@ def host():
                     )
                     shutil.copyfile(src, dst)
                 else:
-                    # Validate and read through the same descriptor inside the app.
-                    with dst.open("xb") as output:
-                        sp.run(
-                            [
-                                "docker", "exec", "-i", "--", a.app,
-                                "python", "-IB", "-", "--export-trial",
-                                str(source), dst.name,
-                            ],
-                            input=Path(__file__).read_bytes(),
-                            stdout=output,
-                            timeout=60,
-                            check=True,
-                        )
+                    copy_trial_clip(a.app, source, dst)
             check(
                 not dst.is_symlink()
                 and dst.is_file()
@@ -626,7 +642,9 @@ if __name__ == "__main__":
     if sys.argv[1:2] == ["--inside"]:
         bench(sys.argv[2])
     elif sys.argv[1:2] == ["--export-trial"]:
-        export_trial_clip(sys.argv[2], sys.argv[3], sys.stdout.buffer)
+        export_trial_clip(
+            os.environ["CV_TRIAL_FOLDER"], os.environ["CV_TRIAL_CLIP"], sys.stdout.buffer
+        )
     else:
         try:
             host()

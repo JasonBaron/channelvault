@@ -121,7 +121,7 @@ jobs:
             --mount "type=bind,src=$RUNNER_TEMP/image.tar,dst=/image.tar,readonly" \
             "$TRIVY" image --input /image.tar --scanners vuln --no-progress \
             --timeout 10m --format json > "$RUNNER_TEMP/report.json"
-          python3 .github/verify_scan.py "$RUNNER_TEMP/image.tar" "$RUNNER_TEMP/report.json" "$GITHUB_SHA" > "$RUNNER_TEMP/config-id"
+          python3 .github/verify_scan.py > "$RUNNER_TEMP/config-id"
           python3 .github/scan_summary.py < "$RUNNER_TEMP/report.json" \
             --image "$(cat "$RUNNER_TEMP/candidate-id")" --summary
       - name: Save candidate scan results
