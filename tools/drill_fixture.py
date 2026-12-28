@@ -14,6 +14,8 @@ MEDIA = Path("/youtube")
 CHANNEL = "UC" + "1" * 22
 VIDEO = "1" * 11
 QUEUE = ["2" * 11, "3" * 11]
+MANUAL_ONLY = "4" * 11
+SCHEDULED = os.getenv("CV_DRILL_QUEUE") == "scheduled"
 CLIP = CACHE / "fixture.mp4"
 FOLDER = MEDIA / CHANNEL
 TRACK = FOLDER / (VIDEO + ".mp4")
@@ -243,8 +245,15 @@ def verify_downloads():
     verify(downloads=True)
     require(not DownloadRun.snapshot(), "Queue not drained")
     require(
-        es("ta_download/_count").get()[0]["count"] == 0, "Pending items left"
+        es("ta_download/_count").get()[0]["count"] == int(SCHEDULED),
+        "Unexpected pending count",
     )
+    if SCHEDULED:
+        pending = es("ta_download/_doc/" + MANUAL_ONLY).get()[0]["_source"]
+        require(
+            pending["status"] == "pending" and pending["auto_start"] is False,
+            "Automatic scope changed",
+        )
     for vid in QUEUE:
         require(
             checksum(FOLDER / (vid + ".mp4"))
@@ -371,19 +380,27 @@ def worker():
     call_command("ta_startup")
     if not (CACHE / "interrupt-now").exists():
         run = DownloadRun()
-        for vid in QUEUE:
+        for vid in (QUEUE + [MANUAL_ONLY] if SCHEDULED else QUEUE):
             doc = dict(
                 video(vid),
                 channel_id=CHANNEL,
                 channel_name="Local",
                 status="pending",
+                auto_start=SCHEDULED and vid in QUEUE,
             )
             doc.pop("channel")
             put("ta_download/_doc/" + vid, doc)
-            run.request(vid)
-        download_pending.apply_async(
-            kwargs={"single_id": QUEUE[0]}, task_id=run.job
-        )
+            if not SCHEDULED:
+                run.request(vid)
+        if SCHEDULED:
+            from download.src import scheduled
+
+            require(scheduled.edit(QUEUE, "top", 0), "Cannot order queue")
+            download_pending.apply_async(kwargs={"auto_only": True})
+        else:
+            download_pending.apply_async(
+                kwargs={"single_id": QUEUE[0]}, task_id=run.job
+            )
 
     @task_success.connect(weak=False)
     def finished(sender, **kwargs):

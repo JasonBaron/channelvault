@@ -40,14 +40,17 @@ def verify(image, expected_revision=None):
     if not re.fullmatch("[0-9a-f]{40}", revision):
         raise ValueError("Missing image revision")
     if expected_revision and expected_revision != revision:
-        raise ValueError("Candidate revision differs from the requested commit")
+        raise ValueError(
+            "Candidate revision differs from the requested commit"
+        )
     print(image, revision, flush=True)
 
 
 class Drill:
     """Create private volumes and an internal-only network. No host mounts."""
 
-    def __init__(self):
+    def __init__(self, scheduled=False):
+        self.scheduled = scheduled
         self.name = "cv-drill-" + secrets.token_hex(10)
         self.env = dict(
             os.environ,
@@ -140,6 +143,8 @@ class Drill:
             "TZ=UTC",
             "-e",
             "CV_DRILL=" + self.name,
+            "-e",
+            "CV_DRILL_QUEUE=" + ("scheduled" if self.scheduled else "manual"),
             image,
             *(["python", "-u", "-c", self.script, "worker"] if worker else []),
         )
@@ -269,10 +274,15 @@ def main():
     parser.add_argument("baseline")
     parser.add_argument("candidate")
     parser.add_argument("--candidate-revision")
+    parser.add_argument(
+        "--scheduled",
+        action="store_true",
+        help="Interrupt a filtered automatic queue instead of Download now",
+    )
     args = parser.parse_args()
     verify(args.baseline)
     verify(args.candidate, args.candidate_revision)
-    Drill().run_all(args.baseline, args.candidate)
+    Drill(scheduled=args.scheduled).run_all(args.baseline, args.candidate)
     print("Release drill passed")
 
 

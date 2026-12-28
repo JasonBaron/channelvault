@@ -50,8 +50,9 @@ def test_cleanup_after_kill_failure(monkeypatch):
     ]
 
 
-def test_generation_isolation():
-    driver = drill.Drill()
+@pytest.mark.parametrize("scheduled", [False, True])
+def test_generation_isolation(scheduled):
+    driver = drill.Drill(scheduled=scheduled)
     commands = []
 
     def capture(*args, **kwargs):
@@ -80,6 +81,8 @@ def test_generation_isolation():
         ]
         assert mounts and all(m.startswith(driver.name + "-") for m in mounts)
         if "new" in command:
+            mode = "scheduled" if scheduled else "manual"
+            assert "CV_DRILL_QUEUE=" + mode in command
             assert all("-candidate-" in m for m in mounts)
         if "old" in command:
             assert all("-baseline-" in m for m in mounts)

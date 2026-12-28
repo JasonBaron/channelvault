@@ -13,6 +13,8 @@ python3 -u tools/release_drill.py \
   --candidate-revision d2143a6a05b5705e661d796f01c1cfed110cf961
 ```
 
+For a candidate with [scheduled restart recovery](https://github.com/JasonBaron/channelvault/pull/14), repeat with `--scheduled` appended to the command. Use the newer candidate digest and revision. The automatic queue must resume both eligible items in order while leaving a third, manual-only item pending. The example candidate predates that feature and only supports the default manual drill.
+
 Expect `Release drill passed` and exit status zero. Keep both digests, revisions and the log with the release evidence. A run uses a random `cv-drill-` prefix, its own internal network, generated credentials and eight new volumes. It exposes no ports and mounts no host directories. Cleanup runs even on a test failure. If the driver itself is killed, inspect the printed project prefix before removing only that run's containers, volumes and network.
 
 ## What the drill proves
