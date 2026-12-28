@@ -44,7 +44,7 @@ jobs:
 
       - name: Install dependencies
         run: |
-          pip install pre-commit
+          python -m pip install --only-binary :all: pre-commit==4.7.0
           pre-commit install
 
       - name: Run pre-commit
@@ -53,5 +53,18 @@ jobs:
       - name: Test and build the web interface
         working-directory: frontend
         run: |
-          node --test tests/*.test.mjs
+          node --experimental-test-coverage --test-coverage-include='src/**/*.ts' \
+            --test-reporter=spec --test-reporter-destination=stdout \
+            --test-reporter=lcov --test-reporter-destination=lcov.info \
+            --test tests/*.test.mjs
+          sed -i 's|^SF:src/|SF:frontend/src/|' lcov.info
+          grep -q '^SF:frontend/src/' lcov.info
           npm run build
+
+      - name: Upload TypeScript coverage
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: frontend-coverage
+          path: frontend/lcov.info
+          if-no-files-found: error
+          retention-days: 14

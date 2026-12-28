@@ -91,6 +91,24 @@ def config(limit="50, 20, 2"):
     return {"downloads": {"comment_max": limit, "comment_sort": "top"}}
 
 
+@pytest.mark.parametrize(
+    "timestamp,expected", [(0, "1970-01-01"), (3660, "1970-01-01 01:01")]
+)
+def test_comment_timestamp_uses_utc(timestamp, expected):
+    comment = c.Comments(VIDEO, config()).clean_comment(
+        {
+            "id": "sample",
+            "text": "test",
+            "author_id": "author",
+            "author_thumbnail": "",
+            "parent": "root",
+            "timestamp": timestamp,
+        }
+    )
+    assert comment["comment_time_text"] == expected
+    assert comment["comment_timestamp"] == timestamp
+
+
 def test_inherit_extractor_options_and_disable_before_write():
     obj = c.Comments(VIDEO, config())
     with patch.object(

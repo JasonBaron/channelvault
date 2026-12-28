@@ -10,6 +10,12 @@ Review the changes against `main`. Check the [workflows](../.github/workflows), 
 
 Download the `installer-<build ID>` artifact from that run and extract the Actions ZIP into a clean directory. Verify `sha256sum -c SHA256SUMS`. Check that `tar -xOf channelvault-install.tar.gz channelvault-install/.env.example` shows the same digest. Test those files unchanged with the [install](install.md) and [upgrade](upgrade.md) guides. If a fix changes the candidate, repeat the checks against the replacement.
 
+### Verify the quality report
+
+Compare the analyzed revision with the candidate SHA. The Python and lint workflows upload `backend-coverage` (Cobertura XML) and `frontend-coverage` (LCOV). Import both from successful runs for the same commit. Verify that file paths resolve and review the actual gate conditions. The Node tests exercise TypeScript helpers. React components still need browser testing.
+
+Review security and high reliability findings before publication. Direct Uvicorn startup defaults to loopback. The image sets `TA_BIND_HOST=0.0.0.0` inside the container so Docker port forwarding works. The default host binding is loopback. Verify the published address with `docker compose port tubearchivist 8000` and review any shared Docker networks and reverse proxy access separately. Avoid host networking for this configuration.
+
 ## 2. Test the release build
 
 1. [ ] **Check all results.** Record commit, image ID and digest. Run lint, backend and frontend tests, production build, CodeQL, Compose checks and an image Trivy scan against that revision. Stop on failing checks, incomplete coverage or unresolved critical findings. Document the disposition of High findings and both Pillow alerts.

@@ -8,6 +8,7 @@ import os
 import platform
 import re
 import shutil
+import stat
 import subprocess as sp
 import sys
 import tempfile
@@ -333,6 +334,43 @@ def summarize(root, names):
     print(f"Private samples and measurements: {root}")
 
 
+def export_trial_clip(folder, name, output):
+    """Open a legacy clip inside the app without following links or special files."""
+    path = Path(folder)
+    check(
+        path.parent == Path(tempfile.gettempdir())
+        and re.fullmatch(r"cv-trial-[a-zA-Z0-9_]+", path.name),
+        "Invalid trial folder",
+    )
+    check(re.fullmatch(r"[123]-original[.]mp4", name), "Invalid trial clip")
+    directory = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        info = os.fstat(directory)
+        check(
+            info.st_uid == os.geteuid() and not info.st_mode & 0o022,
+            "Expected a trial folder owned by the app and writable only by its owner",
+        )
+        flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+        with os.fdopen(os.open(name, flags, dir_fd=directory), "rb") as clip:
+            info = os.fstat(clip.fileno())
+            check(
+                stat.S_ISREG(info.st_mode)
+                and info.st_uid == os.geteuid()
+                and not info.st_mode & 0o022
+                and info.st_nlink == 1
+                and 0 < info.st_size < 128 * 1024**2,
+                "Expected a small, regular trial clip owned by the app",
+            )
+            remaining = info.st_size
+            while remaining:
+                block = clip.read(min(remaining, 1024**2))
+                check(block, "Trial clip changed while copying")
+                output.write(block)
+                remaining -= len(block)
+    finally:
+        os.close(directory)
+
+
 def host():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -498,11 +536,19 @@ def host():
                     )
                     shutil.copyfile(src, dst)
                 else:
-                    check(
-                        re.fullmatch("/tmp/cv-trial-[a-zA-Z0-9_]+/?", a.clips),
-                        "Supply the trial directory or a local MP4",
-                    )
-                    call("docker", "cp", f"{a.app}:{src}", dst)
+                    # Validate and read through the same descriptor inside the app.
+                    with dst.open("xb") as output:
+                        sp.run(
+                            [
+                                "docker", "exec", "-i", "--", a.app,
+                                "python", "-IB", "-", "--export-trial",
+                                str(source), dst.name,
+                            ],
+                            input=Path(__file__).read_bytes(),
+                            stdout=output,
+                            timeout=60,
+                            check=True,
+                        )
             check(
                 not dst.is_symlink()
                 and dst.is_file()
@@ -579,6 +625,8 @@ def host():
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--inside"]:
         bench(sys.argv[2])
+    elif sys.argv[1:2] == ["--export-trial"]:
+        export_trial_clip(sys.argv[2], sys.argv[3], sys.stdout.buffer)
     else:
         try:
             host()

@@ -3,17 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-oq4W/zTSgpW3YyP6fSHj1hSqHdNjlDaLRSv3BAhV3b8='; style-src 'sha256-u7vhybJaJcKCuUdovaeeys32Zjep/Nkk1mSmF2/ln5o=' 'sha256-F0TKvF268ZYaXF8JI6r/KQ84fPpjVW+JaIU1hX8hzos='; form-action 'none'; base-uri 'none'">
 <title>ChannelVault | Interactive design preview</title>
 <style>
 body{margin:0 auto;max-width:1440px;background:#0b0c10;color:#c4c7d5;font:14px/1.4 system-ui,sans-serif}
 button{cursor:pointer}button:disabled{cursor:default}
 header{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:12px 18px}
 header b{color:#c1baff}header button{margin-left:auto;border:1px solid #363749;border-radius:7px;background:#1c1d29;color:#fff;padding:7px 12px}
+.schedule-link{margin-top:17px}
 </style>
 </head>
 <body>
-<header><b>ChannelVault preview</b> Sample data only. Playback and downloads are simulated.<button type="button" onclick="location.reload()">Reset demo</button></header>
+<header><b>ChannelVault preview</b> Sample data only. Playback and downloads are simulated.<button type="button" id="reset-demo">Reset demo</button></header>
 <div id="cv-midnight" class="cvwm" aria-label="ChannelVault dark mode"></div>
 <style>
 .cvwm{--paper:light-dark(#fff,#16181e);--rail:light-dark(#f5f6fb,#111319);--ink:light-dark(#191e2f,#f5f6fc);--sub:light-dark(#626a7e,#a6afc2);--line:light-dark(#e5e7ef,#30343e);--btn:light-dark(#5349dc,#a59bff);--sel:light-dark(#e8e8ff,#2b2951);--on:light-dark(#fff,#16162e);--good:light-dark(#137657,#7dddb9);--bad:light-dark(#ac4e0f,#ffc079);--hover:light-dark(#f4f5fa,#20232d);--gap:16px;--r:10px;container-type:inline-size;color:var(--ink);background:var(--paper);font:14px/1.42 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;letter-spacing:-.012em;border:1px solid var(--line);border-radius:15px;overflow:hidden;isolation:isolate;position:relative;text-align:left}
@@ -420,6 +421,7 @@ header b{color:#c1baff}header button{margin-left:auto;border:1px solid #363749;b
 </style>
 <script>
 (()=>{
+document.getElementById('reset-demo').addEventListener('click',()=>location.reload());
 const root=document.getElementById('cv-midnight');
 const paintings=new Map();
 function paint(name){
@@ -538,7 +540,7 @@ function make(id,cinema){
  ['The high trails of the Andes','Searching the Milky Way','An evening in Osaka','Giants of the Pacific','The redwoods at dawn','The biology of dreaming','Inside a record studio','A winter in British Columbia','How to photograph the stars'].forEach((t,i)=>rows[i].title=t);
  const nav=p=>{let n=p==='Downloads'?rows.filter(r=>issues[s.changes[r.id]||r.status]).length:0;
  return btn('nav:'+p,'<span>'+p+'</span>'+(n?'<span class="bubble" data-tooltip="'+n+' need attention">'+n+'</span>':''),paths[p],'navitem','aria-label="'+p+'" '+(p===s.page?'aria-current="page"':''))};
- const container=()=>'<div class="phonebar row">'+square('drawer','Open navigation','menu')+logo+'</div>'+(drawer?btn('drawer','','','drawer-close','aria-label="Dismiss"'):'')+'<aside class="rail '+(drawer?'open':'')+'">'+logo+square('drawer','Close navigation','x','plain nav-close')+'<nav><div class="over">Browse</div>'+['Library','Channels','Playlists','Watch later'].map(nav).join('')+'<div class="over">Manage</div>'+['Downloads','Schedule','Settings'].map(nav).join('')+'</nav><div class="store"><div class="row">'+ico('hard-drive')+'Media storage</div><div class="track"><span style="width:63%"></span></div><div class="mut">7.6 TB of 12 TB used</div><div class="build">Sample library</div></div></aside>';
+ const container=()=>'<div class="phonebar row">'+square('drawer','Open navigation','menu')+logo+'</div>'+(drawer?btn('drawer','','','drawer-close','aria-label="Dismiss"'):'')+'<aside class="rail '+(drawer?'open':'')+'">'+logo+square('drawer','Close navigation','x','plain nav-close')+'<nav><div class="over">Browse</div>'+['Library','Channels','Playlists','Watch later'].map(nav).join('')+'<div class="over">Manage</div>'+['Downloads','Schedule','Settings'].map(nav).join('')+'</nav><div class="store"><div class="row">'+ico('hard-drive')+'Media storage</div><div class="track"><span data-progress="63"></span></div><div class="mut">7.6 TB of 12 TB used</div><div class="build">Sample library</div></div></aside>';
  const modes=(values,current)=>'<div class="modes" role="group" aria-label="'+s.page+' layout">'+values.map(v=>btn('mode:'+v,'<span>'+v+'</span>',{Cinema:'panels-top-left',Grid:'layout-grid',List:'list'}[v],'mode','aria-label="'+v+' view" aria-pressed="'+(v===current)+'" data-tooltip="'+v+' view"')).join('')+'</div>';
  const addedRows=()=>s.added.map((t,i)=>({id:2416+i,title:t,channel:'Added manually',dur:'',q:'Auto',art:'night',status:'Ready'}));
  const row=i=>{let r=rows[i]||addedRows()[i-2416];return {...r,status:s.changes[i]||r.status}};
@@ -588,11 +590,11 @@ function make(id,cinema){
  return btn('mark:'+f.id,'','bookmark','square '+cls,'aria-label="'+name+'" aria-pressed="'+saved+'" data-tooltip="'+name+'"')};
  function hero(){
  const f=films[featureIds[s.feature]];
- return '<div class="scene showcase">'+canvas(f.art)+'<div class="over row">'+ico('history')+'Continue watching</div><h2>'+f.title+'</h2><div class="byline">'+f.channel+' &nbsp; · &nbsp; '+f.q+' &nbsp; · &nbsp; '+f.dur+'</div><div class="row progressrow"><div class="track"><span style="width:'+progress(f)+'%"></span></div>'+remaining(f)+'</div><div class="row">'+btn('play:'+f.id,progress(f)>=100?'Replay':'Resume','play','action watch')+bookmark(f,'bookmark')+'</div><div class="positions"><span class="position">'+(s.feature+1)+' / 3</span>'+square('hero:prev','Previous video','chevron-left','glass')+square('hero:next','Next video','chevron-right','glass')+'</div></div>'
+ return '<div class="scene showcase">'+canvas(f.art)+'<div class="over row">'+ico('history')+'Continue watching</div><h2>'+f.title+'</h2><div class="byline">'+f.channel+' &nbsp; · &nbsp; '+f.q+' &nbsp; · &nbsp; '+f.dur+'</div><div class="row progressrow"><div class="track"><span data-progress="'+progress(f)+'"></span></div>'+remaining(f)+'</div><div class="row">'+btn('play:'+f.id,progress(f)>=100?'Replay':'Resume','play','action watch')+bookmark(f,'bookmark')+'</div><div class="positions"><span class="position">'+(s.feature+1)+' / 3</span>'+square('hero:prev','Previous video','chevron-left','glass')+square('hero:next','Next video','chevron-right','glass')+'</div></div>'
  }
  function poster(f){
  const act='library:'+f.id;
- return '<article>'+btn(act,'<span class="poster">'+art(f)+'<span class="watched" style="width:'+progress(f)+'%"></span></span>','','tile','aria-label="Open '+f.title+'"')+'<div class="meta"><div class="grow">'+btn(act,f.title,'','tiletitle','data-tooltip="'+f.title+'"')+title(f.channel+' · '+f.q,'mut')+'</div>'+square(act,'Options for '+f.title,'ellipsis')+'</div></article>'
+ return '<article>'+btn(act,'<span class="poster">'+art(f)+'<span class="watched" data-progress="'+progress(f)+'"></span></span>','','tile','aria-label="Open '+f.title+'"')+'<div class="meta"><div class="grow">'+btn(act,f.title,'','tiletitle','data-tooltip="'+f.title+'"')+title(f.channel+' · '+f.q,'mut')+'</div>'+square(act,'Options for '+f.title,'ellipsis')+'</div></article>'
  }
  function shelf(label,k,ids){
  if(!ids.length)return '';
@@ -640,7 +642,7 @@ function make(id,cinema){
  }else if(modal==='schedule'){
  title='Download schedule';body='<p>Daily window · America/New_York</p><div class="row"><label>Start<input required type="time" name="start" value="'+s.start+'"></label><label>End<input required type="time" name="end" value="'+s.end+'"></label></div><p id="'+id+'-range"></p><p>Active transfers finish. New downloads wait for the next window.</p>';save='Save schedule';
  }else if(modal==='settings'){
- title='Download settings';body='<label>Quality<select name="quality">'+['Maximum quality','Up to 1080p','Compatibility'].map(t=>'<option '+(t===s.quality?'selected':'')+'>'+t+'</option>').join('')+'</select></label><label>Download limit (%)<input type="number" min="1" max="100" step="1" name="percent" value="'+s.pct+'" required></label><p id="'+id+'-range"></p><p>Based on the last speed test of 764.674 Mbps.</p><div style="margin-top:17px">'+btn('dialog:schedule','Daily schedule · '+time(s.start)+' to '+time(s.end),'clock-3','textlink')+'</div>';save='Save settings';
+ title='Download settings';body='<label>Quality<select name="quality">'+['Maximum quality','Up to 1080p','Compatibility'].map(t=>'<option '+(t===s.quality?'selected':'')+'>'+t+'</option>').join('')+'</select></label><label>Download limit (%)<input type="number" min="1" max="100" step="1" name="percent" value="'+s.pct+'" required></label><p id="'+id+'-range"></p><p>Based on the last speed test of 764.674 Mbps.</p><div class="schedule-link">'+btn('dialog:schedule','Daily schedule · '+time(s.start)+' to '+time(s.end),'clock-3','textlink')+'</div>';save='Save settings';
  }else{
  title='Rescan subscriptions';body='<p>Check subscribed channels for new videos? Existing queue positions will be preserved.</p>';other=btn('doScan','Rescan','refresh-cw','action primary')
  }
@@ -659,6 +661,7 @@ function make(id,cinema){
  host.style.setProperty('--gap',style.density==='Compact'?'7px':'16px');
  host.style.setProperty('--r',style.corners+'px');
  host.innerHTML='<div class="frame '+(cinema?'mediaframe':'')+'" '+(modal?'inert':'')+'>'+container()+'<div class="main">'+(s.page==='Downloads'?queue():browse())+'</div></div>'+(modal?dialog():'')+'<div role="status" aria-live="polite" class="'+(notice?'toast':'')+'">'+esc(notice)+'</div>';
+ for(const el of host.querySelectorAll('[data-progress]')) el.style.width=el.dataset.progress+'%';
  for(const c of host.querySelectorAll('canvas')){let img=paint(c.dataset.art);c.width=img.width;c.height=img.height;c.getContext('2d').drawImage(img,0,0)}
  for(const el of host.querySelectorAll('[data-tooltip]')) el.title=el.dataset.tooltip;
  readout()

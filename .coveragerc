@@ -1,0 +1,11 @@
+[run]
+branch = True
+relative_files = True
+source = backend
+omit =
+    backend/*/tests/*
+    backend/*/migrations/*
+    backend/conftest.py
+
+[report]
+include_namespace_packages = True

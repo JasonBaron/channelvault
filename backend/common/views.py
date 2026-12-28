@@ -191,7 +191,7 @@ class SearchView(ApiBaseView):
     def get(request):
         """handle get request
         search through all indexes"""
-        search_query = request.GET.get("query", None)
+        search_query = request.query_params.get("query")
         if not search_query or not search_query.strip():
             return Response(
                 {"message": "no search query specified"}, status=400
@@ -199,7 +199,7 @@ class SearchView(ApiBaseView):
 
         try:
             search_results = SearchForm().multi_search(
-                search_query, request.GET
+                search_query, request.query_params
             )
         except SearchUnavailable:
             return Response({"error": "Search unavailable"}, status=503)

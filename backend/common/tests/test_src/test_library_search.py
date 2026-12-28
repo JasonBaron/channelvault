@@ -84,3 +84,17 @@ def test_service_error():
         wrap.return_value.get.return_value = ({}, 503)
         with pytest.raises(SearchUnavailable):
             SearchForm().multi_search("rain")
+
+
+def test_search_forwards_request_filters():
+    from common.views import SearchView
+    from rest_framework.request import Request
+    from rest_framework.test import APIRequestFactory
+
+    request = Request(
+        APIRequestFactory().get("/api/search/", {"query": "rain", "page": 2})
+    )
+    with patch.object(SearchForm, "multi_search", return_value={}) as search:
+        assert SearchView.get(request).status_code == 200
+        search.assert_called_once_with("rain", request.query_params)
+        assert request.query_params.get("page") == "2"

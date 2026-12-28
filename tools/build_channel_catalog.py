@@ -3,18 +3,20 @@
 import csv
 import gzip
 import hashlib
+import io
 import re
 import sys
-from pathlib import Path
 
 SHA256 = "bdc74b72880f000a8b452f69e586c14be89061feb9d0219628e7bc40b9662634"
 
 
-def build(path):
-    if hashlib.sha256(path.read_bytes()).hexdigest() != SHA256:
+def build(stream):
+    # Parse the exact bytes that passed the pinned checksum.
+    data = stream.read()
+    if hashlib.sha256(data).hexdigest() != SHA256:
         raise ValueError("Unexpected source. Review new datasets first.")
     rows = {}
-    with gzip.open(path, "rt", encoding="utf-8") as source:
+    with gzip.open(io.BytesIO(data), "rt", encoding="utf-8") as source:
         for row in csv.DictReader(source, delimiter="\t"):
             channel = row["channel"]
             category = row["category_cc"]
@@ -32,4 +34,6 @@ def build(path):
 
 
 if __name__ == "__main__":
-    build(Path(sys.argv[1]))
+    if len(sys.argv) != 1:
+        sys.exit("Usage: python3 tools/build_channel_catalog.py < channels.gz")
+    build(sys.stdin.buffer)

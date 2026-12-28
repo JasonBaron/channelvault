@@ -242,3 +242,30 @@ def test_invalid_document_returns_validation_error():
         with pytest.raises(ValidationError):
             view.get_document("abc?refresh=true")
         get.assert_not_called()
+
+
+def test_subtitle_response_headers(tmp_path, monkeypatch):
+    from django.test import override_settings
+    from rest_framework.test import APIClient
+
+    channel = "UC" + "a" * 22
+    name = "abcdefghijk.en.vtt"
+    path = tmp_path / channel / name
+    path.parent.mkdir()
+    data = b"WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nHello\n"
+    path.write_bytes(data)
+    monkeypatch.setattr(Env, "MEDIA_DIR", str(tmp_path))
+    client = APIClient()
+    client.force_authenticate(
+        user=SimpleNamespace(is_authenticated=True, pk=1)
+    )
+    with override_settings(TA_START="test", ALLOWED_HOSTS=["testserver"]):
+        response = client.get(f"/media/subtitle/{channel}/{name}")
+
+    assert response.status_code == 200
+    assert response["Content-Type"] == "text/vtt; charset=utf-8"
+    assert response["X-Content-Type-Options"] == "nosniff"
+    assert "sandbox" in response["Content-Security-Policy"].split("; ")
+    assert "default-src 'none'" in response["Content-Security-Policy"]
+    assert response["Content-Disposition"].startswith("inline")
+    assert b"".join(response.streaming_content) == data

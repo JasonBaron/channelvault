@@ -200,10 +200,10 @@ jobs:
             [.Severity, .VulnerabilityID, .PkgName, .InstalledVersion, (.FixedVersion // "no fix listed")] | @tsv' "$report"
           args=()
           if [[ -s "$RUNNER_TEMP/previous/report.json" ]]; then
-            args+=(--previous "$RUNNER_TEMP/previous/report.json")
+            args+=(--previous)
           fi
-          python3 .github/scan_summary.py "$report" --image "$image_id" \
-            --summary "$GITHUB_STEP_SUMMARY" "${args[@]}"
+          python3 .github/scan_summary.py --image "$image_id" \
+            --summary "${args[@]}" < "$report"
 
           echo "id=$image_id" >> "$GITHUB_OUTPUT"
           echo "config=$config_id" >> "$GITHUB_OUTPUT"

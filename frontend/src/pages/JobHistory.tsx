@@ -146,7 +146,7 @@ function Detail({ job, events, now }: { job: Job; events: Entry[]; now: number }
           <option value="issues">Issues and retries</option>
           {[...new Set([...stages.keys(), filter])]
             .filter(s => s !== 'all' && s !== 'issues')
-            .sort()
+            .sort((a, b) => (stages.get(a) || a).localeCompare(stages.get(b) || b))
             .map(s => (
               <option key={s} value={s}>
                 {stages.get(s) || s}
