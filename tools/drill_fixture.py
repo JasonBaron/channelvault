@@ -426,6 +426,24 @@ def worker():
     )
 
 
+def abandon_stage():
+    from common.src.staging import stage_file
+
+    with stage_file(FOLDER, "embed") as stage:
+        stage.write_bytes(b"partial")
+        (CACHE / "stage-test").write_text(stage.name)
+        print("DRILL OK", flush=True)
+        os._exit(0)
+
+
+def verify_stage():
+    name = (CACHE / "stage-test").read_text()
+    require(not (FOLDER / name).exists(), "Abandoned stage still present")
+    require(
+        checksum(TRACK) == checksum(CLIP), "Original changed during cleanup"
+    )
+
+
 def main():
     require(
         re.fullmatch(r"cv-drill-[a-f0-9]{20}", os.getenv("CV_DRILL", ""))
@@ -439,6 +457,8 @@ def main():
     django.setup()
     actions = {
         "seed": seed,
+        "abandon_stage": abandon_stage,
+        "verify_stage": verify_stage,
         "upgrade": verify,
         "restore": restore,
         "interrupt_migration": interrupt_migration,

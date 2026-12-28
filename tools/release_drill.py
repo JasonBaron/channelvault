@@ -76,12 +76,16 @@ class Drill:
             env=self.env,
         )
 
-    def remove(self, role, kill=False):
+    def remove(self, role, kill=False, check_exit=False):
         cid = self.containers[role]
         if kill:
             docker("kill", cid)
         else:
-            docker("stop", "-t", "45", cid)
+            docker("stop", "-t", "75", cid)
+            if check_exit:
+                status = docker("inspect", "-f", "{{.State.ExitCode}}", cid)
+                if status != "0":
+                    raise RuntimeError(f"Graceful stop failed (exit {status})")
         docker("rm", cid)
         del self.containers[role]
 
@@ -192,6 +196,34 @@ class Drill:
             log = log.replace(self.env[key], "[redacted]")
         raise RuntimeError(f"Drill readiness failed: {log[-1200:]}")
 
+    def dependencies(self):
+        """Pause only disposable stores. Liveness must stay independent."""
+        url = "http://localhost:8000/api/ready/"
+        self.wait("curl", "-fsS", "--max-time", "7", url)
+        for role, name in (("redis", "redis"), ("es", "catalog")):
+            cid = self.containers[role]
+            docker("pause", cid)
+            try:
+                reply = self.execute(
+                    "curl", "-sS", "--max-time", "7", "-w", "%{http_code}", url
+                )
+                if (
+                    not reply.endswith("503")
+                    or json.loads(reply[:-3]).get(name) is not False
+                ):
+                    raise RuntimeError(f"Readiness missed paused {name}")
+                self.execute(
+                    "curl",
+                    "-fsS",
+                    "--max-time",
+                    "7",
+                    "http://localhost:8000/api/health/",
+                )
+            finally:
+                docker("unpause", cid)
+            self.wait("curl", "-fsS", "--max-time", "7", url)
+            print(name, "outage and recovery passed", flush=True)
+
     def exercise(self, old, new):
         for key in ("cache", "media", "es", "redis"):
             for generation in ("baseline", "candidate"):
@@ -229,11 +261,14 @@ class Drill:
         self.start("candidate", new)
         self.fixture("upgrade")
         self.fixture("restore")
+        self.fixture("abandon_stage")
         self.fixture("interrupt_migration")
         self.remove("app", kill=True)
         self.start("candidate", new)
         self.fixture("migration_recovery")
-        self.remove("app")
+        self.fixture("verify_stage")
+        self.dependencies()
+        self.remove("app", check_exit=True)
         self.start("candidate", new, worker=True)
         self.wait("test", "-f", "/cache/interrupt-now")
         offset = self.execute("cat", "/cache/interrupt-now")
@@ -245,7 +280,14 @@ class Drill:
         self.remove("app")
         self.start("candidate", new)
         self.fixture("verify_downloads")
-        self.remove("app")
+        self.wait(
+            "curl",
+            "-fsS",
+            "--max-time",
+            "7",
+            "http://localhost:8000/api/ready/",
+        )
+        self.remove("app", check_exit=True)
         self.remove("redis")
         self.remove("es")
         self.stores("baseline")

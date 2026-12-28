@@ -3,12 +3,6 @@
 
 set -e
 
-if [[ -n "$DJANGO_DEBUG" ]]; then
-  LOGLEVEL="DEBUG"
-else
-  LOGLEVEL="INFO"
-fi
-
 # stop on pending manual migration
 python manage.py ta_stop_on_error
 
@@ -42,13 +36,4 @@ python manage.py ta_envcheck
 python manage.py ta_connection
 python manage.py ta_startup
 
-# start all tasks
-celery -A task.celery worker \
-    --loglevel=$LOGLEVEL \
-    --concurrency 4 \
-    --max-tasks-per-child 5 \
-    --max-memory-per-child 150000 &
-
-./beat_auto_spawn.sh &
-
-python backend_start.py
+exec python supervisor.py

@@ -6,6 +6,10 @@
 
 Start changes from current `develop` and target PRs there. For extra testing, cut an optional RC branch from the reviewed development revision. Promote the tested `develop` or RC through an owner-merged PR to `main`. Only a verified `main` build is the public install target. After verifying the published artifacts, merge `main` back into `develop` through a PR using a merge commit. Check that the release commit is an ancestor of `develop` before starting new work.
 
+For several already-reviewed owner PRs targeting `develop`, preview the sequence with `python3 tools/merge_develop.py 101 102` using the actual PR numbers in order. Add `--apply` to update each branch, wait for checks and merge the pinned revision. Rerun after resolving conflicts or failed checks. The helper skips merged PRs and rejects forks, bots and releases to `main`.
+
+Only the owner should use `--owner-merge` with `--apply`. This explicitly permits GitHub CLI's admin bypass for blocked PRs under the owner-only update rule. It checks the review policy, up-to-date base and CI providers first. GitHub's admin bypass can override other protections too. Review each change before starting. Never run the helper from an untrusted checkout or a CI job.
+
 Run `bash tools/check-catalog.sh` with the development Python environment and Docker available. It exercises catalog restore, failed cutover, migration, alias rollback and write-block recovery on a disposable node. CI includes this exercise in Python coverage.
 
 Check the [automated recovery drill](recovery-drill.md) for the published digest. It runs after publication on both release branches. Keep the results with the release evidence.

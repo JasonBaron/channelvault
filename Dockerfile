@@ -106,7 +106,7 @@ COPY ./backend /app
 COPY --chmod=755 \
     ./docker_assets/run.sh \
     ./docker_assets/backend_start.py \
-    ./docker_assets/beat_auto_spawn.sh \
+    ./docker_assets/supervisor.py \
     /app/
 
 COPY --from=node-builder ./frontend/dist /app/static

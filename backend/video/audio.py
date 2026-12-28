@@ -3,12 +3,12 @@
 import json
 import shutil
 import subprocess
-import tempfile
 from pathlib import Path
 
 from common.src.env_settings import EnvironmentSettings as Env
 from common.src.es_connect import ElasticWrap
 from common.src.file_paths import indexed_video, media_id
+from common.src.staging import stage_folder
 from common.views_base import AdminOnly, ApiBaseView
 from django.http import FileResponse
 from drf_spectacular.utils import extend_schema
@@ -75,7 +75,7 @@ def export_audio(path):
     ext, mime = fmt
     if shutil.disk_usage(Env.CACHE_DIR).free < MAX_BYTES * 2:
         return Response({"error": "Not enough free cache space."}, status=507)
-    with tempfile.TemporaryDirectory(dir=Env.CACHE_DIR) as tmp:
+    with stage_folder(Env.CACHE_DIR, "audio") as tmp:
         target = Path(tmp) / ("audio." + ext)
         subprocess.run(
             [

@@ -11,13 +11,13 @@ import re
 import shutil
 import subprocess
 from pathlib import Path
-from tempfile import TemporaryDirectory
 
 from appsettings.src.config import AppConfig
 from common.src.archive import archive_file, identity
 from common.src.env_settings import EnvironmentSettings
 from common.src.file_paths import child_path, indexed_video, media_id
 from common.src.helper import ignore_filelist
+from common.src.staging import stage_folder
 from download.src.queue_interact import PendingInteract
 from download.src.thumbnails import ThumbManager
 from PIL import Image
@@ -164,9 +164,7 @@ class ImportFolderScanner:
             self._run_import(current_video, config)
             return
 
-        with TemporaryDirectory(
-            prefix=".cv-import-", dir=source.parent
-        ) as folder:
+        with stage_folder(source.parent, "import") as folder:
             converted = str(Path(folder) / "converted.mp4")
             self._convert_video(str(source), converted)
             if identity(source) != original:

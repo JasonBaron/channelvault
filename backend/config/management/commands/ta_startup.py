@@ -16,6 +16,7 @@ from channel.src.index import YoutubeChannel
 from common.src.env_settings import EnvironmentSettings
 from common.src.es_connect import ElasticWrap, IndexPaginate
 from common.src.helper import clear_dl_cache, get_channels
+from common.src.staging import sweep
 from common.src.ta_redis import RedisArchivist
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
@@ -46,6 +47,7 @@ class Command(BaseCommand):
         """run all commands"""
         self.stdout.write(TOPIC)
         self._make_folders()
+        self.stdout.write(f"Cleared {sweep()} abandoned staging records")
         self._clear_redis_keys()
         recovered = DownloadRun.prepare_restart()
         scans = discovery.prepare_restart()

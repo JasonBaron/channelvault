@@ -61,6 +61,13 @@ def test_generation_isolation(scheduled):
             return args[-1]
         if args[0] == "run" and "-d" in args:
             return args[args.index("--name") + 1]
+        if args[0] == "inspect":
+            return "0"
+        if args[0] == "exec" and args[-1].endswith("/ready/"):
+            field = (
+                "redis" if commands[-2][1].endswith("-redis") else "catalog"
+            )
+            return json.dumps({field: False}) + "503"
         if args[0] == "exec" and args[-2] == "cat":
             return "131072"
         return ""
@@ -95,10 +102,35 @@ def test_generation_isolation(scheduled):
             "seed",
             "upgrade",
             "restore",
+            "abandon_stage",
             "interrupt_migration",
             "migration_recovery",
+            "verify_stage",
             "verify_downloads",
             "verify_downloads",
             "rollback",
         )
     ]
+
+
+def test_releases_pause_even_when_probe_fails():
+    driver = drill.Drill()
+    driver.containers.update(redis="test-redis", app="test-app")
+    with (
+        patch.object(drill, "docker", return_value="{}200") as run,
+        patch.object(driver, "wait"),
+        pytest.raises(RuntimeError, match="missed"),
+    ):
+        driver.dependencies()
+    assert run.call_args == call("unpause", "test-redis")
+
+
+def test_killed_container_fails_drain():
+    driver = drill.Drill()
+    driver.containers.update(app="disposable")
+    with (
+        patch.object(drill, "docker", side_effect=["", "137"]),
+        pytest.raises(RuntimeError, match="137"),
+    ):
+        driver.remove("app", check_exit=True)
+    assert driver.containers["app"] == "disposable"

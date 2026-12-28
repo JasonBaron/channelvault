@@ -14,6 +14,7 @@ These are implemented in this branch. The checklist below tracks what still need
 - [x] **Plex.** [Preview and export ordered playlists](docs/plex.md) with exclusions. Import playback and ratings for one mapped viewer. Still experimental.
 - [x] **Installation.** Generate a private [Compose setup](docs/install.md) with separate passwords and optional media storage on an array. Document [upgrades and recovery](docs/upgrade.md).
 - [x] **Restart recovery.** [Resume interrupted queues and playlist scans](docs/channel-order.md#restarting-during-a-download) with the same cache volume. Automated tests cover multiple restarts, stale workers and completed items.
+- [x] **Worker lifecycle.** [Graceful shutdown, dependency readiness and abandoned staging cleanup](docs/upgrade.md#shutdown-and-readiness) with an isolated [recovery drill](docs/recovery-drill.md).
 - [x] **Monitoring.** See live server load and estimated playback on Overview. Choose [local counters, retention and anonymous exports](docs/monitoring.md).
 - [x] **Security and testing.** Add [credential protection](docs/credentials.md), backend and frontend tests, CodeQL, Dependabot, [SonarQube checks and Trivy image scans](docs/release.md#security-snapshot) and installer checks.
 
