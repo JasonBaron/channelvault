@@ -13,6 +13,7 @@ These are implemented in this branch. The checklist below tracks what still need
 - [x] **Downloads.** Set an [overnight window](docs/getting-started.md#overnight-downloads), rotate channels, [move items in the queue](docs/channel-order.md) and review job history.
 - [x] **Plex.** [Preview and export ordered playlists](docs/plex.md) with exclusions. Import playback and ratings for one mapped viewer. Still experimental.
 - [x] **Installation.** Generate a private [Compose setup](docs/install.md) with separate passwords and optional media storage on an array. Document [upgrades and recovery](docs/upgrade.md).
+- [x] **Restart recovery.** [Resume interrupted queues and playlist scans](docs/channel-order.md#restarting-during-a-download) with the same cache volume. Automated tests cover multiple restarts, stale workers and completed items.
 - [x] **Monitoring.** See live server load and estimated playback on Overview. Choose [local counters, retention and anonymous exports](docs/monitoring.md).
 - [x] **Security and testing.** Add [credential protection](docs/credentials.md), backend and frontend tests, CodeQL, Dependabot, [SonarQube checks and Trivy image scans](docs/release.md#security-snapshot) and installer checks.
 
@@ -22,13 +23,13 @@ These are implemented in this branch. The checklist below tracks what still need
 - [ ] Install on an empty host. Upgrade a restored copy of an existing library and test recovery.
 - [ ] Test playlist selection, audio, resume and missing videos on desktop and mobile.
 - [ ] Check account privacy and confirm exactly what cleanup and deletion remove.
-- [ ] Restart an interrupted download and verify the overnight queue finishes without duplicates.
+- [ ] Restart twice during a real transfer and playlist scan. Verify that both finish without duplicate items and that stopped jobs stay stopped.
 
 The [release checklist](docs/release.md) explains what counts as a pass.
 
 ## Next up
 
-- **Resume interrupted jobs after a restart.** Save progress for playlist indexing and queued downloads. Resume only unfinished work, skip completed items, respect manual stops and download windows, and prevent duplicate workers. Verify that a second restart still processes each item once.
+- Prioritize automated tests for recovery, media deletion, playback, permissions and the user interface. Meet the 80% new-code coverage gate and work toward 95% overall where practical. Track line and branch gaps without excluding untested production paths.
 - Give household members independent watched status and clearer roles.
 - Make large histories, playlist filtering and bulk actions easier to manage.
 - Test Plex sync across more setups and improve matching and conflict handling.

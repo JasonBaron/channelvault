@@ -44,8 +44,12 @@ This applies to the download queue during a daily window. It does not reschedule
 
 ## Restarting during a download
 
-Keep the existing `/cache` mount when replacing the app container. ChannelVault stores the manual queue in `/cache/db.sqlite3`. Startup applies the database migration automatically. On the first upgrade, it imports the previous build's waiting list from Redis. The previous build's active video is included when its reservation or Activity data identifies a manual download.
+Keep the existing `/cache` mount. ChannelVault saves progress in `/cache/db.sqlite3`. Recovery applies to jobs started on this version. Older builds only saved enough information for manual downloads. Restart older channel scans manually.
 
-After a restart, Jobs shows **Restored Download now after restart**. ChannelVault retries an interrupted manual video first, then the waiting selections in the last saved order. It skips removed or ignored videos and checks channel limits again. Recovery does not start the regular backlog. The downloader can reuse matching partial stream files when the source supports it. A transfer may restart from the beginning.
+- **Download now** resumes explicit selections in saved order, even outside the daily window. A manual run alone never opens the regular queue.
+- **Background downloads** return to the original queue with the same automatic download and channel filters. Explicit requests still go first. The interrupted item gets priority if it remains eligible. A closed window leaves the background items pending for the next scheduled run. Matching partial streams can continue when the provider supports it. Otherwise the transfer starts over.
+- **Playlist discovery** saves a channel’s ordered list of playlist IDs and advances after each playlist. Repeated requests join the same job. The next worker starts at the first unfinished playlist. If interrupted during a write, the current playlist may be refreshed again. Updates use the same playlist ID and avoid duplicate video membership.
 
-To test, start a longer video outside the daily window and select two more. Restart the app container with the same volumes. Confirm that the first video resumes or retries, the two waiting videos keep their order, and the regular queue stays paused.
+Jobs marks interrupted runs and shows replacement work separately. Explicit stops and cancellations do not request recovery. Keep a single application worker service per installation.
+
+To test, use a disposable installation. Queue two videos, start playlist discovery and restart the app twice while the second video is downloading. Verify that the first video appears once, the interrupted transfer is retried and the scan continues without repeating completed playlists. Repeat with a closed window and a manual request. Only the requested video should run.
