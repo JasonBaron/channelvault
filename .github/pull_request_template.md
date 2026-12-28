@@ -1,3 +1,5 @@
+<!-- Contributors should branch from develop and target develop in JasonBaron/channelvault. -->
+
 ## What changed and why?
 
 Link the related ChannelVault issue if available.

@@ -1,0 +1,57 @@
+name: Route contributions to develop
+
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, reopened, edited, synchronize, ready_for_review]
+  # Reconcile existing PRs when this policy first reaches develop.
+  push:
+    branches: [develop]
+    paths: ['.github/workflows/route-contributions.yml']
+  workflow_dispatch:
+
+permissions:
+  pull-requests: write
+
+jobs:
+  route:
+    if: github.repository == 'JasonBaron/channelvault' && (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # Only use GitHub metadata. Never check out or execute PR content here.
+      - name: Retarget open PRs from other authors
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY/pulls"
+          if [[ "$GITHUB_EVENT_NAME" == pull_request_target ]]; then
+            numbers=$(jq -er '.pull_request.number' "$GITHUB_EVENT_PATH")
+          else
+            # Collect all pages before changing any PR's position in the list.
+            numbers=$(gh api --paginate "$api?state=open&base=main&per_page=100" --jq '.[].number')
+          fi
+
+          failures=0
+          for number in $numbers; do
+            [[ "$number" =~ ^[1-9][0-9]*$ ]] || exit 1
+            # Recheck the live base and author, even for delayed events.
+            if ! pr=$(gh api "$api/$number"); then
+              failures=1
+              continue
+            fi
+            if jq -e --arg owner "$GITHUB_REPOSITORY_OWNER_ID" '
+              .state == "open" and .base.ref == "main" and
+              (.user.id | type == "number") and (.user.id | tostring) != $owner
+            ' <<< "$pr" >/dev/null; then
+              if ! gh api --method PATCH "$api/$number" -f base=develop --silent; then
+                echo "::error::Could not retarget PR #$number. Review its base and comparison."
+                failures=1
+                continue
+              fi
+              echo "Retargeted PR #$number to develop."
+            fi
+          done
+          exit "$failures"
