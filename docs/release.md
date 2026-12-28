@@ -8,6 +8,8 @@ Start changes from current `develop` and target PRs there. For extra testing, cu
 
 Run `bash tools/check-catalog.sh` with the development Python environment and Docker available. It exercises catalog restore, failed cutover, migration, alias rollback and write-block recovery on a disposable node. CI includes this exercise in Python coverage.
 
+Check the [automated recovery drill](recovery-drill.md) for the published digest. It runs after publication on both release branches. Keep the results with the release evidence.
+
 **Before announcing the alpha**, record a populated-library upgrade, restore, rollback and interruption of an active download against the same published digest. Use a disposable copy. Check the catalog, media, watch progress and pending jobs after each step. Record shutdown behavior and confirm dependency readiness separately. The current health endpoint only confirms that the web process answers.
 
 Review the changes against `main`. Check the [workflows](../.github/workflows), sample configuration and documentation for private paths and credentials. After review and merge, use the [main publish run](https://github.com/JasonBaron/channelvault/actions/workflows/channelvault-ghcr.yml) for the exact merge commit. Record its commit, build ID, Linux AMD64 image ID and full registry digest. A green image job alone does not establish that other workflows passed.
