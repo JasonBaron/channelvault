@@ -7,16 +7,16 @@ functionality:
 """
 
 import os
-import shutil
 from datetime import datetime
 from time import monotonic
 
 from appsettings.src.config import AppConfig
 from channel.src import admission, policies
 from channel.src.index import YoutubeChannel
+from common.src.archive import archive_file
 from common.src.env_settings import EnvironmentSettings
 from common.src.es_connect import ElasticWrap, IndexPaginate
-from common.src.file_paths import video_path
+from common.src.file_paths import child_path, indexed_video, video_path
 from common.src.helper import (
     get_channel_overwrites,
     get_playlists,
@@ -458,18 +458,10 @@ class VideoDownloader(DownloaderBase):
 
     def move_to_archive(self, vid_dict):
         """move downloaded video from cache to archive"""
-        # make folder
-        folder = os.path.join(
-            self.MEDIA_DIR, vid_dict["channel"]["channel_id"]
-        )
-        if not os.path.exists(folder):
-            os.makedirs(folder)
-
-        # move media file
-        media_file = vid_dict["youtube_id"] + ".mp4"
-        old_path = os.path.join(self.CACHE_DIR, "download", media_file)
-        new_path = os.path.join(self.MEDIA_DIR, vid_dict["media_url"])
-        shutil.move(old_path, new_path, copy_function=shutil.copyfile)
+        video_id = vid_dict["youtube_id"]
+        target = indexed_video(self.MEDIA_DIR, vid_dict, video_id)
+        source = child_path(self.CACHE_DIR, "download", target.name)
+        archive_file(source, target)
 
     @staticmethod
     def _delete_from_pending(youtube_id):
