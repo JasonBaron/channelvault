@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import loadHistory, { outcomes, type Outcome, type Report } from '../api/loader/loadHistory';
 import ActivityChart from '../components/ActivityChart';
-import SettingsNavigation from '../components/SettingsNavigation';
+
 import VaultIcon from '../components/VaultIcon';
 import Routes from '../configuration/routes/RouteList';
 import { periods } from '../functions/activity';
@@ -55,7 +55,6 @@ export default function DownloadHistory() {
     <>
       <title>ChannelVault | Download history</title>
       <div className="boxed-content cv-dashboard dash-history">
-        <SettingsNavigation />
         <div className="dash-head dash-title">
           <h1>Download history</h1>
           <div className="dash-controls">
@@ -98,7 +97,7 @@ export default function DownloadHistory() {
           </div>
         </div>
         <div className="dash-head history-links">
-          <Link to={Routes.SettingsDashboard}>‹ Library overview</Link>
+          <Link to={Routes.Overview}>‹ Library overview</Link>
           <Link to={Routes.Downloads}>Download queue</Link>
           <Link to={Routes.SettingsScheduling}>Schedule</Link>
           <Link to={Routes.Downloads + '?ignored=false&error=true'}>

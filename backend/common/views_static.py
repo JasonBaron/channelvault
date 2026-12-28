@@ -9,7 +9,7 @@ from common.src.env_settings import EnvironmentSettings
 from common.src.file_paths import child_path, video_path, video_thumbnail
 from common.src.streaming import RangedFileResponse
 from common.views_base import StaticAuthBaseView
-from django.http import HttpResponse
+from django.http import FileResponse, HttpResponse
 from download.src.thumbnails import ThumbManager
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import (
@@ -115,8 +115,15 @@ class SubtitleView(StaticAuthBaseView):
             error = ErrorResponseSerializer({"error": "file not found"})
             return Response(error.data, status=404)
 
-        content = subtitle_path.read_bytes()
-        response = HttpResponse(content, content_type="text/vtt")
+        # Keep captions usable by <track> without granting document privileges.
+        response = FileResponse(
+            subtitle_path.open("rb"), content_type="text/vtt; charset=utf-8"
+        )
+        response["X-Content-Type-Options"] = "nosniff"
+        response["Content-Security-Policy"] = (
+            "default-src 'none'; sandbox; "
+            "base-uri 'none'; frame-ancestors 'none'"
+        )
         response["Cache-Control"] = self.CACHE_CONTROL
 
         return response

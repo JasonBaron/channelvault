@@ -83,6 +83,7 @@ def test_equal_priorities_rotate():
     assert order.rank(ROWS[:1], PREFS, [C])[0]["id"] == C
 
 
+@pytest.mark.django_db
 @pytest.mark.parametrize(
     "history,channel,direction", [([], A, "asc"), ([A], B, "desc")]
 )
@@ -101,6 +102,8 @@ def test_worker_respects_eligibility(history, channel, direction):
         return_value={A: {"start": "01:00"}, B: {"start": "01:00"}},
     ), patch.object(
         order, "RedisQueue", mock
+    ), patch.object(
+        order, "subscribed_videos", return_value=[]
     ), patch.object(
         order, "candidates", return_value=ROWS[1:]
     ), patch.object(

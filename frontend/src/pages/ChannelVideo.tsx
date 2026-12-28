@@ -11,6 +11,8 @@ import {
   ViewStylesEnum,
 } from '../configuration/constants/ViewStyle';
 import ChannelOverview from '../components/ChannelOverview';
+import ChannelCoverage from '../components/ChannelCoverage';
+import useIsAdmin from '../functions/useIsAdmin';
 import loadChannelById, { ChannelResponseType } from '../api/loader/loadChannelById';
 import ScrollToTopOnNavigate from '../components/ScrollToTop';
 import EmbeddableVideoPlayer from '../components/EmbeddableVideoPlayer';
@@ -40,6 +42,7 @@ type ChannelVideoProps = {
 
 const ChannelVideo = ({ videoType }: ChannelVideoProps) => {
   const { channelId } = useParams() as ChannelParams;
+  const isAdmin = useIsAdmin();
   const { userConfig } = useUserConfigStore();
   const { currentPage, setCurrentPage } = useOutletContext() as OutletContextType;
   const [searchParams] = useSearchParams();
@@ -115,6 +118,10 @@ const ChannelVideo = ({ videoType }: ChannelVideoProps) => {
         <div className="boxed-content">
           <div className="info-box info-box-2">
             <ChannelOverview
+              channelPage={{
+                description: channel.channel_description,
+                observation: channel.channel_observation,
+              }}
               channelId={channel.channel_id}
               channelname={channel.channel_name}
               channelSubs={channel.channel_subs}
@@ -165,6 +172,9 @@ const ChannelVideo = ({ videoType }: ChannelVideoProps) => {
               )}
             </div>
           </div>
+          {isAdmin && channel.channel_id === channelId && (
+            <ChannelCoverage key={channelId} channelId={channelId} />
+          )}
         </div>
 
         <div className={`boxed-content ${gridView}`}>

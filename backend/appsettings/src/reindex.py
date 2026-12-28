@@ -10,6 +10,7 @@ from datetime import datetime
 from typing import Literal, TypedDict
 
 from appsettings.src.config import AppConfig
+from channel.src.admission import lock
 from channel.src.index import YoutubeChannel
 from channel.src.remote_query import get_last_channel_videos
 from common.src.env_settings import EnvironmentSettings
@@ -20,7 +21,8 @@ from download.src.thumbnails import ThumbManager
 from download.src.yt_dlp_base import CookieHandler
 from playlist.src.index import YoutubePlaylist
 from task.models import CustomPeriodicTask
-from video.src.comments import Comments
+from task.src.job_log import record
+from video.src.comments import Comments, video_fields
 from video.src.index import YoutubeVideo
 
 
@@ -266,6 +268,7 @@ class Reindex(ReindexBase):
     def reindex_all(self) -> None:
         """reindex all in queue"""
         if not self.cookie_is_valid():
+            record(self.task, "invalid_cookie")
             print("[reindex] cookie invalid, exiting...")
             return
 
@@ -286,6 +289,9 @@ class Reindex(ReindexBase):
 
             if self.task:
                 self._notify(name, total, idx)
+                record(
+                    self.task, name, item=youtube_id, current=idx, total=total
+                )
 
             self._mark_active(youtube_id, queue_name=queue.key)
             index_name = index_config["index_name"]
@@ -305,8 +311,9 @@ class Reindex(ReindexBase):
 
     def _notify(self, name: str, total: int, idx: int) -> None:
         """send notification back to task"""
-        message = [f"Reindexing {name.title()}s {idx}/{total}"]
-        progress = idx / total
+        message = [f"Refreshing {name} {idx} of {total}"]
+        # Notification precedes the refresh. Count only previous items.
+        progress = (idx - 1) / total
         self.task.send_progress(message, progress=progress)
 
     def _mark_active(self, youtube_id: str, queue_name: str) -> None:
@@ -318,6 +325,59 @@ class Reindex(ReindexBase):
     def _clear_active(self, queue_name: str) -> None:
         """clear from active key"""
         RedisArchivist().del_message(key=f"{queue_name}:active")
+
+    def refresh_fields(self, vid, scope):
+        """Update only selected fields, without touching local media."""
+        if scope not in {"details", "comments"}:
+            raise ValueError("Unknown video refresh scope")
+        if not self.cookie_is_valid():
+            record(self.task, "invalid_cookie")
+            raise ValueError("Cannot refresh with invalid cookies")
+        record(self.task, "video", item=vid, current=1, total=1)
+        self.task.send_progress([f"Refreshing {scope} for {vid}"])
+        if scope == "comments":
+            comments = Comments(vid, config=self.config)
+            comments.reindex_comments()
+            if not comments.is_activated:
+                return "Comment indexing disabled or video unavailable."
+            if not comments.comments_format:
+                return "No comments returned. Existing comments preserved."
+            return "Comments refreshed."
+        return self._refresh_details(vid)
+
+    @staticmethod
+    def _refresh_details(vid):
+        """Merge remote metadata into the existing document."""
+        video = YoutubeVideo(vid)
+        video.get_from_es()
+        if not video.json_data:
+            raise ValueError("Video no longer in library")
+        video.get_from_youtube()
+        meta = video.youtube_meta
+        if not meta or meta.get("id") != vid:
+            raise ValueError("Could not verify video details")
+        # Merge available fields only. Missing counts are not zeroes.
+        details = {
+            key: meta[key]
+            for key in ("title", "description", "tags")
+            if meta.get(key) is not None
+        }
+        stats = {
+            key: meta[key]
+            for key in ("like_count", "view_count")
+            if meta.get(key) is not None
+        }
+        if stats:
+            details["stats"] = stats
+        if not details:
+            raise ValueError("No video details returned")
+        details["vid_last_refresh"] = int(datetime.now().timestamp())
+        _, code = ElasticWrap(f"ta_video/_update/{vid}?refresh=true").post(
+            data={"doc": details}
+        )
+        if code != 200:
+            raise ValueError("Unable to save video details")
+        return "Video details refreshed."
 
     def reindex_single_video(
         self, youtube_id: str, from_download=False
@@ -374,10 +434,27 @@ class Reindex(ReindexBase):
         if es_meta.get("playlist"):
             video.json_data["playlist"] = es_meta.get("playlist")
 
-        video.upload_to_es()
+        self._save_video(video, es_meta)
         self.processed["videos"] += 1
 
         return video
+
+    @staticmethod
+    def _save_video(video, es_meta):
+        cid = (es_meta.get("channel") or {}).get("channel_id")
+        if not cid:
+            video.upload_to_es()
+            return
+        # A purge or comment refresh may have finished during extraction.
+        with lock(f"comments-{cid}"):
+            current = video_fields(video.youtube_id)
+            if current.get("channel", {}).get("channel_id") != cid:
+                raise ValueError("Video changed while refreshing metadata")
+            if "comment_count" in current:
+                video.json_data["comment_count"] = current["comment_count"]
+            else:
+                video.json_data.pop("comment_count", None)
+            video.upload_to_es()
 
     def _reindex_video_related(self, video: YoutubeVideo) -> None:
         """reindex video related metadata and fields"""

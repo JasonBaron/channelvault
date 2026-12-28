@@ -1,6 +1,6 @@
 # Contributing to ChannelVault
 
-ChannelVault is an independent personal fork maintained. Coding agents are permitted under the policies in [AGENTS.md](AGENTS.md).
+ChannelVault is an independent fork maintained by Jason Baron. Coding agents are permitted under the policies in [AGENTS.md](AGENTS.md).
 
 Keep changes focused, preserve existing data compatibility, and update documentation with user-visible changes. Retain original copyright notices and the GPLv3 license. Do not send fork-specific issues or support requests to Tube Archivist.
 
@@ -10,4 +10,4 @@ The inherited backend, frontend, Docker, and dependency setup is documented in [
 
 From `frontend/`, install dependencies with `npm ci`, run the development server with `npm run dev`, and validate changes with `npm run build` and `npm run lint`. Run the existing backend checks when changing backend behavior. Use isolated data for container testing.
 
-Publishing, release automation, and repository URLs must be configured for ChannelVault before using inherited upstream workflows.
+Use the Node version in [frontend/.nvmrc](frontend/.nvmrc). Run `node --test tests/*.test.mjs` in `frontend/`. From the repository root, run `python -m pytest backend tools` with the development requirements installed and `bash tools/check-installer.sh` with Docker Compose, OpenSSL and jq. See the [release checklist](docs/release.md) for image verification.

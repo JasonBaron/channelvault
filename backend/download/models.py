@@ -41,3 +41,9 @@ class DownloadAttempt(models.Model):
             models.Index(fields=["provider", "media_id", "-id"]),
             models.Index(fields=["window", "-started"]),
         ]
+
+
+class DownloadRunState(models.Model):
+    """One active worker and ordered requests on the cache volume."""
+
+    state = models.JSONField(default=dict)

@@ -2,6 +2,7 @@ import { create } from 'zustand';
 
 interface SelectionState {
   selectedVideoIds: string[];
+  selectIds: (ids: string[]) => void;
   appendVideoId: (id: string) => void;
   removeVideoId: (id: string) => void;
   clearSelected: () => void;
@@ -11,6 +12,7 @@ interface SelectionState {
 
 export const useVideoSelectionStore = create<SelectionState>(set => ({
   selectedVideoIds: [],
+  selectIds: ids => set({ selectedVideoIds: [...new Set(ids)] }),
 
   appendVideoId: id =>
     set(state => {

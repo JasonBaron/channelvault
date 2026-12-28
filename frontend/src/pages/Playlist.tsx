@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { Link, useNavigate, useOutletContext, useParams, useSearchParams } from 'react-router-dom';
 import loadPlaylistById, { PlaylistResponseType } from '../api/loader/loadPlaylistById';
 import { OutletContextType } from './Base';
@@ -15,13 +15,18 @@ import {
   ViewStylesEnum,
 } from '../configuration/constants/ViewStyle';
 import updatePlaylistSubscription from '../api/actions/updatePlaylistSubscription';
+import MissingVideos from '../components/MissingVideos';
+import PlaylistRefresh from '../components/PlaylistRefresh';
+import './Playlist.css';
+import { VisibilityButton, RemoveImport } from '../components/PlaylistManagement';
 import deletePlaylist from '../api/actions/deletePlaylist';
 import Routes from '../configuration/routes/RouteList';
-import formatDate from '../functions/formatDates';
-import queueReindex from '../api/actions/queueReindex';
+import PlaylistDates from '../components/PlaylistDates';
 import updateWatchedState from '../api/actions/updateWatchedState';
 import ScrollToTopOnNavigate from '../components/ScrollToTop';
 import EmbeddableVideoPlayer from '../components/EmbeddableVideoPlayer';
+import formatTime from '../functions/formatTime';
+import { resumePlayback, type Playback, startPlayback } from '../functions/playlistPlayback';
 import Button from '../components/Button';
 import loadVideoListByFilter, {
   VideoTypes,
@@ -30,7 +35,7 @@ import loadVideoListByFilter, {
 } from '../api/loader/loadVideoListByPage';
 import useIsAdmin from '../functions/useIsAdmin';
 import { useUserConfigStore } from '../stores/UserConfigStore';
-import { ApiResponseType } from '../functions/APIClient';
+import APIClient, { ApiResponseType } from '../functions/APIClient';
 import NotFound from './NotFound';
 import updatePlaylistSortOrder from '../api/actions/updatePlaylistSortOrder';
 import { useFilterBarTempConf } from '../stores/FilterbarTempConf';
@@ -40,6 +45,51 @@ export type VideoResponseType = {
   data?: VideoType[];
   paginate?: PaginationType;
 };
+
+function DownloadMissing({ id, count }: { id: string; count: number }) {
+  const [busy, setBusy] = useState(false);
+  const [job, setJob] = useState('');
+  const [notice, setNotice] = useState('');
+  async function queueMissing() {
+    if (busy || job) return;
+    setBusy(true);
+    setNotice('');
+    try {
+      const result = await APIClient<{ task_id: string; count: number }>(
+        '/api/playlist/' + encodeURIComponent(id) + '/missing/',
+        { method: 'POST' },
+      );
+      if (result.status === 204) {
+        setNotice('No missing videos to queue in the indexed playlist.');
+      } else if (result.status === 202 && result.data?.task_id) {
+        setJob(result.data.task_id);
+        setNotice(
+          'Checking ' +
+            result.data.count +
+            (result.data.count === 1 ? ' missing video.' : ' missing videos.'),
+        );
+      } else {
+        setNotice(result.error?.error || 'Couldn’t check this playlist. Try again.');
+      }
+    } catch {
+      setNotice('Couldn’t confirm the request. Check Jobs before retrying.');
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      <Button type="button" disabled={busy || !!job || !count} onClick={queueMissing}>
+        {busy ? 'Checking…' : 'Download missing (' + count + ')'}
+      </Button>
+      {notice && (
+        <span role="status">
+          {notice} {job && <Link to={Routes.Jobs + '?job=' + job}>View job</Link>}
+        </span>
+      )}
+    </>
+  );
+}
 
 const Playlist = () => {
   const { playlistId } = useParams();
@@ -52,10 +102,13 @@ const Playlist = () => {
   const { currentPage, setCurrentPage } = useOutletContext() as OutletContextType;
   const isAdmin = useIsAdmin();
 
-  const [descriptionExpanded, setDescriptionExpanded] = useState(false);
-  const [refresh, setRefresh] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [pending, setPending] = useState(false);
+  const [refresh, setRevision] = useState(0);
+  function setRefresh(requested: boolean) {
+    if (requested) setRevision(value => value + 1);
+  }
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
-  const [reindex, setReindex] = useState(false);
 
   const [playlistResponse, setPlaylistResponse] = useState<ApiResponseType<PlaylistResponseType>>();
   const [channelResponse, setChannelResponse] = useState<ApiResponseType<ChannelResponseType>>();
@@ -67,22 +120,23 @@ const Playlist = () => {
 
   const playlist = playlistResponseData;
   const channel = channelResponseData;
-  const videos = videoResponseData?.data;
+
   const pagination = videoResponseData?.paginate;
 
-  const palylistEntries = playlistResponseData?.playlist_entries;
-  const videoArchivedCount = Number(palylistEntries?.filter(video => video.downloaded).length);
-  const videoInPlaylistCount = Number(palylistEntries?.length);
+  const playlistEntries = playlistResponseData?.playlist_entries;
+
+  const videoInPlaylistCount = Number(playlistEntries?.length);
 
   const viewStyle = userConfig.view_style_home; // its a list of videos, so view_style_home
   const gridItems = userConfig.grid_items;
-  const isGridView = viewStyle === ViewStylesEnum.Grid || ViewStylesEnum.Table;
+  const isGridView = viewStyle === ViewStylesEnum.Grid;
   const gridView = isGridView ? `boxed-${gridItems}` : '';
   const gridViewGrid = isGridView ? `grid-${gridItems}` : '';
 
   useEffect(() => {
+    let active = true;
     (async () => {
-      const playlist = await loadPlaylistById(playlistId);
+      const playlist = await loadPlaylistById(playlistId, true);
       const video = await loadVideoListByFilter({
         playlist: playlistId,
         page: currentPage,
@@ -96,6 +150,7 @@ const Playlist = () => {
         height: filterHeight,
       });
 
+      if (!active) return;
       setPlaylistResponse(playlist);
       setVideoResponse(video);
 
@@ -104,10 +159,13 @@ const Playlist = () => {
       const isCustomPlaylist = playlistResponseData?.playlist_type === 'custom';
       if (!isCustomPlaylist) {
         const channel = await loadChannelById(playlistResponseData?.playlist_channel_id || '');
+        if (!active) return;
         setChannelResponse(channel);
       }
-      setRefresh(false);
     })();
+    return () => {
+      active = false;
+    };
   }, [
     playlistId,
     userConfig.hide_watched_playlist,
@@ -115,7 +173,6 @@ const Playlist = () => {
     filterHeight,
     refresh,
     currentPage,
-    pagination?.current_page,
     videoId,
   ]);
 
@@ -125,94 +182,176 @@ const Playlist = () => {
     return <NotFound failType="playlist" />;
   }
 
-  if (!playlist || !playlistId) return [];
+  if (!playlist || !playlistId || playlist.playlist_id !== playlistId) return [];
 
   const isCustomPlaylist = playlist.playlist_type === 'custom';
+  const playback = startPlayback(playlist, false);
+  const resume = resumePlayback(playback, playlist.resume);
+  const playable = new Set(playback.ids);
+  const saved = playlist.playlist_entries.filter(e => playable.has(e.youtube_id));
+  const videoArchivedCount = saved.length;
+  const watchedCount = saved.filter(e => e.watched).length;
+  const videos = videoResponseData?.data?.filter(video => playable.has(video.youtube_id));
+  const allWatched = saved.every(e => e.watched);
+  const verified = playlist.playlist_entries.every(e => e.availability);
+  const missingCount = playlist.playlist_entries.filter(e => e.availability === 'missing').length;
+  async function change(run: () => Promise<{ status: number }>) {
+    setPending(true);
+    setNotice('');
+    try {
+      const result = await run();
+      if (result.status !== 200) throw Error();
+      setRefresh(true);
+    } catch {
+      setNotice('Could not verify the change. Refresh and check the playlist.');
+    } finally {
+      setPending(false);
+    }
+  }
+  function openQueue(queue: Playback) {
+    const id = queue.ids[queue.position];
+    if (id) navigate(Routes.Video(id), { state: { playback: queue } });
+  }
+  function play(shuffled: boolean, ids?: string[]) {
+    if (!playlist || playlist.playlist_id !== playlistId) return;
+    openQueue({ ...startPlayback(playlist, shuffled, ids), offset: 0 });
+  }
 
+  // Reset controls on playlist navigation. Siblings must not share the playlist ID as a key.
   return (
-    <>
+    <Fragment key={playlistId}>
       <title>{`ChannelVault | Playlist: ${playlist.playlist_name}`}</title>
       <ScrollToTopOnNavigate />
       <div className="boxed-content">
-        <div className="title-bar">
-          <h1>{playlist.playlist_name}</h1>
-        </div>
-        <div className="info-box info-box-3">
-          {!isCustomPlaylist && channel && (
-            <ChannelOverview
-              channelId={channel?.channel_id}
-              channelname={channel?.channel_name}
-              channelSubs={channel?.channel_subs}
-              channelSubscribed={channel?.channel_subscribed}
-              channelThumbUrl={channel.channel_thumb_url}
-              setRefresh={setRefresh}
+        <section className="cv-pl-head">
+          <div className="cv-pl-top">
+            <span>Playlist</span>
+            <h1>{playlist.playlist_name}</h1>
+            {verified && (
+              <>
+                <strong>
+                  {videoArchivedCount}/{videoInPlaylistCount} saved
+                </strong>
+                <span>
+                  {watchedCount} watched · {videoArchivedCount - watchedCount} unwatched
+                </span>
+              </>
+            )}
+            {!isCustomPlaylist && (
+              <Link to={Routes.Channel(playlist.playlist_channel_id)}>
+                {playlist.playlist_channel}
+              </Link>
+            )}
+            {!isCustomPlaylist &&
+              (playlist.playlist_active ? (
+                <a
+                  href={'https://www.youtube.com/playlist?list=' + playlistId}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  YouTube ↗
+                </a>
+              ) : (
+                <span>YouTube inactive</span>
+              ))}
+          </div>
+
+          <div className="cv-pl-actions" role="group" aria-label="Playlist actions">
+            {resume && (
+              <button
+                title={saved.find(row => row.youtube_id === resume.ids[resume.position])?.title}
+                onClick={() => openQueue(resume)}
+              >
+                Resume{resume.audio ? ' audio' : ''} · {resume.position + 1} of {resume.ids.length}{' '}
+                · {formatTime(resume.offset ?? 0)}
+              </button>
+            )}
+            <Button
+              label="Play all"
+              title="Play all saved entries across pages"
+              disabled={!videoArchivedCount}
+              onClick={() => play(false)}
             />
-          )}
-
-          <div className="info-box-item">
-            <div>
-              <p>Last refreshed: {formatDate(playlist.playlist_last_refresh)}</p>
+            {isAdmin && (
+              <Button
+                label="Listen all"
+                title="Play saved entries in audio only, in playlist order"
+                disabled={!videoArchivedCount}
+                onClick={() => openQueue({ ...playback, offset: 0, audio: true })}
+              />
+            )}
+            <Button label="Shuffle" disabled={videoArchivedCount < 2} onClick={() => play(true)} />
+            {isAdmin && !isCustomPlaylist && (
+              <button
+                disabled={pending}
+                aria-pressed={playlist.playlist_sort_order === 'bottom'}
+                onClick={() =>
+                  change(() =>
+                    updatePlaylistSortOrder(
+                      playlistId,
+                      playlist.playlist_sort_order === 'bottom' ? 'top' : 'bottom',
+                    ),
+                  )
+                }
+              >
+                {playlist.playlist_sort_order === 'bottom' ? 'Original order' : 'Reverse order'}
+              </button>
+            )}
+            {!!saved.length && (
+              <button
+                disabled={!verified || pending}
+                onClick={() =>
+                  change(() => updateWatchedState({ id: playlistId, is_watched: !allWatched }))
+                }
+              >
+                {allWatched ? 'Mark as unwatched' : 'Mark as watched'}
+              </button>
+            )}
+            {isAdmin && <PlaylistRefresh playlist={playlist} />}
+            {isAdmin && !isCustomPlaylist && (
+              <button
+                disabled={pending}
+                onClick={() =>
+                  change(() =>
+                    updatePlaylistSubscription(playlistId, !playlist.playlist_subscribed),
+                  )
+                }
+              >
+                {playlist.playlist_subscribed ? 'Unsubscribe' : 'Subscribe'}
+              </button>
+            )}
+            {isAdmin && !isCustomPlaylist && missingCount > 0 && (
+              <DownloadMissing id={playlistId} count={missingCount} />
+            )}
+            <div className="cv-pl-end">
               {!isCustomPlaylist && (
-                <>
-                  <p>
-                    Playlist:
-                    {playlist.playlist_subscribed && (
-                      <>
-                        {isAdmin && (
-                          <Button
-                            label="Unsubscribe"
-                            className="unsubscribe"
-                            type="button"
-                            title={`Unsubscribe from ${playlist.playlist_name}`}
-                            onClick={async () => {
-                              await updatePlaylistSubscription(playlistId, false);
-
-                              setRefresh(true);
-                            }}
-                          />
-                        )}
-                      </>
-                    )}{' '}
-                    {!playlist.playlist_subscribed && (
-                      <Button
-                        label="Subscribe"
-                        type="button"
-                        title={`Subscribe to ${playlist.playlist_name}`}
-                        onClick={async () => {
-                          await updatePlaylistSubscription(playlistId, true);
-
-                          setRefresh(true);
-                        }}
-                      />
-                    )}
-                  </p>
-                  {playlist.playlist_active && (
-                    <p>
-                      Youtube:{' '}
-                      <a
-                        href={`https://www.youtube.com/playlist?list=${playlist.playlist_id}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                      >
-                        Active
-                      </a>
-                    </p>
-                  )}
-                  {!playlist.playlist_active && <p>Youtube: Deactivated</p>}
-                </>
+                <VisibilityButton
+                  kind="playlist"
+                  playlist={playlistId}
+                  target={playlistId}
+                  refresh={() => navigate(Routes.Playlists)}
+                >
+                  Hide playlist
+                </VisibilityButton>
               )}
-
-              {!showDeleteConfirm && (
+              {isAdmin && !isCustomPlaylist && (
+                <RemoveImport id={playlistId} removed={() => navigate(Routes.Playlists)} />
+              )}
+              {isAdmin && isCustomPlaylist && !showDeleteConfirm && (
                 <Button
-                  label="Delete Playlist"
+                  label="Delete playlist"
+                  className="danger-button"
                   id="delete-item"
                   onClick={() => setShowDeleteConfirm(!showDeleteConfirm)}
                 />
               )}
 
-              {showDeleteConfirm && (
+              {isAdmin && isCustomPlaylist && showDeleteConfirm && (
                 <div className="delete-confirm">
-                  <span>Delete {playlist.playlist_name}?</span>
+                  <span>
+                    Delete {playlist.playlist_name}? Delete all also excludes deleted videos from
+                    future downloads.
+                  </span>
 
                   <Button
                     label="Delete metadata"
@@ -236,145 +375,80 @@ const Playlist = () => {
               )}
             </div>
           </div>
-          <div className="info-box-item">
-            <div>
-              {videoArchivedCount > 0 && (
-                <>
+          {notice && <span role="alert">{notice}</span>}
+          {!verified && (
+            <span role="status">
+              Couldn’t verify playlist status. Refresh to check missing videos.
+            </span>
+          )}
+          <div className="cv-pl-meta">
+            <PlaylistDates playlist={playlist} />
+            {(!isCustomPlaylist || playlist.playlist_description) && (
+              <details className="cv-pl-details">
+                <summary>Playlist details</summary>
+                {!isCustomPlaylist && (
                   <p>
-                    Total Videos archived: {videoArchivedCount}/{videoInPlaylistCount}
+                    Subscribe includes this playlist in subscription scans and gives its pending
+                    videos high priority. Unsubscribing keeps saved files and queued downloads. Use
+                    Download missing to queue gaps now.
                   </p>
-                  <div id="watched-button" className="button-box">
-                    <Button
-                      label="Mark as watched"
-                      title={`Mark all videos from ${playlist.playlist_name} as watched`}
-                      type="button"
-                      onClick={async () => {
-                        await updateWatchedState({
-                          id: playlistId,
-                          is_watched: true,
-                        });
-
-                        setRefresh(true);
-                      }}
-                    />{' '}
-                    <Button
-                      label="Mark as unwatched"
-                      title={`Mark all videos from ${playlist.playlist_name} as unwatched`}
-                      type="button"
-                      onClick={async () => {
-                        await updateWatchedState({
-                          id: playlistId,
-                          is_watched: false,
-                        });
-
-                        setRefresh(true);
-                      }}
-                    />
-                  </div>
-                </>
-              )}
-
-              {reindex && <p>Reindex scheduled</p>}
-              {!reindex && (
-                <div id="reindex-button" className="button-box">
-                  {!isCustomPlaylist && (
-                    <Button
-                      label="Reindex"
-                      title={`Reindex Playlist ${playlist.playlist_name}`}
-                      onClick={async () => {
-                        setReindex(true);
-
-                        await queueReindex([playlist.playlist_id], 'playlist');
-                      }}
-                    />
-                  )}{' '}
-                  <Button
-                    label="Reindex Videos"
-                    title={`Reindex Videos of ${playlist.playlist_name}`}
-                    onClick={async () => {
-                      setReindex(true);
-
-                      await queueReindex([playlist.playlist_id], 'playlist', true);
-                    }}
+                )}
+                {!isCustomPlaylist && channel && (
+                  <ChannelOverview
+                    channelId={channel.channel_id}
+                    channelname={channel.channel_name}
+                    channelSubs={channel.channel_subs}
+                    channelSubscribed={channel.channel_subscribed}
+                    channelThumbUrl={channel.channel_thumb_url}
+                    setRefresh={setRefresh}
                   />
-                </div>
-              )}
-              {playlist.playlist_type !== 'custom' && (
-                <div className="toggle">
-                  <span>Switch sort order:</span>
-                  <div className="toggleBox">
-                    <input
-                      id="playlist_sort_order"
-                      type="checkbox"
-                      checked={playlist.playlist_sort_order === 'bottom'}
-                      onChange={async () => {
-                        const newSortOrder =
-                          playlist.playlist_sort_order === 'top' ? 'bottom' : 'top';
-                        await updatePlaylistSortOrder(playlist.playlist_id, newSortOrder);
-                        setRefresh(true);
-                      }}
-                    />
-                    {playlist.playlist_sort_order === 'bottom' ? (
-                      <label htmlFor="" className="onbtn">
-                        On
-                      </label>
-                    ) : (
-                      <label htmlFor="" className="ofbtn">
-                        Off
-                      </label>
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
+                )}
+                {playlist.playlist_description && (
+                  <p>
+                    <Linkify>{playlist.playlist_description}</Linkify>
+                  </p>
+                )}
+              </details>
+            )}
           </div>
-        </div>
+        </section>
+      </div>
 
-        {playlist.playlist_description !== null && (
-          <div className="description-box">
-            <p
-              id={descriptionExpanded ? 'text-expand-expanded' : 'text-expand'}
-              className="description-text"
-            >
-              <Linkify>{playlist.playlist_description}</Linkify>
-            </p>
-
-            <Button
-              label="Show more"
-              id="text-expand-button"
-              onClick={() => setDescriptionExpanded(!descriptionExpanded)}
-            />
-          </div>
+      <div className={`boxed-content ${gridView}`}>
+        {verified && <MissingVideos playlist={playlist} admin={!!isAdmin && !isCustomPlaylist} />}
+        {!!saved.length && (
+          <Filterbar
+            playlistEntries={saved}
+            onPlaySelected={ids => play(false, ids)}
+            videos={videos ?? []}
+            onDeleted={() => setRefresh(true)}
+            viewStyle={ViewStyleNames.Home as ViewStyleNamesType} // its a list of videos, so ViewStyleNames.Home
+            hideWatched={HideWatchedName.Playlist as HideWatchedType}
+            showSort={false}
+            showTypeFilter={true}
+          />
         )}
       </div>
 
-      <div className={`boxed-content ${gridView}`}>
-        <Filterbar
-          videos={videos ?? []}
-          onDeleted={() => setRefresh(true)}
-          viewStyle={ViewStyleNames.Home as ViewStyleNamesType} // its a list of videos, so ViewStyleNames.Home
-          hideWatched={HideWatchedName.Playlist as HideWatchedType}
-          showSort={false}
-          showTypeFilter={true}
-        />
-      </div>
-
-      <EmbeddableVideoPlayer videoId={videoId} />
+      <EmbeddableVideoPlayer videoId={videoId && playable.has(videoId) ? videoId : null} />
 
       <div className={`boxed-content ${gridView}`}>
         <div className={`video-list ${viewStyle} ${gridViewGrid}`}>
-          <VideoList
-            videoList={videos}
-            viewStyle={viewStyle}
-            playlistId={playlistId}
-            showReorderButton={isCustomPlaylist}
-            refreshVideoList={setRefresh}
-          />
+          {!!saved.length && (
+            <VideoList
+              playback={playback}
+              videoList={videos}
+              viewStyle={viewStyle}
+              playlistId={playlistId}
+              showReorderButton={isCustomPlaylist}
+              refreshVideoList={setRefresh}
+            />
+          )}
           {videoInPlaylistCount === 0 && (
             <>
               {isCustomPlaylist && (
                 <p>
-                  Try going to the <Link to={Routes.Home}>home page</Link> to add videos to this
+                  Try going to the <Link to={Routes.Library}>Library</Link> to add videos to this
                   playlist.
                 </p>
               )}
@@ -390,9 +464,11 @@ const Playlist = () => {
       </div>
 
       <div className="boxed-content">
-        {pagination && <Pagination pagination={pagination} setPage={setCurrentPage} />}
+        {!!saved.length && pagination && (
+          <Pagination pagination={pagination} setPage={setCurrentPage} />
+        )}
       </div>
-    </>
+    </Fragment>
   );
 };
 

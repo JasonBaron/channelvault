@@ -4,6 +4,7 @@ from django.urls import path
 from task import views
 
 urlpatterns = [
+    path("history/", views.JobLogView.as_view(), name="api-job-history"),
     path(
         "by-name/",
         views.TaskListView.as_view(),

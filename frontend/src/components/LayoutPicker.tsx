@@ -8,14 +8,25 @@ import VaultIcon from './VaultIcon';
 const libraryViews = ['cinema', 'grid', 'list', 'table'] as const;
 const queueViews = ['grid', 'list'] as const;
 
-export default function LayoutPicker({ queue = false }: { queue?: boolean }) {
+export default function LayoutPicker({
+  queue = false,
+  playlist = false,
+}: {
+  queue?: boolean;
+  playlist?: boolean;
+}) {
   const { cinema, setCinema } = useOutletContext<OutletContextType>();
   const { userConfig, setUserConfig } = useUserConfigStore();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState(false);
-  const field = queue ? 'view_style_downloads' : 'view_style_home';
+  const library = !queue && !playlist;
+  const field = playlist
+    ? 'view_style_playlist'
+    : queue
+      ? 'view_style_downloads'
+      : 'view_style_home';
   const current = userConfig[field];
-  const selected = !queue && current === 'grid' && cinema ? 'cinema' : current;
+  const selected = library && current === 'grid' && cinema ? 'cinema' : current;
 
   async function choose(view: (typeof libraryViews)[number]) {
     if (pending || view === selected) return;
@@ -29,7 +40,7 @@ export default function LayoutPicker({ queue = false }: { queue?: boolean }) {
         if (result.status !== 200 || result.data?.[field] !== next) throw new Error();
         setUserConfig(result.data);
       }
-      if (!queue) setCinema(view === 'cinema');
+      if (library) setCinema(view === 'cinema');
     } catch {
       setError(true);
     } finally {
@@ -42,10 +53,10 @@ export default function LayoutPicker({ queue = false }: { queue?: boolean }) {
       <div
         className="cv-modes"
         role="group"
-        aria-label={queue ? 'Downloads layout' : 'Library layout'}
+        aria-label={playlist ? 'Playlists layout' : queue ? 'Downloads layout' : 'Library layout'}
         aria-busy={pending}
       >
-        {(queue ? queueViews : libraryViews).map(view => {
+        {(library ? libraryViews : queueViews).map(view => {
           const name = view.charAt(0).toUpperCase() + view.slice(1);
           return (
             <button

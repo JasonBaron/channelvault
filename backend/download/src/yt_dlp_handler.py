@@ -9,12 +9,14 @@ functionality:
 import os
 import shutil
 from datetime import datetime
+from time import monotonic
 
 from appsettings.src.config import AppConfig
-from channel.src import policies
+from channel.src import admission, policies
 from channel.src.index import YoutubeChannel
 from common.src.env_settings import EnvironmentSettings
 from common.src.es_connect import ElasticWrap, IndexPaginate
+from common.src.file_paths import video_path
 from common.src.helper import (
     get_channel_overwrites,
     get_playlists,
@@ -23,12 +25,14 @@ from common.src.helper import (
 )
 from common.src.ta_redis import RedisQueue
 from common.src.urlparser import ParsedURLType
-from download.src import channel_order
+from download.src import channel_order, scheduled
 from download.src.history import Attempt, failure_reason, observe_window
 from download.src.queue import PendingList
+from download.src.queue_interact import PendingInteract
 from download.src.yt_dlp_base import YtWrap
 from playlist.src.index import YoutubePlaylist
 from task.src.download_window import download_window
+from task.src.job_log import record
 from video.src.comments import CommentList
 from video.src.constants import VideoTypeEnum
 from video.src.index import YoutubeVideo, index_new_video
@@ -56,22 +60,35 @@ class VideoDownloader(DownloaderBase):
 
     policy_start = None
     rotating = False
+    immediate = None
+    interrupted_id = None
+    recovering = False
 
     def __init__(self, task=False):
         super().__init__(task)
         self.obs = False
         self._build_obs()
 
+    def _requested_video(self):
+        if self.immediate and not self.task.is_stopped():
+            return self.immediate.take()
+        return None
+
     def run_queue(self, auto_only=False) -> tuple[int, int]:
         """setup download queue in redis loop until no more items"""
-        downloaded = 0
+        self.paused_channels = set()
+        self.skipped_ids = set()
+        downloaded = immediate_saved = 0
         failed = 0
         observed = None
         while True:
+            if video := self._requested_video():
+                immediate_saved += self.run_followup(video)
+                continue
             window = download_window()
             if window and not window["open"]:
                 if not downloaded and not failed:
-                    return 0, 0
+                    return immediate_saved, 0
                 break
             observed = observe_window(window, observed)
             video_data = self._get_next(auto_only)
@@ -88,40 +105,168 @@ class VideoDownloader(DownloaderBase):
 
             if self._window_closed(video_data["channel_id"]):
                 continue
-            youtube_id = video_data["youtube_id"]
-            channel_id = video_data["channel_id"]
-            print(f"{youtube_id}: Downloading video")
-            self._notify(video_data, "Validate download format")
-
-            if self.rotating:
-                channel_order.started(channel_id, youtube_id)
-            with Attempt(video_data, observed) as attempt:
-                self.failure = "Download failed"
-                success = self._dl_single_vid(youtube_id, channel_id)
-                if not success:
-                    attempt.finish(reason=self.failure)
-                    failed += 1
-                    continue
-
-                attempt.stage = "Indexing failed"
-                self._notify(
-                    video_data, "Add video metadata to index", progress=1
-                )
-                video_type = VideoTypeEnum(video_data["vid_type"])
-                vid_dict = index_new_video(youtube_id, video_type=video_type)
-                RedisQueue(self.CHANNEL_QUEUE).add(channel_id)
-                RedisQueue(self.VIDEO_QUEUE).add(youtube_id)
-
-                attempt.stage = "Archive move failed"
-                self._notify(video_data, "Move downloaded file to archive")
-                self.move_to_archive(vid_dict)
-                attempt.finish(size=vid_dict.get("media_size"))
-            self._delete_from_pending(youtube_id)
-            downloaded += 1
+            saved, immediate, errors = self._run_selected(video_data, observed)
+            downloaded += saved
+            immediate_saved += immediate
+            failed += errors
 
         self._post_process(downloaded, failed)
 
-        return downloaded, failed
+        return downloaded + immediate_saved, failed
+
+    def _run_selected(self, video_data, observed):
+        """Return regular saves, immediate saves and failures."""
+        # Re-select if an operator reordered during pacing.
+        if hasattr(self, "order_revision") and (
+            self.order_revision != scheduled.read()["revision"]
+        ):
+            return 0, 0, 0
+        # A request may have arrived during selection or pacing.
+        if self.immediate:
+            if video := self.immediate.take(video_data["youtube_id"]):
+                return 0, self.run_followup(video), 0
+        result = self._download(video_data, observed)
+        if result is None:
+            return 0, 0, 0
+        return (1, 0, 0) if result else (0, 0, 1)
+
+    def run_followup(self, video_id):
+        """Track this video separately from the rest of the run."""
+        record(self.task, "manual", item=video_id)
+        self.interrupted_id = video_id
+        self.rotating = False
+        request = self.task.request
+        request.cv_skipped = request.cv_gone = False
+        request.cv_failure = ""
+        saved = self.run_one(video_id)
+        self.interrupted_id = None
+        return int(saved)
+
+    def run_one(self, video_id):
+        """One explicit request, independent of scheduled queue selection."""
+        item, status = PendingInteract(video_id).get_item()
+        if self.task.is_stopped():
+            return False
+        if (
+            status == 404
+            or item.get("status") != "pending"
+            or item.get("youtube_id") != video_id
+        ):
+            self.task.request.cv_gone = True
+            self.task.request.cv_skipped = True
+            record(self.task, "gone", item=video_id)
+            return False
+        # A restart can land between the archive move and pending cleanup.
+        archived = self.recovering and self._already_archived(item)
+        if archived:
+            self._delete_from_pending(video_id)
+            record(self.task, "saved", item=video_id)
+        elif not self._download(item, None, single=True):
+            return False
+        post = DownloadPostProcess(self.task)
+        record(self.task, "comments")
+        if archived:
+            self.task.send_progress(["Already saved. Checking comments."])
+        else:
+            self._notify(item, "Checking comments", "comments")
+        post.get_comments([video_id])
+        post.embed_metadata([video_id])
+        return True
+
+    def _already_archived(self, item):
+        """An index entry alone can predate an interrupted archive move."""
+        vid, channel = item["youtube_id"], item["channel_id"]
+        path = video_path(self.MEDIA_DIR, channel, vid)
+        if not path.is_file():
+            return False
+        result, status = ElasticWrap(f"ta_video/_doc/{vid}").get()
+        video = result.get("_source", {})
+        return (
+            status == 200
+            and video.get("media_url") == f"{channel}/{vid}.mp4"
+            and video.get("media_size") == path.stat().st_size > 0
+        )
+
+    def _download(self, video_data, observed, single=False):
+        """Recheck before transfer, including retries and Download now."""
+        cid = video_data["channel_id"]
+        vid = video_data["youtube_id"]
+        cap = admission.limits().get(cid)
+        # Manual channel cleanup must also exclude uncapped transfers.
+        with admission.lock("transfer-" + cid, wait=not cap) as acquired:
+            reason = (
+                admission.blocked(video_data, cap)
+                if acquired
+                else "Channel busy"
+            )
+            if not reason:
+                return self._transfer(video_data, observed, single)
+            print(f"{vid}: skipped, {reason}")
+            stage = {
+                admission.EXCLUDED: "excluded",
+                admission.FULL: "full",
+            }.get(reason, "capacity_unknown")
+            record(self.task, stage, item=vid)
+            if single:
+                self.task.request.cv_skipped = True
+            elif reason == admission.EXCLUDED:
+                self.skipped_ids.add(vid)
+            else:
+                self.paused_channels.add(cid)
+            return None
+
+    def _transfer(self, video_data, observed, single):
+        """Download, index and archive one video with history."""
+        youtube_id = video_data["youtube_id"]
+        channel_id = video_data["channel_id"]
+        print(f"{youtube_id}: Downloading video")
+        record(
+            self.task, "fetch", item=youtube_id, media=video_data.get("title")
+        )
+        self.transfer_start = monotonic()
+        self.transfer = {
+            "steps": {},
+            "video_id": youtube_id,
+            "title": video_data.get("title") or "Untitled video",
+            "channel": video_data.get("channel_name") or "",
+            "single": single,
+        }
+        self.transferring = False
+        self._notify(video_data, "Checking available formats", "prepare")
+
+        scheduled.discard(youtube_id)
+        if self.rotating or video_data.get("auto_start"):
+            channel_order.started(
+                channel_id if self.rotating else None, youtube_id
+            )
+        with Attempt(video_data, observed) as attempt:
+            self.failure = "Download failed"
+            success = self._dl_single_vid(youtube_id, channel_id)
+            if not success:
+                if single:
+                    self.task.request.cv_failure = self.failure
+                attempt.finish(reason=self.failure)
+                record(self.task, "miss", item=youtube_id, reason=self.failure)
+                return False
+
+            attempt.stage = "Indexing failed"
+            record(self.task, "index", item=youtube_id)
+            self._notify(video_data, "Indexing video metadata", "index")
+            video_type = VideoTypeEnum(video_data["vid_type"])
+            vid_dict = index_new_video(youtube_id, video_type=video_type)
+            if not single:
+                RedisQueue(self.CHANNEL_QUEUE).add(channel_id)
+                RedisQueue(self.VIDEO_QUEUE).add(youtube_id)
+
+            attempt.stage = "Archive move failed"
+            record(self.task, "archive", item=youtube_id)
+            self._notify(video_data, "Moving file to library", "archive")
+            self.move_to_archive(vid_dict)
+            attempt.finish(size=vid_dict.get("media_size"))
+            record(self.task, "saved", item=youtube_id)
+        self._notify(video_data, "Saved to library", "saved")
+        self._delete_from_pending(youtube_id)
+        return True
 
     def _window_closed(self, cid):
         return getattr(self, "has_windows", False) and cid in policies.blocked(
@@ -135,7 +280,14 @@ class VideoDownloader(DownloaderBase):
         else:
             DownloadPostProcess(self.task).run()
 
-    def _notify(self, video_data, message, progress=False):
+    def _activity(self, phase):
+        """Keep first-seen step offsets for this video, even after reload."""
+        steps = self.transfer["steps"]
+        if phase not in steps:
+            steps[phase] = int(monotonic() - self.transfer_start)
+        return dict(self.transfer, phase=phase, steps=steps.copy())
+
+    def _notify(self, video_data, message, phase):
         """send progress notification to task"""
         if not self.task:
             return
@@ -143,7 +295,8 @@ class VideoDownloader(DownloaderBase):
         typ = VideoTypeEnum(video_data["vid_type"]).value.rstrip("s").title()
         title = video_data.get("title")
         self.task.send_progress(
-            [f"Processing {typ}: {title}", message], progress=progress
+            [f"Processing {typ}: {title}", message],
+            transfer=self._activity(phase),
         )
 
     def _get_next(self, auto_only):
@@ -153,7 +306,11 @@ class VideoDownloader(DownloaderBase):
         book = policies.read_book()
         gates = policies.windows(book)
         self.has_windows = bool(gates)
-        closed = policies.blocked(book)
+        closed = list(policies.blocked(book)) + sorted(
+            getattr(self, "paused_channels", ())
+        )
+        if getattr(self, "skipped_ids", None):
+            must_not_list.append({"ids": {"values": sorted(self.skipped_ids)}})
         if closed:
             must_not_list.append({"terms": {"channel_id": closed}})
         if self.policy_start:
@@ -168,44 +325,48 @@ class VideoDownloader(DownloaderBase):
         if auto_only:
             must_list.append({"term": {"auto_start": {"value": True}}})
 
-        data = {
-            "size": 1,
-            "query": {"bool": {"must": must_list, "must_not": must_not_list}},
-            "sort": [
-                {"auto_start": {"order": "desc"}},
-                {"timestamp": {"order": "asc"}},
-            ],
-        }
+        query = {"bool": {"must": must_list, "must_not": must_not_list}}
         order = book.get("queue_order", policies.DEFAULT_QUEUE)
         self.rotating = order["enabled"]
-        if self.rotating:
-            return channel_order.next_item(data["query"], order)
-        path = "ta_download/_search"
-        response, _ = ElasticWrap(path).get(data=data)
-        if not response["hits"]["hits"]:
-            return False
-
-        return response["hits"]["hits"][0]["_source"]
+        state = scheduled.read()
+        self.order_revision = state["revision"]
+        return scheduled.next_item(query, order, state)
 
     def _progress_hook(self, response):
         """process the progress_hooks from yt_dlp"""
+        if not self.task:
+            return
+        finished = response.get("status") == "finished"
+        if not self.transferring and not finished:
+            record(self.task, "transfer", item=self.transfer["video_id"])
+            self.transferring = True
+        data = self._activity("processing" if finished else "transfer")
+        for key, field in (
+            ("downloaded", "downloaded_bytes"),
+            ("total", "total_bytes"),
+            ("speed", "speed"),
+            ("eta", "eta"),
+        ):
+            value = response.get(field)
+            if isinstance(value, (int, float)) and value >= 0:
+                data[key] = value
+        estimate = response.get("total_bytes_estimate")
+        if (
+            not data.get("total")
+            and isinstance(estimate, (int, float))
+            and estimate > 0
+        ):
+            data.update(total=estimate, estimated=True)
         progress = False
-        try:
-            size = response.get("_total_bytes_str")
-            if size.strip() == "N/A":
-                size = response.get("_total_bytes_estimate_str", "N/A")
-
-            percent = response["_percent_str"]
-            progress = float(percent.strip("%")) / 100
-            speed = response["_speed_str"]
-            eta = response["_eta_str"]
-            message = f"{percent} of {size} at {speed} - time left: {eta}"
-        except KeyError:
-            message = "processing"
-
-        if self.task:
-            title = response["info_dict"]["title"]
-            self.task.send_progress([title, message], progress=progress)
+        if data.get("total") and "downloaded" in data:
+            progress = min(1, data["downloaded"] / data["total"])
+        # A finished stream can be followed by another audio/video stream.
+        detail = "Processing stream" if finished else "Transferring media"
+        if progress is not False:
+            detail += f" · {progress:.1%}"
+        self.task.send_progress(
+            [self.transfer["title"], detail], progress=progress, transfer=data
+        )
 
     def _build_obs(self):
         """collection to build all obs passed to yt-dlp"""
@@ -349,10 +510,14 @@ class DownloadPostProcess(DownloaderBase):
     def run(self, cleanup=True):
         """Extra channel wakeups must not trigger library-wide deletions."""
         if cleanup:
+            record(self.task, "cleanup")
             self.auto_delete_all()
             self.auto_delete_overwrites()
+        record(self.task, "playlists")
         self.refresh_playlist()
+        record(self.task, "matching")
         self.match_videos()
+        record(self.task, "comments")
         self.get_comments()
         self.embed_metadata()
 
@@ -561,24 +726,34 @@ class DownloadPostProcess(DownloaderBase):
             progress = idx / total
             self.task.send_progress(message, progress=progress)
 
-    def get_comments(self):
+    def get_comments(self, video_ids=None):
         """get comments from youtube"""
-        video_queue = RedisQueue(self.VIDEO_QUEUE)
+        if video_ids is None:
+            video_ids = RedisQueue(self.VIDEO_QUEUE).get_all()
         comment_list = CommentList(task=self.task)
-        comment_list.add(video_ids=video_queue.get_all())
+        comment_list.add(video_ids=video_ids)
         comment_list.index()
 
-    def embed_metadata(self):
+    def embed_metadata(self, video_ids=None):
         """embed metadata in media file"""
         if not self.config["downloads"].get("add_metadata"):
             return
 
-        queue = RedisQueue(self.VIDEO_QUEUE)
-        total = queue.max_score()
-        video_ids = queue.get_all()
-
-        for idx, youtube_id in enumerate(video_ids):
+        if video_ids is None:
+            video_ids = RedisQueue(self.VIDEO_QUEUE).get_all()
+        total = len(video_ids)
+        for idx, youtube_id in enumerate(video_ids, start=1):
+            record(
+                self.task,
+                "embedding",
+                item=youtube_id,
+                current=idx,
+                total=total,
+            )
             YoutubeVideo(youtube_id).embed_metadata()
+            record(
+                self.task, "embed", item=youtube_id, current=idx, total=total
+            )
 
             if not self.task:
                 continue

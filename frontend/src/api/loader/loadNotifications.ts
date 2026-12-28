@@ -2,7 +2,20 @@ import APIClient from '../../functions/APIClient';
 
 export type NotificationPages = 'download' | 'settings' | 'channel' | 'all';
 
-type NotificationType = {
+export type NotificationType = {
+  transfer?: {
+    phase: 'prepare' | 'transfer' | 'processing' | 'index' | 'archive' | 'saved' | 'comments';
+    video_id: string;
+    title: string;
+    channel: string;
+    single: boolean;
+    steps?: Record<string, number>;
+    downloaded?: number;
+    total?: number;
+    estimated?: boolean;
+    speed?: number;
+    eta?: number;
+  };
   title: string;
   group: string;
   api_stop: boolean;

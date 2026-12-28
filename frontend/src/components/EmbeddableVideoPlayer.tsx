@@ -6,7 +6,6 @@ import iconEye from '/img/icon-eye.svg';
 import iconThumb from '/img/icon-thumb.svg';
 import WatchedCheckBox from './WatchedCheckBox';
 import GoogleCast from './GoogleCast';
-import updateWatchedState from '../api/actions/updateWatchedState';
 import formatNumbers from '../functions/formatNumbers';
 import { Link, useSearchParams } from 'react-router-dom';
 import Routes from '../configuration/routes/RouteList';
@@ -38,6 +37,7 @@ const EmbeddableVideoPlayer = ({ videoId }: EmbeddableVideoPlayerProps) => {
   const { data: videoResponseData } = videoResponse ?? {};
 
   useEffect(() => {
+    let active = true;
     (async () => {
       if (!videoId) {
         return;
@@ -50,6 +50,7 @@ const EmbeddableVideoPlayer = ({ videoId }: EmbeddableVideoPlayerProps) => {
 
         const { data: videoResponseData } = videoResponse ?? {};
 
+        if (!active || videoResponseData?.youtube_id !== videoId) return;
         const playlistIds = videoResponseData?.playlist || [];
         if (playlistIds !== undefined) {
           const playlists = await Promise.all(
@@ -73,6 +74,7 @@ const EmbeddableVideoPlayer = ({ videoId }: EmbeddableVideoPlayerProps) => {
               };
             });
 
+          if (!active) return;
           setPlaylists(playlistsFiltered);
         }
 
@@ -80,10 +82,13 @@ const EmbeddableVideoPlayer = ({ videoId }: EmbeddableVideoPlayerProps) => {
         setRefresh(false);
       }
     })();
+    return () => {
+      active = false;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [videoId, refresh]);
 
-  if (videoResponseData === undefined || videoId === null) {
+  if (videoResponseData?.youtube_id !== videoId || !videoId) {
     return <div ref={inlinePlayerRef} className="player-wrapper" />;
   }
 
@@ -132,13 +137,9 @@ const EmbeddableVideoPlayer = ({ videoId }: EmbeddableVideoPlayerProps) => {
             />
 
             <WatchedCheckBox
+              id={videoId}
+              title={video.title}
               watched={watched}
-              onClick={async status => {
-                await updateWatchedState({
-                  id: videoId,
-                  is_watched: status,
-                });
-              }}
               onDone={() => {
                 setRefresh(true);
               }}

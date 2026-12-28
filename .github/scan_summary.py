@@ -2,15 +2,18 @@
 
 import argparse
 import json
+import os
+import re
 import subprocess
+import sys
 from collections import Counter
 from pathlib import Path
 
 PIP_COPY = ("python-pkg", "CVE-2025-47273", "setuptools", "70.3.0")
 
 
-def read_report(path):
-    results = json.loads(path.read_text())["Results"]
+def read_report(stream):
+    results = json.load(stream)["Results"]
     if not (
         any(r.get("Class") == "os-pkgs" for r in results)
         and any(r.get("Type") == "python-pkg" for r in results)
@@ -29,13 +32,21 @@ def read_report(path):
     return rows
 
 
+def image_id(value):
+    if not re.fullmatch(r"sha256:[a-f0-9]{64}", value):
+        raise argparse.ArgumentTypeError("Expected a full local Docker image ID")
+    return value
+
+
 def verify_pip(image):
+    image = image_id(image)
     for python in ("/usr/local/bin/python", "/opt/venv/bin/python"):
         subprocess.run(
             [
                 "docker",
                 "run",
                 "--rm",
+                "--pull=never",
                 "-i",
                 "--platform",
                 "linux/amd64",
@@ -48,6 +59,7 @@ def verify_pip(image):
                 "no-new-privileges",
                 "--entrypoint",
                 python,
+                "--",
                 image,
                 "-IB",
                 "-",
@@ -69,7 +81,12 @@ def compare(rows, previous):
     if not previous:
         return "No previous successful scan artifact available for comparison."
     try:
-        old = keys(read_report(previous))
+        # Only compare the artifact downloaded by the workflow.
+        baseline = Path(os.environ["RUNNER_TEMP"]) / "previous" / "report.json"
+        if baseline.is_symlink() or baseline.parent.is_symlink():
+            raise ValueError("Unexpected link in baseline path")
+        with baseline.open(encoding="utf-8") as stream:
+            old = keys(read_report(stream))
     except (OSError, ValueError, KeyError, TypeError):
         return "Previous scan unreadable. Comparison unavailable."
     new = keys(rows)
@@ -81,13 +98,12 @@ def compare(rows, previous):
 
 
 def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("report", type=Path)
-    parser.add_argument("--image", required=True)
-    parser.add_argument("--previous", type=Path)
-    parser.add_argument("--summary", type=Path)
+    parser = argparse.ArgumentParser(description="Read Trivy JSON from stdin.")
+    parser.add_argument("--image", type=image_id, required=True)
+    parser.add_argument("--previous", action="store_true")
+    parser.add_argument("--summary", action="store_true")
     args = parser.parse_args()
-    rows = read_report(args.report)
+    rows = read_report(sys.stdin)
     counts = Counter(level for _, level, _ in rows)
     high = [r for r in rows if r[1] == "HIGH"]
     checked = [r for r in high if r[0] == PIP_COPY]
@@ -140,7 +156,7 @@ def main():
     summary = "\n".join(lines) + "\n"
     print(summary)
     if args.summary:
-        with args.summary.open("a") as stream:
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as stream:
             stream.write(summary)
         if available or missing:
             print(

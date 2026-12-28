@@ -13,18 +13,35 @@ from appsettings.src.index_setup import ElasticIndexWrap
 from appsettings.src.manual import ImportFolderScanner
 from appsettings.src.reindex import Reindex, ReindexManual, ReindexPopulate
 from celery import Task, shared_task
+from celery.signals import task_revoked
+from channel.src import coverage
 from channel.src.index import YoutubeChannel
 from common.src.ta_redis import RedisArchivist
 from common.src.urlparser import ParsedURLType, Parser
+from download.src.download_now import DownloadRun
 from download.src.queue import PendingList
-from download.src.subscriptions import SubscriptionHandler, SubscriptionScanner
+from download.src.subscriptions import (
+    ChannelSubscription,
+    SubscriptionHandler,
+    SubscriptionScanner,
+)
 from download.src.thumbnails import ThumbValidator
 from download.src.verification import VerificationGate, VerificationRequired
 from download.src.yt_dlp_handler import VideoDownloader
+from task.src.job_log import record, record_id
 from task.src.notify import Notifications
 from task.src.task_config import TASK_CONFIG
 from task.src.task_manager import TaskManager
 from video.src.meta_embed import MetadataEmbed
+
+
+@task_revoked.connect
+def record_revoke(request=None, **kwargs):
+    """Terminated workers do not run success or failure callbacks."""
+    if request:
+        if request.name == "download_pending":
+            DownloadRun(request.id).release(cancel=True)
+        record_id(request.id, request.name, "cancelled")
 
 
 class BaseTask(Task):
@@ -34,6 +51,15 @@ class BaseTask(Task):
 
     def on_failure(self, exc, task_id, args, kwargs, einfo):
         """callback for task failure"""
+        record(
+            self,
+            "failed",
+            reason=(
+                "YouTube verification required"
+                if isinstance(exc, VerificationRequired)
+                else ""
+            ),
+        )
         print(f"{task_id} Failed callback")
         message, key = self._build_message(level="error")
         message.update({"messages": [f"Task failed: {exc}"]})
@@ -41,13 +67,45 @@ class BaseTask(Task):
 
     def on_success(self, retval, task_id, args, kwargs):
         """callback task completed"""
+        if getattr(self.request, "cv_skipped", False):
+            if not getattr(self.request, "cv_gone", False):
+                record(self, "skipped")
+        elif getattr(self.request, "cv_stopped", False):
+            record(self, "cancelled")
+        elif retval == "Queue waiting for YouTube verification.":
+            record(self, "blocked")
+        elif retval == "Scheduled verification retry cancelled.":
+            record(self, "cancelled")
+        else:
+            record(self, "done")
         print(f"{task_id} success callback")
         message, key = self._build_message()
-        message.update({"messages": ["Task completed"]})
+        self._completion_message(message, retval)
         RedisArchivist().set_message(key, message, expire=5)
+
+    def _completion_message(self, message, retval):
+        """A finished task can still mean that no video was saved."""
+        summary = "Task completed"
+        if self.name == "download_pending":
+            if reason := getattr(self.request, "cv_failure", ""):
+                summary = "Video not saved · " + reason
+                message["level"] = "error"
+            elif getattr(self.request, "cv_gone", False):
+                summary = "Video no longer pending"
+            elif getattr(self.request, "cv_skipped", False):
+                summary = "Another download is already running"
+            elif getattr(self.request, "cv_stopped", False):
+                summary = "Download stopped"
+            else:
+                summary = retval or "Download run finished"
+            message["api_stop"] = False
+        if self.name == "check_reindex" and retval:
+            summary = retval
+        message.update({"messages": [summary]})
 
     def before_start(self, task_id, args, kwargs):
         """callback before initiating task"""
+        record(self, "resume" if self.request.retries else "start")
         print(f"{self.name} create callback")
         message, key = self._build_message()
         message.update({"messages": ["New task received."]})
@@ -59,8 +117,17 @@ class BaseTask(Task):
         task_title = TASK_CONFIG.get(self.name).get("title")
         Notifications(self.name).send(task_id, task_title)
 
+    def on_retry(self, exc, task_id, args, kwargs, einfo):
+        """Keep retries grouped under the original request ID."""
+        record(self, "retry")
+
     def send_progress(
-        self, message_lines, progress=False, title=False, level="info"
+        self,
+        message_lines,
+        progress=False,
+        title=False,
+        level="info",
+        transfer=None,
     ):
         """send progress message"""
         message, key = self._build_message(level=level)
@@ -70,6 +137,8 @@ class BaseTask(Task):
                 "progress": progress,
             }
         )
+        if transfer:
+            message["transfer"] = transfer
         if title:
             message["title"] = title
 
@@ -90,22 +159,29 @@ class BaseTask(Task):
 
     def is_stopped(self):
         """check if task is stopped"""
-        return TaskManager().is_stopped(self.request.id)
+        stopped = TaskManager().is_stopped(self.request.id)
+        if stopped:
+            self.request.cv_stopped = True
+        return stopped
 
 
 @shared_task(name="update_subscribed", bind=True, base=BaseTask)
-def update_subscribed(self):
+def update_subscribed(self, channel_id=None):
     """look for missing videos and add to pending"""
     manager = TaskManager()
     if manager.is_pending(self):
+        self.request.cv_skipped = True
         print(f"[task][{self.name}] rescan already running")
         self.send_progress(["Rescan already in progress."])
         return None
 
     manager.init(self)
+    if channel_id is not None:
+        return _scan_selected(self, [channel_id])
     handler = SubscriptionScanner(task=self)
     added = handler.scan()
     auto_start = handler.auto_start
+    record(self, "queued", added=added)
     if added:
         if auto_start:
             download_pending.delay(auto_only=True)
@@ -122,59 +198,123 @@ def update_subscribed(self):
     max_retries=3,
     default_retry_delay=10,
 )
-def download_pending(self, auto_only=False, policy_start=None, resume=None):
-    """download latest pending videos"""
-    manager = TaskManager()
-    if manager.is_pending(self):
-        print(f"[task][{self.name}] download queue already running")
+def download_pending(
+    self,
+    auto_only=False,
+    policy_start=None,
+    resume=None,
+    single_id=None,
+    followups=None,
+    recovered=False,
+):
+    """Use the same worker for scheduled and immediate downloads."""
+    run = DownloadRun(self.request.id)
+    if not run.start(single_id, followups, resume):
+        self.request.cv_skipped = True
         self.send_progress(["Download Queue is already running."])
         return None
 
+    # Preserve the checkpoint on process termination (SystemExit or a
+    # hard kill). Normal returns, explicit stops and task errors release it.
+    try:
+        result = _run_downloads(
+            self, run, auto_only, policy_start, resume, single_id, recovered
+        )
+    except Exception:
+        run.release()
+        raise
+    run.release()
+    return result
+
+
+def _drain_requests(task, run, downloader):
+    downloaded = 0
+    while not task.is_stopped():
+        video = run.take(close=True)
+        if not video:
+            break
+        downloaded += downloader.run_followup(video)
+    return downloaded
+
+
+def _run_downloads(
+    task, run, auto_only, policy_start, resume, single_id, recovered
+):
     gate = VerificationGate.current()
     if resume and not gate:
         return "Scheduled verification retry cancelled."
     if gate and not gate.admit(
-        self.request.id, resume, stopped=bool(resume and self.is_stopped())
+        task.request.id, resume, stopped=bool(resume and task.is_stopped())
     ):
         return "Queue waiting for YouTube verification."
 
-    manager.init(self)
+    TaskManager().init(task)
     scope = {"auto_only": auto_only, "policy_start": policy_start}
+    downloader = VideoDownloader(task=task)
+    downloader.immediate = run
+    if recovered:
+        record(task, "restored", item=single_id)
+        downloader.recovering = True
+    downloaded = failed = 0
     try:
-        downloader = VideoDownloader(task=self)
-        downloader.policy_start = policy_start
-        downloaded, failed = downloader.run_queue(auto_only=auto_only)
+        if single_id is not None:
+            scope["single_id"] = single_id
+            record(task, "manual", item=single_id)
+            downloaded = int(downloader.run_one(single_id))
+        else:
+            downloader.policy_start = policy_start
+            downloaded, failed = downloader.run_queue(auto_only=auto_only)
 
-        if failed and not self.is_stopped():
-            print(f"[task][{self.name}] Videos failed, retry.")
-            self.send_progress(["Videos failed, retry."])
-            raise self.retry(args=(), kwargs=scope)
-
+        # Also cover clicks during post-processing. Closing and testing the
+        # FIFO are one operation so a last-second request gets a worker.
+        downloaded += _drain_requests(task, run, downloader)
     except VerificationRequired:
-        current = VerificationGate.current()
-        if not gate or not current or gate.key != current.key:
-            raise
-        retry_at = current.pause(
-            self.request.id,
-            not self.is_stopped() and self.request.retries < self.max_retries,
-        )
-        if retry_at is None:
-            raise VerificationRequired(
-                "YouTube verification required. Waiting for the next window."
-            ) from None
-        note = "YouTube verification required. Queue paused for 30 minutes."
-        print(f"[task][{self.name}] {note}")
-        self.send_progress([note])
-        raise self.retry(
-            args=(),
-            kwargs={**scope, "resume": current.key},
-            countdown=retry_at - current.now,
+        return _verification_retry(
+            task, gate, scope, run, downloader.interrupted_id
         )
 
+    if failed and not task.is_stopped():
+        task.send_progress(["Videos failed, retry."])
+        raise task.retry(args=(), kwargs=scope)
     if downloaded:
+        # A missing or failed follow-up does not invalidate earlier saves.
+        # The job log still records each individual outcome.
+        task.request.cv_skipped = task.request.cv_gone = False
+        task.request.cv_failure = ""
         return f"downloaded {downloaded} video(s)."
-
     return None
+
+
+def _verification_retry(task, gate, scope, run, interrupted):
+    """Keep the same queue or single video on the scheduled retry."""
+    current = VerificationGate.current()
+    record(task, "verify")
+    if not gate or not current or gate.key != current.key:
+        raise
+    retry_at = current.pause(
+        task.request.id,
+        not task.is_stopped() and task.request.retries < task.max_retries,
+    )
+    if retry_at is None:
+        raise VerificationRequired(
+            "YouTube verification required. Waiting for the next window."
+        ) from None
+    waiting = run.defer(current.key, retry_at, interrupted)
+    if interrupted:
+        if "single_id" in scope:
+            scope["single_id"] = interrupted
+        else:
+            waiting.insert(0, interrupted)
+    if waiting:
+        scope["followups"] = waiting
+    note = "YouTube verification required. Queue paused for 30 minutes."
+    print(f"[task][{task.name}] {note}")
+    task.send_progress([note])
+    raise task.retry(
+        args=(),
+        kwargs={**scope, "resume": current.key},
+        countdown=retry_at - current.now,
+    )
 
 
 @shared_task(name="extract_download", bind=True, base=BaseTask)
@@ -185,6 +325,7 @@ def extrac_dl(
     flat: bool = False,
     force: bool = False,
     status: str = "pending",
+    immediate: bool = False,
 ) -> str | None:
     """parse list passed and add to pending"""
     TaskManager().init(self)
@@ -205,6 +346,18 @@ def extrac_dl(
     if auto_start:
         download_pending.delay(auto_only=True)
 
+    record(self, "queued", added=videos_added)
+    if immediate and videos_added and len(to_add) == 1:
+        # Only promote a newly admitted single item. Never start the backlog.
+        from download.src.queue_interact import PendingInteract
+        from download.views import request_download
+
+        vid = to_add[0]["url"]
+        item, code = PendingInteract(vid).get_item()
+        if code != 200:
+            return "Check Downloads before retrying."
+        result = request_download(vid, item)
+        return result.data.get("message") or result.data["error"]
     if videos_added:
         return f"added {videos_added} Videos to Queue"
 
@@ -212,8 +365,11 @@ def extrac_dl(
 
 
 @shared_task(bind=True, name="check_reindex", base=BaseTask)
-def check_reindex(self, data=False, extract_videos=False):
+def check_reindex(self, data=False, extract_videos=False, scope=None):
     """run the reindex main command"""
+    if scope:
+        # A narrow request must not drain the shared full-refresh queue.
+        return Reindex(task=self).refresh_fields(data["video"][0], scope)
     if data:
         # started from frontend through API
         print(f"[task][{self.name}] reindex {data}")
@@ -222,6 +378,7 @@ def check_reindex(self, data=False, extract_videos=False):
 
     manager = TaskManager()
     if manager.is_pending(self):
+        self.request.cv_skipped = True
         print(f"[task][{self.name}] reindex queue is already running")
         self.send_progress(["Reindex Queue is already running."])
         return
@@ -232,9 +389,11 @@ def check_reindex(self, data=False, extract_videos=False):
         populate = ReindexPopulate()
         print(f"[task][{self.name}] reindex outdated documents")
         self.send_progress(["Add recent documents to the reindex Queue."])
+        record(self, "recent")
         populate.get_interval()
         populate.add_recent()
         self.send_progress(["Add outdated documents to the reindex Queue."])
+        record(self, "outdated")
         populate.add_outdated()
 
     handler = Reindex(task=self)
@@ -248,6 +407,7 @@ def manual_import(self, ignore_error, prefer_local):
     """called from settings page, to go through import folder"""
     manager = TaskManager()
     if manager.is_pending(self):
+        self.request.cv_skipped = True
         print(f"[task][{self.name}] manual import is already running")
         self.send_progress(["Manual import is already running."])
         return
@@ -263,6 +423,7 @@ def run_backup(self, reason="auto"):
     """called from settings page, dump backup to zip file"""
     manager = TaskManager()
     if manager.is_pending(self):
+        self.request.cv_skipped = True
         print(f"[task][{self.name}] backup is already running")
         self.send_progress(["Backup is already running."])
         return
@@ -276,6 +437,7 @@ def run_restore_backup(self, filename):
     """called from settings page, dump backup to zip file"""
     manager = TaskManager()
     if manager.is_pending(self):
+        self.request.cv_skipped = True
         print(f"[task][{self.name}] restore is already running")
         self.send_progress(["Restore is already running."])
         return None
@@ -297,6 +459,7 @@ def rescan_filesystem(self, ignore_error, prefer_local):
     """check the media folder for mismatches"""
     manager = TaskManager()
     if manager.is_pending(self):
+        self.request.cv_skipped = True
         print(f"[task][{self.name}] filesystem rescan already running")
         self.send_progress(["Filesystem Rescan is already running."])
         return
@@ -315,6 +478,7 @@ def thumbnail_check(self):
     """validate thumbnails"""
     manager = TaskManager()
     if manager.is_pending(self):
+        self.request.cv_skipped = True
         print(f"[task][{self.name}] thumbnail check is already running")
         self.send_progress(["Thumbnail check is already running."])
         return
@@ -330,6 +494,7 @@ def re_sync_metadata(self):
     """resync metadata to media files"""
     manager = TaskManager()
     if manager.is_pending(self):
+        self.request.cv_skipped = True
         print(f"[task][{self.name}] metadata re-embed is already running")
         self.send_progress(["Metadata re-embed is already running."])
         return
@@ -339,12 +504,53 @@ def re_sync_metadata(self):
 
 
 @shared_task(bind=True, name="subscribe_to", base=BaseTask)
-def subscribe_to(self, url_str: str, expected_type: str | bool = False):
+def subscribe_to(
+    self, url_str: str, expected_type: str | bool = False, scan=False
+):
     """
     take a list of urls to subscribe to
     optionally validate expected_type channel / playlist
     """
-    SubscriptionHandler(url_str, task=self).subscribe(expected_type)
+    handler = SubscriptionHandler(url_str, task=self)
+    handler.subscribe(expected_type)
+    if scan and expected_type == "channel" and handler.channel_ids:
+        return _scan_selected(self, handler.channel_ids)
+    return None
+
+
+def _scan_selected(task, ids):
+    """Queue only the requested channels."""
+    added = ChannelSubscription(task=task).find_missing(channel_ids=ids)
+    record(task, "queued", added=added)
+    return f"Added {added} videos to the queue."
+
+
+@shared_task(bind=True, name="channel_inventory", base=BaseTask)
+def channel_inventory(self, channel):
+    """Compare remote upload IDs with local files without a queue writer."""
+    TaskManager().init(self)
+    cid = channel["channel_id"]
+    record(self, "inventory", item=cid)
+
+    def progress(message):
+        self.send_progress([channel["channel_name"], message])
+
+    snapshot = coverage.scan(channel, progress)
+    snapshot["job"] = self.request.id
+    if coverage.current_job(cid) != self.request.id:
+        self.request.cv_skipped = True
+        return
+    coverage.save(cid, snapshot)
+    if snapshot["issues"]:
+        record(self, "partial_inventory", item=cid)
+    else:
+        record(
+            self,
+            "coverage",
+            item=cid,
+            current=snapshot["counts"].get("saved", 0),
+            total=snapshot["total"],
+        )
 
 
 @shared_task(bind=True, name="index_playlists", base=BaseTask)

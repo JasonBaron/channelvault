@@ -22,6 +22,11 @@ _FIXED = frozenset(
         "/",
         "_aliases",
         "_bulk",
+        "_mget?_source=false",
+        "_mget?_source=status",
+        "_mget?_source=status,player.watched",
+        "_mget?_source=status,player.watched,channel.channel_id,media_url",
+        "_bulk?refresh=true",
         "_nodes/_all/settings",
         "_pit",
         "_search",
@@ -34,11 +39,14 @@ _FIXED = frozenset(
             "_cluster/health?wait_for_status=yellow&timeout=60s"
             "&wait_for_active_shards=1"
         ),
+        "ta_video/_mget?_source=title,player.duration",
         "ta_video/_mget?_source=published,player.duration",
+        "ta_config/_create/notify",
     }
 )
 _INDEX = r"ta_[a-z0-9_]+"
 _ROUTES = (
+    r"ta_config/_update/notify\?if_seq_no=[0-9]+&if_primary_term=[0-9]+",
     rf"{_INDEX}(?:,{_INDEX})*/_(?:search/?|pit\?keep_alive=[1-9][0-9]*m)",
     rf"{_INDEX}(?:/_(?:alias|count|mapping|refresh))?",
     rf"{_INDEX}/_(?:doc|update)/[A-Za-z0-9_-]+/?(?:\?refresh=true)?",
@@ -46,7 +54,9 @@ _ROUTES = (
         rf"{_INDEX}/_(?:update|delete)_by_query"
         r"(?:\?(?:refresh=true|wait_for_completion=true))?"
     ),
-    r"ta_video/_update_by_query\?pipeline=watch_[A-Za-z0-9_-]+",
+    r"ta_video/_doc/[A-Za-z0-9_-]+\?_source=channel\.channel_id,comment_count",
+    r"ta_video/_update_by_query\?pipeline=watch_[A-Za-z0-9_-]+"
+    r"(?:&refresh=true)?",
     r"_ingest/pipeline/watch_[A-Za-z0-9_-]+",
     r"_snapshot/ta_snapshot/[A-Za-z0-9_-][A-Za-z0-9_.-]*(?:/_restore)?",
 )
@@ -60,7 +70,7 @@ def _endpoint(path: str) -> str:
             return base + "/" + route.lstrip("/")
     for pattern in _ROUTES:
         if re.fullmatch(pattern, path):
-            return base + "/" + quote(path, safe="/,?=")
+            return base + "/" + quote(path, safe="/,?=&")
     raise ValueError("Unsupported Elasticsearch request path")
 
 
@@ -106,7 +116,10 @@ class ElasticWrap:
         return response.json(), response.status_code
 
     def post(
-        self, data: bool | dict | str = False, ndjson: bool = False
+        self,
+        data: bool | dict | str = False,
+        ndjson: bool = False,
+        print_error: bool = True,
     ) -> tuple[dict, int]:
         """post data to es"""
 
@@ -132,7 +145,7 @@ class ElasticWrap:
 
         response = requests.post(self.url, allow_redirects=False, **kwargs)
 
-        if not response.ok:
+        if print_error and not response.ok:
             print(response.text)
 
         return response.json(), response.status_code
@@ -280,7 +293,17 @@ class IndexPaginate:
         progress = processed / total
         index_clean = self.index_name.lstrip("ta_").title()
         message = [f"Processing {index_clean}s {processed}/{total}"]
-        self.kwargs.get("task").send_progress(message, progress=progress)
+        from task.src.job_log import record
+
+        task = self.kwargs.get("task")
+        record(
+            task,
+            "processed",
+            index=self.index_name.removeprefix("ta_"),
+            current=processed,
+            total=total,
+        )
+        task.send_progress(message, progress=progress)
 
     def clean_pit(self):
         """delete pit from elastic search"""

@@ -111,17 +111,7 @@ def checked_results(response, tab, policy_scan):
         raise ScanUnavailable(f"Could not read {tab}. Try again later.")
 
 
-def get_last_channel_videos(
-    channel_id: str,
-    config: AppConfigType,
-    limit: None | bool | int = None,
-    query_filter: VideoTypeEnum | list[VideoTypeEnum] | None = None,
-    policy_scan: bool = False,
-) -> list[dict]:
-    """get a list of last videos from channel"""
-
-    builder = VideoQueryBuilder(config, limit=limit)
-
+def channel_queries(builder, query_filter):
     queries = []
     if query_filter is None or query_filter == VideoTypeEnum.UNKNOWN:
         queries = builder.build_queries()
@@ -131,7 +121,23 @@ def get_last_channel_videos(
         query = builder.build_query_type(vid_type=query_filter)
         if query:
             queries.append(query)
+    return queries
 
+
+def get_last_channel_videos(
+    channel_id: str,
+    config: AppConfigType,
+    limit: None | bool | int = None,
+    query_filter: VideoTypeEnum | list[VideoTypeEnum] | None = None,
+    policy_scan: bool = False,
+    on_tab=None,
+    require_response: bool = False,
+) -> list[dict]:
+    """get a list of last videos from channel"""
+
+    builder = VideoQueryBuilder(config, limit=limit)
+
+    queries = channel_queries(builder, query_filter)
     last_videos: list[dict] = []
 
     if not queries:
@@ -153,10 +159,17 @@ def get_last_channel_videos(
 
         url = f"https://www.youtube.com/channel/{channel_id}/{vid_type}"
         channel_query, _ = YtWrap(obs, config).extract(url)
-        checked_results(channel_query, vid_type, policy_scan)
+        checked_results(
+            channel_query, vid_type, policy_scan or require_response
+        )
         if not channel_query:
             continue
 
+        if (
+            on_tab
+            and channel_query.get("channel_id", channel_id) == channel_id
+        ):
+            on_tab(channel_query)
         for entry in channel_query["entries"]:
             entry["vid_type"] = vid_type
             last_videos.append(entry)

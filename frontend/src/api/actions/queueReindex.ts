@@ -14,7 +14,7 @@ const queueReindex = async (id: string[], type: ReindexType, reindexVideos = fal
     params = '?extract_videos=true';
   }
 
-  return APIClient(`/api/refresh/${params}`, {
+  return APIClient<{ task_id: string }>(`/api/refresh/${params}`, {
     method: 'POST',
     body: { [type]: id },
   });

@@ -1,0 +1,216 @@
+.cv-watch {
+  margin: 14px 0 20px;
+  overflow-wrap: anywhere;
+}
+.cv-watch-title,
+.cv-watch-meta,
+.cv-watch-row,
+.cv-video-tools,
+.cv-votes,
+.cv-watch-seen {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.cv-watch-title,
+.cv-watch-row {
+  justify-content: space-between;
+  gap: 12px;
+}
+.cv-watch-title h1#video-title {
+  margin: 0;
+  padding: 0;
+  font-size: clamp(21px, 2vw, 30px);
+  line-height: 1.25;
+}
+.cv-watch-meta {
+  gap: 4px 16px;
+  margin-top: 6px;
+}
+.cv-watch-meta,
+.cv-watch-meta p,
+.cv-watch-meta a,
+.cv-video-note,
+.cv-watch-row .info-box-item p {
+  color: var(--cv-muted);
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 0;
+}
+.cv-watch-meta a,
+a.cv-video-note {
+  color: var(--accent-font-light);
+}
+.cv-watch-row {
+  margin: 10px 0 16px;
+}
+.cv-watch-row .info-box-item {
+  padding: 0;
+  gap: 10px;
+  flex-wrap: nowrap;
+  background: transparent;
+  min-width: 0;
+}
+.cv-watch-row .round-img {
+  margin: 0;
+  padding: 0;
+  width: 42px;
+  flex: none;
+}
+.cv-watch-row .round-img img {
+  width: 42px;
+  height: 42px;
+  display: block;
+  object-fit: cover;
+  margin: 0;
+}
+.cv-watch-row .round-img + div {
+  display: grid;
+  align-items: center;
+  column-gap: 14px;
+  min-width: 0;
+}
+.cv-watch-row .info-box-item h3,
+.cv-watch-row .info-box-item p {
+  margin: 0;
+  grid-column: 1;
+  padding: 0;
+}
+.cv-watch-row .info-box-item h3 {
+  font-size: 16px;
+}
+.cv-watch-row .info-box-item p small {
+  display: none !important;
+}
+.cv-watch-row .info-box-item button {
+  grid-row: 1/3;
+  grid-column: 2;
+  margin: 0;
+  border-radius: 6px;
+}
+.cv-video-tools {
+  min-width: 0;
+}
+.cv-video-tools .cv-video-action,
+.cv-watch .cv-refresh-choice {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  margin: 0;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--cv-edge);
+  background: var(--highlight-bg);
+  color: var(--main-font);
+  font:
+    600 13px/1.35 system-ui,
+    sans-serif;
+  box-sizing: border-box;
+}
+.cv-video-tools .cv-export {
+  display: contents;
+}
+.cv-video-tools .cv-export small,
+.cv-video-note {
+  order: 1;
+  flex-basis: 100%;
+}
+.cv-votes {
+  gap: 0;
+  flex-wrap: nowrap;
+}
+.cv-votes button:first-child {
+  border-radius: 8px 0 0 8px;
+}
+.cv-votes button:last-child {
+  border-radius: 0 8px 8px 0;
+}
+.cv-votes button:last-child svg {
+  transform: rotate(180deg);
+}
+.cv-video-tools [data-action='trash'] {
+  color: color-mix(in srgb, #dc4053 65%, var(--main-font));
+}
+.cv-watch .cv-refresh-choice {
+  width: 100%;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  gap: 3px;
+  margin: 5px 0;
+  padding: 12px;
+}
+.cv-watch .cv-refresh-choice small {
+  color: inherit;
+  font-weight: 400;
+  font-size: 13px;
+}
+.cv-watch .cv-pl-actions {
+  margin-top: 12px;
+}
+.cv-watch
+  :is(.cv-video-action, .cv-refresh-choice):is(:hover, [aria-pressed='true']):not(:disabled) {
+  background: var(--accent-font-light);
+  color: var(--main-bg);
+}
+.cv-watch .cv-video-action[data-action='trash']:hover:not(:disabled) {
+  background: #9c3349;
+  color: white;
+}
+.cv-watch :is(.cv-video-action, .cv-refresh-choice):disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+.cv-video-tools[data-display='icons'] .cv-video-action {
+  padding: 8px;
+}
+.cv-video-tools[data-display='icons'] .cv-video-action > span,
+.cv-video-tools[data-display='buttons'] .cv-video-action > svg {
+  display: none;
+}
+.cv-watch-description {
+  background: var(--highlight-bg);
+  padding: 14px 16px;
+  border-radius: 12px;
+}
+.cv-watch-description .description-text {
+  padding: 0;
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.55;
+}
+.cv-watch-description > button {
+  display: block;
+  margin: 6px 0 0;
+  background: transparent;
+  color: var(--accent-font-light);
+  font-weight: 600;
+  padding: 4px 0;
+}
+.cv-watch-description .video-tag-box {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 12px 0 0;
+}
+.cv-watch-description .video-tag {
+  padding: 3px 8px;
+  border-radius: 5px;
+  border-color: var(--cv-edge);
+  font-size: 13px;
+  margin: 0;
+}
+@media (max-width: 540px) {
+  .cv-watch-row .round-img + div {
+    column-gap: 6px;
+  }
+  .cv-watch-meta {
+    column-gap: 10px;
+  }
+  .cv-video-tools .cv-video-action {
+    min-height: 40px;
+  }
+}

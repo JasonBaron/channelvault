@@ -187,6 +187,8 @@ class IndexFromEmbed:
         if not self.use_user_conf:
             video_data_clean["player"]["watched"] = False
 
+        # Only publish the count once matching comments have been restored.
+        video_data_clean.pop("comment_count", None)
         video_data_clean["channel"] = channel_data_clean
         video = YoutubeVideo(youtube_id=video_data_clean["youtube_id"])
         video.get_from_es()
@@ -423,14 +425,14 @@ class IndexFromEmbed:
                 f"[{self.file_path}] comments serializer failed: {err}"
             )
 
-        if self.use_user_conf:
-            if self.config and not self.config["downloads"]["comment_max"]:
-                return
-
-        comments = Comments(youtube_id=serializer.data["youtube_id"])
+        if serializer.data["youtube_id"] != json_embed["video"]["youtube_id"]:
+            return
+        comments = Comments(
+            youtube_id=serializer.data["youtube_id"], config=self.config
+        )
         existing = comments.get_es_comments()
         if existing:
             return
 
         comments.json_data = dict(serializer.data)
-        comments.upload_comments()
+        comments.upload_comments(restore=not self.use_user_conf)

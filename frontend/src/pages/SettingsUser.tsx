@@ -4,18 +4,31 @@ import updateUserConfig, {
   FileSizeUnits,
   UserConfigType,
 } from '../api/actions/updateUserConfig';
+import { useOutletContext } from 'react-router-dom';
+import type { OutletContextType } from './Base';
+import SidebarSettings from '../components/SidebarOrder';
 import SettingsNavigation from '../components/SettingsNavigation';
-import Notifications from '../components/Notifications';
-import Button from '../components/Button';
+
 import useIsAdmin from '../functions/useIsAdmin';
 import { useUserConfigStore } from '../stores/UserConfigStore';
 import { useEffect, useState } from 'react';
+import { validClientId } from '../functions/youtubeRating';
 import ToggleConfig from '../components/ToggleConfig';
 
 const SettingsUser = () => {
   const { userConfig, setUserConfig } = useUserConfigStore();
   const isAdmin = useIsAdmin();
+  const { sidebar, startInLibrary, setStartInLibrary } = useOutletContext<OutletContextType>();
 
+  const [actions, setActions] = useState(
+    () => localStorage.getItem('channelvault.actions') || 'both',
+  );
+  const [client, setClient] = useState(
+    () => localStorage.getItem('channelvault.youtubeClient') || '',
+  );
+  const [missing, setMissing] = useState(
+    () => localStorage.getItem('channelvault.missing') || 'disabled',
+  );
   const [player, setPlayer] = useState(() =>
     localStorage.getItem('channelvault.player') === 'native' ? 'native' : 'enhanced',
   );
@@ -72,7 +85,6 @@ const SettingsUser = () => {
       <title>ChannelVault | User Settings</title>
       <div className="boxed-content">
         <SettingsNavigation />
-        <Notifications pageName={'all'} />
 
         <div className="title-bar">
           <h1>User settings</h1>
@@ -80,6 +92,18 @@ const SettingsUser = () => {
         <div className="info-box">
           <div className="info-box-item">
             <h2>Appearance</h2>
+            <div className="settings-box-wrapper">
+              <label htmlFor="start-page">Start page on this browser</label>
+              <select
+                id="start-page"
+                value={startInLibrary ? 'library' : 'overview'}
+                onChange={e => setStartInLibrary(e.target.value === 'library')}
+              >
+                <option value="overview">Overview</option>
+                <option value="library">Library</option>
+              </select>
+            </div>
+            <SidebarSettings {...sidebar} />
             <div className="settings-box-wrapper">
               <div>
                 <label htmlFor="id_stylesheet">Theme</label>
@@ -129,6 +153,130 @@ const SettingsUser = () => {
 
             <div className="settings-box-wrapper">
               <div>
+                <label htmlFor="video-actions">Video actions on this browser</label>
+              </div>
+              <div>
+                <select
+                  id="video-actions"
+                  value={actions}
+                  onChange={e => {
+                    localStorage.setItem('channelvault.actions', e.target.value);
+                    setActions(e.target.value);
+                  }}
+                >
+                  <option value="buttons">Buttons</option>
+                  <option value="icons">Icons</option>
+                  <option value="both">Icons and text</option>
+                </select>
+              </div>
+            </div>
+            <div className="settings-box-wrapper">
+              <div>
+                <label htmlFor="youtube-client">YouTube ratings (optional)</label>
+              </div>
+              <div>
+                <input
+                  type="text"
+                  id="youtube-client"
+                  autoComplete="off"
+                  placeholder="Google web client ID"
+                  value={client}
+                  onChange={e => {
+                    const value = e.target.value.trim();
+                    setClient(value);
+                    if (validClientId(value))
+                      localStorage.setItem('channelvault.youtubeClient', value);
+                    else localStorage.removeItem('channelvault.youtubeClient');
+                  }}
+                />
+                {client && !validClientId(client) && (
+                  <p role="alert">Invalid client ID. YouTube sharing is off.</p>
+                )}
+                <p>
+                  Thumbs save to your ChannelVault account. Enter a public Google OAuth web client
+                  ID to enable sending ratings separately on this browser. Never enter a client
+                  secret. Clear to disable.
+                </p>
+                <details className="cv-oauth-help">
+                  <summary>How to get a Google OAuth client ID</summary>
+                  <ol>
+                    <li>
+                      Choose or create a project in{' '}
+                      <a
+                        href="https://console.cloud.google.com/apis/library/youtube.googleapis.com"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        Google Cloud
+                      </a>{' '}
+                      and enable YouTube Data API v3.
+                    </li>
+                    <li>
+                      Open{' '}
+                      <a
+                        href="https://console.cloud.google.com/auth/branding"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        Google Auth Platform
+                      </a>
+                      . Complete Branding with an app name and contact email. For a personal Google
+                      account, choose External and add your YouTube account under Audience → Test
+                      users while in Testing.
+                    </li>
+                    <li>
+                      Under Data Access, add{' '}
+                      <code>https://www.googleapis.com/auth/youtube.force-ssl</code>. This
+                      permission is broader than ratings. ChannelVault uses it only when you
+                      explicitly send or remove a rating.
+                    </li>
+                    <li>
+                      Open{' '}
+                      <a
+                        href="https://console.cloud.google.com/auth/clients"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        Clients
+                      </a>{' '}
+                      → Create client → Web application. Add <code>{window.location.origin}</code>{' '}
+                      under Authorized JavaScript origins. Use HTTPS outside localhost. Leave
+                      redirect URIs empty for this popup.
+                    </li>
+                    <li>
+                      Create the client and paste its public ID ending in{' '}
+                      <code>.apps.googleusercontent.com</code> above. On a video, choose a thumb,
+                      then the separate YouTube action and Continue with Google.
+                    </li>
+                  </ol>
+                </details>
+              </div>
+            </div>
+
+            <div className="settings-box-wrapper">
+              <div>
+                <label htmlFor="missing-behavior">Missing playlist videos on this browser</label>
+              </div>
+              <div>
+                <select
+                  id="missing-behavior"
+                  value={missing}
+                  onChange={event => {
+                    localStorage.setItem('channelvault.missing', event.target.value);
+                    setMissing(event.target.value);
+                  }}
+                >
+                  <option value="disabled">Gray out the title</option>
+                  {isAdmin && <option value="now">Download now and play when ready</option>}
+                  {isAdmin && <option value="queue">Add to scheduled queue</option>}
+                  <option value="youtube">Open on YouTube</option>
+                </select>
+                <p>Applies when you click a missing title. Play all skips missing videos.</p>
+              </div>
+            </div>
+
+            <div className="settings-box-wrapper">
+              <div>
                 <p>Archive view page size</p>
               </div>
               <div>
@@ -170,10 +318,11 @@ const SettingsUser = () => {
               title="Metric (SI) units, aka powers of 1000. Binary (IEC), aka powers of 1024."
             >
               <div>
-                <p>File size units:</p>
+                <label htmlFor="file-size-unit">File size units</label>
               </div>
 
               <select
+                id="file-size-unit"
                 value={selectedFileSizeUnit}
                 onChange={event => {
                   handleFileSizeUnitChange('file_size_unit', event.currentTarget.value);
@@ -187,18 +336,11 @@ const SettingsUser = () => {
         </div>
 
         {isAdmin && (
-          <>
-            <div className="settings-group">
-              <h2>User Management</h2>
-              <p>
-                Access the admin interface for basic user management functionality like adding and
-                deleting users, changing passwords and more.
-              </p>
-              <a href="/admin/">
-                <Button label="Admin Interface" />
-              </a>
-            </div>
-          </>
+          <div className="settings-group">
+            <h2>User Management</h2>
+            <p>Manage accounts and passwords in Django admin.</p>
+            <a href="/admin/">Open Django admin</a>
+          </div>
         )}
       </div>
     </>

@@ -3,6 +3,7 @@
 import fcntl
 import json
 import logging
+import os
 import re
 import subprocess
 import tempfile
@@ -276,6 +277,10 @@ def dispatch():
     with lock("runner", False) as acquired:
         if not acquired:
             return
+        if os.getenv("CV_PLEX_PULL") == "1":
+            from video.src.plex_playback import scheduled_pull
+
+            scheduled_pull()
         from stats.src import previews
 
         with state(False) as data:

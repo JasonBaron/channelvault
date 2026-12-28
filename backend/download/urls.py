@@ -10,6 +10,7 @@ urlpatterns = [
         views.DownloadAggsApiView.as_view(),
         name="api-download-aggs",
     ),
+    path("order/", views.ScheduledOrderView.as_view(), name="scheduled-order"),
     path(
         "<slug:video_id>/",
         views.DownloadApiView.as_view(),

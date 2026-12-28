@@ -1,29 +1,17 @@
 import ChannelPolicies from '../components/ChannelPolicies';
-import ChannelFormat from '../components/ChannelFormat';
-import { useNavigate, useOutletContext, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import ChannelOverview from '../components/ChannelOverview';
 import { useEffect, useState } from 'react';
 import loadChannelById, { ChannelResponseType } from '../api/loader/loadChannelById';
 import Linkify from '../components/Linkify';
 import deleteChannel from '../api/actions/deleteChannel';
 import Routes from '../configuration/routes/RouteList';
-import queueReindex, { ReindexType, ReindexTypeEnum } from '../api/actions/queueReindex';
+import ReindexActions from '../components/ReindexActions';
 import formatDate from '../functions/formatDates';
 import PaginationDummy from '../components/PaginationDummy';
 import Button from '../components/Button';
-import updateChannelOverwrites from '../api/actions/updateChannelOverwrite';
 import useIsAdmin from '../functions/useIsAdmin';
-import InputConfig from '../components/InputConfig';
-import ToggleConfig from '../components/ToggleConfig';
-import { useUserConfigStore } from '../stores/UserConfigStore';
 import { ApiResponseType } from '../functions/APIClient';
-
-export type ChannelBaseOutletContextType = {
-  currentPage: number;
-  setCurrentPage: (page: number) => void;
-  startNotification: boolean;
-  setStartNotification: (status: boolean) => void;
-};
 
 export type OutletContextType = {
   currentPage: number;
@@ -36,76 +24,42 @@ type ChannelAboutParams = {
 
 const ChannelAbout = () => {
   const { channelId } = useParams() as ChannelAboutParams;
-  const { userConfig } = useUserConfigStore();
-  const { setStartNotification } = useOutletContext() as ChannelBaseOutletContextType;
   const navigate = useNavigate();
   const isAdmin = useIsAdmin();
 
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [descriptionExpanded, setDescriptionExpanded] = useState(false);
-  const [reindex, setReindex] = useState(false);
   const [refresh, setRefresh] = useState(true);
 
   const [channelResponse, setChannelResponse] = useState<ApiResponseType<ChannelResponseType>>();
 
-  const [autoDeleteAfter, setAutoDeleteAfter] = useState<number | null>(null);
-  const [indexPlaylists, setIndexPlaylists] = useState(false);
-  const [enableSponsorblock, setEnableSponsorblock] = useState<boolean | null>(null);
-  const [pageSizeVideo, setPageSizeVideo] = useState<number | null>(null);
-  const [pageSizeShorts, setPageSizeShorts] = useState<number | null>(null);
-  const [pageSizeStreams, setPageSizeStreams] = useState<number | null>(null);
-
-  const { data: channelResponseData } = channelResponse ?? {};
-
-  const channel = channelResponseData;
+  const channel = channelResponse?.data;
+  const { hash } = useLocation();
 
   useEffect(() => {
-    (async () => {
-      if (refresh) {
-        const channelResponse = await loadChannelById(channelId);
-        const { data: channelResponseData } = channelResponse;
+    if (hash === '#channel-settings' && channel?.channel_id === channelId && isAdmin)
+      document.getElementById('channel-settings')?.scrollIntoView();
+  }, [hash, channel?.channel_id, channelId, isAdmin]);
 
-        setChannelResponse(channelResponse);
-        setAutoDeleteAfter(channelResponseData?.channel_overwrites?.autodelete_days ?? null);
-        setIndexPlaylists(channelResponseData?.channel_overwrites?.index_playlists ?? false);
-        setEnableSponsorblock(
-          channelResponseData?.channel_overwrites?.integrate_sponsorblock ?? null,
-        );
-        setPageSizeVideo(
-          channelResponseData?.channel_overwrites?.subscriptions_channel_size ?? null,
-        );
-        setPageSizeShorts(
-          channelResponseData?.channel_overwrites?.subscriptions_shorts_channel_size ?? null,
-        );
-        setPageSizeStreams(
-          channelResponseData?.channel_overwrites?.subscriptions_live_channel_size ?? null,
-        );
+  useEffect(() => {
+    if (!refresh && channel?.channel_id === channelId) return;
+    let alive = true;
+    loadChannelById(channelId)
+      .then(response => {
+        if (alive) {
+          setChannelResponse(response);
+          setRefresh(false);
+        }
+      })
+      .catch(() => {
+        if (alive) setRefresh(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [refresh, channelId, channel?.channel_id]);
 
-        setRefresh(false);
-      }
-    })();
-  }, [refresh, channelId]);
-
-  const handleUpdateConfig = async (
-    configKey: string,
-    configValue: string | boolean | number | null,
-  ) => {
-    if (!channel) return;
-    await updateChannelOverwrites(channel.channel_id, configKey, configValue);
-    setRefresh(true);
-  };
-
-  const handleToggleSponsorBlock = async (isEnabled: boolean) => {
-    if (isEnabled) {
-      setEnableSponsorblock(true);
-      await handleUpdateConfig('integrate_sponsorblock', false);
-    } else {
-      await handleUpdateConfig('integrate_sponsorblock', null);
-      setEnableSponsorblock(null);
-    }
-  };
-
-  if (!channel) {
+  if (!channel || channel.channel_id !== channelId) {
     return 'Channel not found!';
   }
 
@@ -115,6 +69,10 @@ const ChannelAbout = () => {
       <div className="boxed-content">
         <div className="info-box info-box-3">
           <ChannelOverview
+            channelPage={{
+              description: channel.channel_description,
+              observation: channel.channel_observation,
+            }}
             channelId={channel.channel_id}
             channelname={channel.channel_name}
             channelSubs={channel.channel_subs}
@@ -157,7 +115,10 @@ const ChannelAbout = () => {
 
                     {showDeleteConfirm && (
                       <div className="delete-confirm">
-                        <span>Delete {channel.channel_name} including all videos? </span>
+                        <span>
+                          Delete {channel.channel_name} including all videos? Deleted videos will be
+                          excluded from future downloads.{' '}
+                        </span>
 
                         <Button
                           label="Delete"
@@ -176,35 +137,16 @@ const ChannelAbout = () => {
                     )}
                   </div>
                   <br></br>
-                  {reindex && <p>Reindex scheduled</p>}
-                  {!reindex && (
-                    <div id="reindex-button" className="button-box">
-                      <Button
-                        label="Reindex"
-                        title={`Reindex Channel ${channel.channel_name}`}
-                        onClick={async () => {
-                          await queueReindex([channelId], ReindexTypeEnum.channel as ReindexType);
-
-                          setReindex(true);
-                          setStartNotification(true);
-                        }}
-                      />{' '}
-                      <Button
-                        label="Reindex Videos"
-                        title={`Reindex Videos of ${channel.channel_name}`}
-                        onClick={async () => {
-                          await queueReindex(
-                            [channelId],
-                            ReindexTypeEnum.channel as ReindexType,
-                            true,
-                          );
-
-                          setReindex(true);
-                          setStartNotification(true);
-                        }}
-                      />
-                    </div>
-                  )}
+                  <p>
+                    Reindexing refreshes metadata for this channel and its saved videos. Use Channel
+                    policy below to queue missing uploads.
+                  </p>
+                  <ReindexActions
+                    key={channelId}
+                    id={channelId}
+                    type="channel"
+                    title={channel.channel_name}
+                  />
                 </>
               )}
             </div>
@@ -244,139 +186,12 @@ const ChannelAbout = () => {
 
         {isAdmin && (
           <div className="info-box">
-            <ChannelPolicies mode="channel" channelId={channel.channel_id} />
-            <div className="info-box-item">
-              <h2>Channel Customization</h2>
-              {userConfig.show_help_text && (
-                <div className="help-text">
-                  <ul>
-                    <li>Autodelete watched after x days overwrites the global setting.</li>
-                    <li>
-                      Indexing playlists indexes all playlists from that channel.
-                      <ul>
-                        <li>
-                          Only activate that for channels you care about the playlists. This is
-                          slow.
-                        </li>
-                        <li>
-                          More details{' '}
-                          <a target="_blank" href="https://docs.tubearchivist.com/channels/#about">
-                            here
-                          </a>
-                          .
-                        </li>
-                      </ul>
-                    </li>
-                    <li>
-                      Once you click on <i>Configure</i>, this will activate sponsorblock settings.
-                    </li>
-                  </ul>
-                </div>
-              )}
-              <ChannelFormat
-                key={channel.channel_id}
-                channelId={channel.channel_id}
-                saved={channel.channel_overwrites?.download_format ?? null}
-                onSaved={() => setRefresh(true)}
-              />
-              <div className="settings-box-wrapper">
-                <div>
-                  <p>
-                    <span className="danger-zone">Danger Zone</span>: Auto delete watched
-                  </p>
-                </div>
-                <InputConfig
-                  type="number"
-                  name="autodelete_days"
-                  value={autoDeleteAfter}
-                  setValue={setAutoDeleteAfter}
-                  oldValue={channel.channel_overwrites?.autodelete_days ?? null}
-                  updateCallback={handleUpdateConfig}
-                />
-              </div>
-              <div className="settings-box-wrapper">
-                <div>
-                  <p>Index playlists</p>
-                </div>
-                <ToggleConfig
-                  name="index_playlists"
-                  value={indexPlaylists}
-                  updateCallback={handleUpdateConfig}
-                />
-              </div>
-              <div className="settings-box-wrapper">
-                <div>
-                  <p>
-                    Overwrite{' '}
-                    <a href="https://sponsor.ajay.app/" target="_blank" rel="noopener noreferrer">
-                      SponsorBlock
-                    </a>
-                  </p>
-                </div>
-                <div>
-                  {enableSponsorblock !== null ? (
-                    <ToggleConfig
-                      name="integrate_sponsorblock"
-                      value={enableSponsorblock}
-                      updateCallback={handleUpdateConfig}
-                      resetCallback={handleToggleSponsorBlock}
-                    />
-                  ) : (
-                    <button onClick={() => handleToggleSponsorBlock(true)}>Configure</button>
-                  )}
-                </div>
-              </div>
-            </div>
-            <div className="info-box-item">
-              <h2>Page Size Overrides</h2>
-              {userConfig.show_help_text && (
-                <div className="help-text">
-                  <p>
-                    Disable standard videos, shorts, or streams for this channel by setting their
-                    page size to 0 (zero).
-                  </p>
-                </div>
-              )}
-              <div className="settings-box-wrapper">
-                <div>
-                  <p>Videos page size</p>
-                </div>
-                <InputConfig
-                  type="number"
-                  name="subscriptions_channel_size"
-                  value={pageSizeVideo}
-                  setValue={setPageSizeVideo}
-                  oldValue={channel.channel_overwrites?.subscriptions_channel_size ?? null}
-                  updateCallback={handleUpdateConfig}
-                />
-              </div>
-              <div className="settings-box-wrapper">
-                <div>
-                  <p>Shorts page size</p>
-                </div>
-                <InputConfig
-                  type="number"
-                  name="subscriptions_shorts_channel_size"
-                  value={pageSizeShorts}
-                  setValue={setPageSizeShorts}
-                  oldValue={channel.channel_overwrites?.subscriptions_shorts_channel_size ?? null}
-                  updateCallback={handleUpdateConfig}
-                />
-              </div>
-              <div className="settings-box-wrapper">
-                <div>
-                  <p>Live streams page size</p>
-                </div>
-                <InputConfig
-                  type="number"
-                  name="subscriptions_live_channel_size"
-                  value={pageSizeStreams}
-                  setValue={setPageSizeStreams}
-                  oldValue={channel.channel_overwrites?.subscriptions_live_channel_size ?? null}
-                  updateCallback={handleUpdateConfig}
-                />
-              </div>
-            </div>
+            <ChannelPolicies
+              mode="channel"
+              channelId={channel.channel_id}
+              subscribed={channel.channel_subscribed}
+              options={channel.channel_overwrites}
+            />
           </div>
         )}
       </div>

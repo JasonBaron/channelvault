@@ -19,6 +19,7 @@ class ParsedURLType(TypedDict):
     url: str
     vid_type: VideoTypeEnum
     limit: NotRequired[int | None]
+    expected_channel: NotRequired[str]
 
 
 class Parser:

@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 from channel.src.remote_query import get_last_channel_videos
 from common.src.env_settings import EnvironmentSettings
 from common.src.es_connect import IndexPaginate
+from download.src.yt_dlp_base import YtWrap
 
 
 def timestamp(value):
@@ -45,21 +46,44 @@ def match_title(title, words):
     )
 
 
-def reason(p, item, local, when, now):
-    if item.get("live_status") in ("is_live", "is_upcoming") or when > now:
+def access_reason(p, item):
+    if item.get("live_status") in ("is_live", "is_upcoming"):
         return "Upcoming or live"
     access = item.get("availability")
     if access in ("private", "needs_auth"):
         return "Access required"
     if access in ("subscriber_only", "premium_only") and not p["members"]:
         return "Members only"
-    if p["skip_watched"] and (local.get("player") or {}).get("watched"):
-        return "Already watched"
-    if p["days"] and not when:
+    return ""
+
+
+def date_reason(p, when, now, cutoff):
+    if (p["days"] or cutoff is not None) and not when:
         return "Unknown upload date"
+    if cutoff is not None and when < cutoff:
+        return "Before publication cutoff"
     if p["days"] and now - when > p["days"] * 86400:
         return "Outside date range"
-    return content_reason(p, item, local)
+    return ""
+
+
+def reason(p, item, local, when, now, cutoff):
+    if when > now:
+        return "Upcoming or live"
+    if issue := access_reason(p, item):
+        return issue
+    if p["skip_watched"] and (local.get("player") or {}).get("watched"):
+        return "Already watched"
+    if since := p.get("follow_since"):
+        if skipped := content_reason(p, item, local):
+            return skipped
+        if not when:
+            return "Upload time unavailable"
+        if when <= since:
+            return "Published before following"
+    if issue := date_reason(p, when, now, cutoff):
+        return issue
+    return "" if p.get("follow_since") else content_reason(p, item, local)
 
 
 def content_reason(p, item, local):
@@ -82,8 +106,7 @@ def content_reason(p, item, local):
     return ""
 
 
-def choose(p, items, known, now=None):
-    now = int(time()) if now is None else now
+def newest_first(p, items, known):
     rows = []
     seen = set()
     for entry in items:
@@ -93,20 +116,52 @@ def choose(p, items, known, now=None):
         seen.add(key)
         local = known.get(key, {})
         when = published(entry, local)
+        if p.get("follow_since") and not local:
+            when = timestamp(entry.get("timestamp"))
         rows.append((when, entry, local))
     rows.sort(key=lambda entry: -entry[0])
+    return rows
+
+
+def count_occupied(known, channel):
+    occupied = 0
+    for row in known.values():
+        owner = row.get("channel_id") or (row.get("channel") or {}).get(
+            "channel_id"
+        )
+        if owner and channel and owner != channel:
+            continue
+        if row.get("_state") in ("Saved", "Queued"):
+            occupied += 1
+    return occupied
+
+
+def choose(p, items, known, now=None, channel=None):
+    now = int(time()) if now is None else now
+    rows = newest_first(p, items, known)
     chosen = []
     report = []
     slots = 0
+    cap = p.get("saved_limit", 0)
+    window = min(filter(None, (cap, p["limit"])), default=0)
+    occupied = count_occupied(known, channel) if cap else 0
+    cutoff = None
+    if p.get("published_from"):
+        cutoff = date_timestamp(p["published_from"], "%Y-%m-%d")
     for when, item, local in rows:
-        status = reason(p, item, local, when, now)
-        if not status and p["limit"] and slots >= p["limit"]:
+        status = reason(p, item, local, when, now, cutoff)
+        if not status and window and slots >= window:
             status = "Outside newest limit"
         if not status:
             slots += 1
             status = local.get("_state", "New")
-            if status == "New":
-                chosen.append(item)
+            if local.get("_excluded"):
+                status = "Deleted · Do not download again"
+            elif status == "New":
+                if cap and occupied + len(chosen) >= cap:
+                    status = "Saved-video limit reached or reserved"
+                else:
+                    chosen.append(item)
         report.append(
             {
                 "id": item["id"],
@@ -137,7 +192,58 @@ def discover(channel, queries, config, rules, known, stopped=lambda: False):
     if rules["playlists"]:
         ids = playlist_members(channel, rules["playlists"])
         items = [item for item in items if item.get("id") in ids]
-    return choose(rules, items, known)
+    if rules.get("follow_since"):
+        items = confirm_upload_times(
+            channel, items, known, rules, config, stopped
+        )
+    return choose(rules, items, known, channel=channel)
+
+
+def confirm_upload_times(channel, items, known, rules, config, stopped):
+    """Flat tabs round dates. Confirm new candidates before applying limits."""
+    since = rules["follow_since"]
+    checked = set()
+    result = []
+    for item in items:
+        if stopped():
+            return []
+        key = item.get("id")
+        if not key or key in checked:
+            continue
+        checked.add(key)
+        if key in known:
+            result.append(item)
+            continue
+        estimate = timestamp(item.get("timestamp")) or published(item, {})
+        # A same-day relative date can predate the actual upload by hours.
+        # Never accept an estimated time alone as proof of a new upload.
+        when = estimate if estimate < since - 86400 else 0
+        if (
+            estimate
+            and not when
+            and not access_reason(rules, item)
+            and not content_reason(rules, item, {})
+        ):
+            info, _ = YtWrap(
+                {"skip_download": True, "simulate": True, "noplaylist": True},
+                config,
+            ).extract(f"https://www.youtube.com/watch?v={key}")
+            if (
+                info
+                and info.get("id") == key
+                and info.get("channel_id") == channel
+            ):
+                when = timestamp(info.get("timestamp"))
+                item = {
+                    **item,
+                    **{
+                        k: info[k]
+                        for k in ("live_status", "availability")
+                        if info.get(k)
+                    },
+                }
+        result.append({**item, "timestamp": when})
+    return result
 
 
 def playlist_members(channel, names):
@@ -170,8 +276,8 @@ def playlist_members(channel, names):
     }
 
 
-def catalog(saved, pending, ignored):
-    return {
+def catalog(saved, pending, ignored, excluded=()):
+    result = {
         row["youtube_id"]: {**row, "_state": state}
         for state, rows in (
             ("Ignored", ignored),
@@ -180,6 +286,9 @@ def catalog(saved, pending, ignored):
         )
         for row in rows
     }
+    for vid in excluded:
+        result.setdefault(vid, {})["_excluded"] = True
+    return result
 
 
 def protected(v, rule):

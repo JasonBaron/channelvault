@@ -8,6 +8,7 @@ functionality:
 import json
 
 import redis
+from common.src.credentials import SLOTS, reveal, seal
 from common.src.env_settings import EnvironmentSettings
 
 
@@ -46,6 +47,8 @@ class RedisArchivist(RedisBase):
         to_write = (
             json.dumps(message) if isinstance(message, dict) else message
         )
+        if key in SLOTS:
+            to_write = seal(key, to_write)
         self.conn.execute_command("SET", self.NAME_SPACE + key, to_write)
 
         if expire:
@@ -68,11 +71,11 @@ class RedisArchivist(RedisBase):
     def get_message_str(self, key: str) -> str | None:
         """get message string"""
         reply = self.conn.execute_command("GET", self.NAME_SPACE + key)
-        return reply
+        return reveal(key, reply) if key in SLOTS else reply
 
     def get_message_dict(self, key: str) -> dict:
         """get message dict"""
-        reply = self.conn.execute_command("GET", self.NAME_SPACE + key)
+        reply = self.get_message_str(key)
         if not reply:
             return {}
 

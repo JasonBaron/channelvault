@@ -36,14 +36,8 @@ const SearchExampleQueries = () => {
         </ul>
       </div>
       <div>
-        <h2>Keywords cheatsheet</h2>
-        <p>
-          For detailed usage check{' '}
-          <a href="https://docs.tubearchivist.com/search/" target="_blank">
-            wiki
-          </a>
-          .
-        </p>
+        <h2>Search keywords</h2>
+        <p>Start with a search type, then add filters separated by spaces.</p>
         <div>
           <ul>
             <li>

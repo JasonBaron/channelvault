@@ -8,6 +8,7 @@ import os
 import platform
 import re
 import shutil
+import stat
 import subprocess as sp
 import sys
 import tempfile
@@ -333,6 +334,76 @@ def summarize(root, names):
     print(f"Private samples and measurements: {root}")
 
 
+TRIAL_CLIPS = ("1-original.mp4", "2-original.mp4", "3-original.mp4")
+
+
+def container_trial_name(value):
+    """Reserve the legacy app syntax before consulting the host filesystem."""
+    path = Path(value)
+    if path.parent.parts != ("/", "tmp") or not path.name.startswith("cv-trial-"):
+        return None
+    check(re.fullmatch(r"cv-trial-[a-zA-Z0-9_]+", path.name), "Invalid trial folder")
+    return path.name
+
+
+def copy_trial_clip(app, folder, destination):
+    """Pin the running container and pass the clip selection as data."""
+    check(re.fullmatch(r"cv-trial-[a-zA-Z0-9_]+", folder), "Invalid trial folder")
+    check(destination.name in TRIAL_CLIPS, "Invalid trial clip")
+    container = call("docker", "inspect", "--type", "container", "-f", "{{.Id}}", "--", app)
+    check(re.fullmatch("[a-f0-9]{64}", container), "Unexpected container ID")
+    with destination.open("xb") as output:
+        sp.run(
+            [
+                "docker", "exec", "-i", "--env", "CV_TRIAL_FOLDER",
+                "--env", "CV_TRIAL_CLIP", "--", container,
+                "python", "-IB", "-", "--export-trial",
+            ],
+            env=dict(os.environ, CV_TRIAL_FOLDER=folder, CV_TRIAL_CLIP=destination.name),
+            input=Path(__file__).read_bytes(),
+            stdout=output,
+            timeout=60,
+            check=True,
+        )
+
+
+def export_trial_clip(folder, name, output):
+    """Only accept a direct child of the app's temporary directory."""
+    check(re.fullmatch(r"cv-trial-[a-zA-Z0-9_]+", folder), "Invalid trial folder")
+    check(name in TRIAL_CLIPS, "Invalid trial clip")
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    parent = os.open(tempfile.gettempdir(), flags)
+    try:
+        directory = os.open(folder, flags, dir_fd=parent)
+    finally:
+        os.close(parent)
+    try:
+        info = os.fstat(directory)
+        check(
+            info.st_uid == os.geteuid() and not info.st_mode & 0o022,
+            "Expected a trial folder owned by the app and writable only by its owner",
+        )
+        flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+        with os.fdopen(os.open(name, flags, dir_fd=directory), "rb") as clip:
+            info = os.fstat(clip.fileno())
+            check(
+                stat.S_ISREG(info.st_mode)
+                and info.st_uid == os.geteuid()
+                and not info.st_mode & 0o022
+                and info.st_nlink == 1
+                and 0 < info.st_size < 128 * 1024**2,
+                "Expected a small, regular trial clip owned by the app",
+            )
+            remaining = info.st_size
+            while remaining:
+                block = clip.read(min(remaining, 1024**2))
+                check(block, "Trial clip changed while copying")
+                output.write(block)
+                remaining -= len(block)
+    finally:
+        os.close(directory)
+
+
 def host():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -370,9 +441,9 @@ def host():
         parser.error("Use VAAPI in the container without --host-encoder")
     os.umask(0o077)
     target = a.image or call(
-        "docker", "inspect", "--type", "container", "-f", "{{.Image}}", a.app
+        "docker", "inspect", "--type", "container", "-f", "{{.Image}}", "--", a.app
     )
-    image = call("docker", "image", "inspect", "--format", "{{.Id}}", target)
+    image = call("docker", "image", "inspect", "--format", "{{.Id}}", "--", target)
     check(re.fullmatch("sha256:[0-9a-f]{64}", image), "Could not resolve local image")
     base = a.cache.expanduser().resolve()
     base.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -479,30 +550,28 @@ def host():
         print("Testing", kind, flush=True)
         sp.run(cmd, input=Path(__file__).read_bytes(), check=True)
 
-    source = Path(a.clips).expanduser()
+    trial = container_trial_name(a.clips)
+    source = None if trial else Path(a.clips).expanduser()
+    if source is not None:
+        check(source.is_file() or source.is_dir(), "Expected a local MP4 or clip folder")
     with tempfile.TemporaryDirectory(dir=base) as temp:
         staging = Path(temp) / "inputs"
         staging.mkdir()
-        local = source.is_file()
+        local = source is not None and source.is_file()
         if local:
             run(staging, "cut", source=source.resolve())
         hashes = []
         for i in (1, 2, 3):
             dst = staging / f"{i}-original.mp4"
-            if not local:
+            if trial:
+                copy_trial_clip(a.app, trial, dst)
+            elif not local:
                 src = source / dst.name
-                if source.is_dir():
-                    check(
-                        src.is_file() and src.stat().st_size < 128 * 1024**2,
-                        "Expected small trial clips",
-                    )
-                    shutil.copyfile(src, dst)
-                else:
-                    check(
-                        re.fullmatch("/tmp/cv-trial-[a-zA-Z0-9_]+/?", a.clips),
-                        "Supply the trial directory or a local MP4",
-                    )
-                    call("docker", "cp", f"{a.app}:{src}", dst)
+                check(
+                    src.is_file() and src.stat().st_size < 128 * 1024**2,
+                    "Expected small trial clips",
+                )
+                shutil.copyfile(src, dst)
             check(
                 not dst.is_symlink()
                 and dst.is_file()
@@ -579,6 +648,10 @@ def host():
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--inside"]:
         bench(sys.argv[2])
+    elif sys.argv[1:2] == ["--export-trial"]:
+        export_trial_clip(
+            os.environ["CV_TRIAL_FOLDER"], os.environ["CV_TRIAL_CLIP"], sys.stdout.buffer
+        )
     else:
         try:
             host()

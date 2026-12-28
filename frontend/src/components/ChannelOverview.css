@@ -1,0 +1,27 @@
+.cv-creator-links {
+  flex: 1 1 12rem;
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+  padding: 10px 0 10px 16px;
+  overflow-wrap: anywhere;
+}
+.cv-creator-links a {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  padding: 6px 10px;
+  border-radius: 7px;
+  background: var(--main-bg);
+  font-size: 0.9rem;
+}
+.cv-creator-links a:hover strong,
+.cv-creator-links a:focus-visible strong {
+  text-decoration: underline;
+}
+.cv-creator-links small,
+.cv-creator-links span {
+  font-size: 0.8rem;
+  color: var(--main-font);
+}

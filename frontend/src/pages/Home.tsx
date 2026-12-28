@@ -1,8 +1,9 @@
-import ChannelPolicies from '../components/ChannelPolicies';
 import useIsAdmin from '../functions/useIsAdmin';
+import ChannelFilter from '../components/ChannelFilter';
+import WatchHistory from '../components/WatchHistory';
 import Cinema from '../components/Cinema';
 import LayoutPicker from '../components/LayoutPicker';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useOutletContext, useSearchParams } from 'react-router-dom';
 import Routes from '../configuration/routes/RouteList';
 import Pagination from '../components/Pagination';
@@ -25,11 +26,11 @@ import ScrollToTopOnNavigate from '../components/ScrollToTop';
 import EmbeddableVideoPlayer from '../components/EmbeddableVideoPlayer';
 import { SponsorBlockType } from './Video';
 import { useUserConfigStore } from '../stores/UserConfigStore';
-import { ApiResponseType } from '../functions/APIClient';
 import { useFilterBarTempConf } from '../stores/FilterbarTempConf';
 import { HideWatchedName, HideWatchedType } from '../configuration/constants/HideWatched';
 
 export type PlayerType = {
+  resume_playlist?: string;
   watched: boolean;
   duration: number;
   duration_str: string;
@@ -122,26 +123,45 @@ const Home = () => {
   const isAdmin = useIsAdmin();
   const { userConfig } = useUserConfigStore();
   const { currentPage, setCurrentPage, cinema } = useOutletContext() as OutletContextType;
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const channels = useMemo(
+    () => [...new Set(searchParams.getAll('channel').filter(Boolean))],
+    [searchParams],
+  );
+  const pageFilters = new URLSearchParams(searchParams);
+  pageFilters.delete('page');
+
+  function changeChannels(ids: string[]) {
+    const next = new URLSearchParams(pageFilters);
+    next.delete('channel');
+    for (const id of ids) next.append('channel', id);
+    setSearchParams(next);
+  }
   const videoId = searchParams.get('videoId');
 
   const [refreshVideoList, setRefreshVideoList] = useState(false);
 
-  const [videoResponse, setVideoReponse] =
-    useState<ApiResponseType<VideoListByFilterResponseType>>();
-  const [continueVideoResponse, setContinueVideoResponse] =
-    useState<ApiResponseType<VideoListByFilterResponseType>>();
-
+  const [results, setResults] = useState<{
+    channels: string[];
+    page?: VideoListByFilterResponseType;
+    resume?: VideoType[];
+  }>();
   const { filterHeight } = useFilterBarTempConf();
-
-  const { data: videoResponseData } = videoResponse ?? {};
-  const { data: continueVideoResponseData } = continueVideoResponse ?? {};
-
-  const videoList = videoResponseData?.data;
-  const pagination = videoResponseData?.paginate;
-  const continueVideos = continueVideoResponseData?.data;
-
-  const hasVideos = videoResponseData?.data?.length !== 0;
+  const current = results?.channels === channels ? results : undefined;
+  const videoList = current?.page?.data;
+  const pagination = current?.page?.paginate;
+  const continueVideos = current?.resume;
+  function hideSuggestion(id: string) {
+    setResults(
+      previous =>
+        previous && {
+          ...previous,
+          resume: previous.resume?.filter(video => video.youtube_id !== id),
+        },
+    );
+    setRefreshVideoList(true);
+  }
+  const hasVideos = videoList?.length !== 0;
 
   const isGridView = userConfig.view_style_home === ViewStylesEnum.Grid;
   const cinematic = cinema && isGridView;
@@ -151,9 +171,11 @@ const Home = () => {
   const isTableView = userConfig.view_style_home === ViewStylesEnum.Table;
 
   useEffect(() => {
+    let active = true;
     (async () => {
       const videos = await loadVideoListByFilter({
         page: currentPage,
+        channel: channels,
         watch:
           userConfig.hide_watched === null
             ? null
@@ -164,21 +186,22 @@ const Home = () => {
         sort: userConfig.sort_by,
         order: userConfig.sort_order,
         height: filterHeight,
-      });
-
-      try {
-        const continueVideoResponse = await loadVideoListByFilter({ watch: 'continue' });
-        setContinueVideoResponse(continueVideoResponse);
-      } catch (error) {
-        console.log('Server error on continue vids?');
-        console.error(error);
-      }
-
-      setVideoReponse(videos);
-
+      }).catch(() => undefined);
+      if (!active) return;
+      const resume = videos?.data
+        ? await loadVideoListByFilter({ watch: 'continue', channel: channels }).catch(
+            () => undefined,
+          )
+        : undefined;
+      if (!active) return;
+      setResults({ channels, page: videos?.data, resume: resume?.data?.data });
       setRefreshVideoList(false);
     })();
+    return () => {
+      active = false;
+    };
   }, [
+    channels,
     refreshVideoList,
     userConfig.sort_by,
     userConfig.sort_order,
@@ -186,7 +209,6 @@ const Home = () => {
     userConfig.vid_type_filter,
     filterHeight,
     currentPage,
-    pagination?.current_page,
     videoId,
   ]);
 
@@ -200,14 +222,18 @@ const Home = () => {
       <div className={`boxed-content cv-library ${gridView}`}>
         <div className="cv-heading">
           <h1>Library</h1>
-          <LayoutPicker />
+          <div className="cv-playlist-filters">
+            <ChannelFilter source="video" selected={channels} change={changeChannels} />
+            <WatchHistory />
+            <LayoutPicker />
+          </div>
         </div>
-        <ChannelPolicies mode="library" />
         {cinematic && !videoId && (
           <Cinema
             key={inProgress ? 'continue' : currentPage}
             videos={(inProgress ? continueVideos : videoList) ?? []}
             resume={inProgress}
+            onHidden={hideSuggestion}
           />
         )}
         {continueVideos && inProgress && !isTableView && (
@@ -220,6 +246,8 @@ const Home = () => {
             <div className={`video-list ${userConfig.view_style_home} ${gridViewGrid}`}>
               <VideoList
                 videoList={continueVideos}
+                onHidden={hideSuggestion}
+                allowInlinePlay={false}
                 viewStyle={userConfig.view_style_home}
                 refreshVideoList={setRefreshVideoList}
               />
@@ -243,12 +271,21 @@ const Home = () => {
 
       <div className={`boxed-content cv-library ${gridView}`}>
         <div className={`video-list ${userConfig.view_style_home} ${gridViewGrid}`}>
-          <VideoList
-            videoList={videoList}
-            viewStyle={userConfig.view_style_home}
-            refreshVideoList={setRefreshVideoList}
-          />
-          {!hasVideos && isAdmin && (
+          {current && !current.page ? (
+            <p role="alert">
+              Could not load videos.{' '}
+              <button type="button" onClick={() => setRefreshVideoList(true)}>
+                Retry
+              </button>
+            </p>
+          ) : (
+            <VideoList
+              videoList={videoList}
+              viewStyle={userConfig.view_style_home}
+              refreshVideoList={setRefreshVideoList}
+            />
+          )}
+          {!hasVideos && !channels.length && isAdmin && (
             <p>
               If you've already added a channel or playlist, try going to the{' '}
               <Link to={Routes.Downloads}>downloads page</Link> to start the scan and download
@@ -260,7 +297,10 @@ const Home = () => {
 
       {pagination && (
         <div className="boxed-content">
-          <Pagination pagination={pagination} setPage={setCurrentPage} />
+          <Pagination
+            pagination={{ ...pagination, params: pageFilters.toString() }}
+            setPage={setCurrentPage}
+          />
         </div>
       )}
     </>

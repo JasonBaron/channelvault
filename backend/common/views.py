@@ -1,5 +1,7 @@
 """all API views"""
 
+import re
+
 from appsettings.src.config import ReleaseVersion
 from appsettings.src.reindex import ReindexProgress
 from common.serializers import (
@@ -106,8 +108,38 @@ class RefreshView(ApiBaseView):
         validated_data = data_serializer.validated_data
 
         extract_videos = validated_query.get("extract_videos")
+        scope = validated_query.get("scope")
+        options = {}
+        if scope:
+            ids = validated_data.get("video", [])
+            if (
+                extract_videos
+                or set(validated_data) != {"video"}
+                or len(ids) != 1
+                or not re.fullmatch(r"[A-Za-z0-9_-]{11}", ids[0])
+            ):
+                return Response(
+                    {"error": "Select one saved video."}, status=400
+                )
+            if scope == "comments":
+                from video.src.comments import Comments
+
+                comments = Comments(ids[0])
+                comments.check_config()
+                if not comments.is_activated:
+                    return Response(
+                        {
+                            "error": (
+                                "Comments are disabled for this channel "
+                                "or the video is unavailable."
+                            )
+                        },
+                        status=409,
+                    )
+            if scope != "all":
+                options["scope"] = scope
         task = check_reindex.delay(
-            data=validated_data, extract_videos=extract_videos
+            data=validated_data, extract_videos=extract_videos, **options
         )
         message = {
             "message": "reindex task started",
@@ -159,7 +191,7 @@ class SearchView(ApiBaseView):
     def get(request):
         """handle get request
         search through all indexes"""
-        search_query = request.GET.get("query", None)
+        search_query = request.query_params.get("query")
         if not search_query or not search_query.strip():
             return Response(
                 {"message": "no search query specified"}, status=400
@@ -167,7 +199,7 @@ class SearchView(ApiBaseView):
 
         try:
             search_results = SearchForm().multi_search(
-                search_query, request.GET
+                search_query, request.query_params
             )
         except SearchUnavailable:
             return Response({"error": "Search unavailable"}, status=503)

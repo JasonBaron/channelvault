@@ -3,6 +3,7 @@
 import json
 import re
 from copy import deepcopy
+from datetime import date
 from typing import LiteralString
 from uuid import uuid4
 
@@ -19,6 +20,8 @@ HD = "bv[height<=1080]+ba/b[height<=1080]"
 KEEP = {"mode": "forever", "value": 0, "protect": True}
 BASE = {
     "days": 0,
+    "published_from": "",
+    "saved_limit": 0,
     "limit": 0,
     "videos": True,
     "shorts": True,
@@ -121,7 +124,10 @@ def validate_retention(value):
 
 
 def validate(rules):
-    require(isinstance(rules, dict) and set(rules) == set(BASE))
+    require(isinstance(rules, dict))
+    # Fill in fields added after the initial policy release.
+    rules = {"published_from": "", "saved_limit": 0, **rules}
+    require(set(rules) == set(BASE))
     for key, initial in BASE.items():
         value = rules[key]
         if key == "retention":
@@ -143,6 +149,12 @@ def validate(rules):
         not rules["maximum"] or rules["minimum"] <= rules["maximum"],
         "Check the duration range.",
     )
+    if cutoff := rules["published_from"]:
+        try:
+            valid_date = date.fromisoformat(cutoff).isoformat() == cutoff
+        except ValueError:
+            valid_date = False
+        require(valid_date, "Use a valid publication date (YYYY-MM-DD).")
     s = rules["schedule"]
     require(
         set(s) == set(BASE["schedule"])
@@ -167,12 +179,35 @@ def effective(book, channel):
         if link.get("profile")
         else BASE
     )
-    return {**source, **link.get("overrides", {})}
+    return {**BASE, **source, **link.get("overrides", {})}
 
 
 def assigned(book, channel):
     link = book["links"].get(channel, {})
-    return bool(link.get("profile") or link.get("overrides"))
+    return bool(
+        link.get("profile")
+        or link.get("overrides")
+        or link.get("follow_since")
+    )
+
+
+def follow_since(book, channel, data):
+    """Only the server sets the start time. Draft previews never save it."""
+    since = book["links"].get(channel, {}).get("follow_since")
+    enabled = data.get("future_only", bool(since))
+    require(type(enabled) is bool)
+    if enabled:
+        return since or int(timezone.now().timestamp())
+    return None
+
+
+def scan_rules(book, channel, draft=None):
+    """Keep per-channel start times independent of reusable profiles."""
+    rules = effective(book, channel)
+    if draft and "rules" in draft:
+        rules = validate(draft["rules"])
+    since = follow_since(book, channel, draft or {})
+    return {**rules, "follow_since": since} if since else rules
 
 
 def archived(book, channel):
@@ -221,6 +256,23 @@ def change_link(book, data):
         require(
             isinstance(overrides, dict) and overrides.keys() <= BASE.keys()
         )
+        since = follow_since(book, channel, data)
+        if since:
+            link["follow_since"] = since
+        else:
+            link.pop("follow_since", None)
+        # This setting belongs to the channel even without a profile.
+        if "comment_limit" in data:
+            limit = data["comment_limit"]
+            limits = book.setdefault("comment_limits", {})
+            if limit is None:
+                limits.pop(channel, None)
+            else:
+                require(
+                    type(limit) is int and 0 <= limit <= 100000,
+                    "Choose Off or a limit of 1 to 100,000 comments.",
+                )
+                limits[channel] = limit
         link.update(profile=profile, overrides=overrides)
         validate(effective(book, channel))
     if not assigned(book, channel) and not archived(book, channel):
@@ -246,6 +298,35 @@ def validate_order(order):
     return order
 
 
+def change_channels(book, data, action):
+    ids = data.get("channels")
+    require(isinstance(ids, list) and 0 < len(ids) <= 100)
+    if action == "apply":
+        require(data.get("profile"))
+    for cid in ids:
+        require(isinstance(cid, str))
+        if action == "bulk_archive":
+            change_link(
+                book,
+                {
+                    "action": "archive",
+                    "channel": cid,
+                    "archive": data.get("archive"),
+                },
+            )
+            continue
+        changes = book["links"].get(cid, {}).get("overrides", {})
+        change_link(
+            book,
+            {
+                "action": "assign",
+                "profile": data["profile"],
+                "channel": cid,
+                "overrides": changes,
+            },
+        )
+
+
 def change(book, data):
     action = data.get("action")
     key = data.get("id")
@@ -269,25 +350,8 @@ def change(book, data):
             )
             del book["originals"][key]
             del book["profiles"][key]
-    elif action == "apply":
-        ids = data.get("channels")
-        require(
-            isinstance(ids, list)
-            and 0 < len(ids) <= 100
-            and data.get("profile")
-        )
-        for cid in ids:
-            require(isinstance(cid, str))
-            changes = book["links"].get(cid, {}).get("overrides", {})
-            change_link(
-                book,
-                {
-                    "action": "assign",
-                    "profile": data["profile"],
-                    "channel": cid,
-                    "overrides": changes,
-                },
-            )
+    elif action in ("apply", "bulk_archive"):
+        change_channels(book, data, action)
     elif action in ("assign", "archive"):
         change_link(book, data)
     elif action == "default":

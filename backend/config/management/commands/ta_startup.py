@@ -21,10 +21,11 @@ from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.utils import dateformat
 from django_celery_beat.models import CrontabSchedule, PeriodicTasks
+from download.src.download_now import DownloadRun
 from task.models import CustomPeriodicTask
 from task.src.config_schedule import ScheduleBuilder
 from task.src.task_manager import TaskManager
-from task.tasks import version_check
+from task.tasks import download_pending, version_check
 from video.src.index import YoutubeVideo
 
 TOPIC = """
@@ -44,24 +45,47 @@ class Command(BaseCommand):
         self.stdout.write(TOPIC)
         self._make_folders()
         self._clear_redis_keys()
+        recovered = DownloadRun.prepare_restart()
         self._clear_tasks()
-        self._clear_dl_cache()
+        self._clear_dl_cache(recovered["active"] if recovered else None)
         self._version_check()
         self._index_setup()
         self._init_app_config()
         self._snapshot_check()
         self._create_default_schedules()
+        if os.getenv("CV_PLEX_PULL") == "1":
+            from stats.src.processing import wake
+
+            wake()
         self._update_schedule_tz()
         self._set_ta_startup_time()
 
-        if self.skip_migrations:
-            return
+        if not self.skip_migrations:
+            self._mig_fix_playlist_description()
+            self._mig_fix_missing_stats()
+            self._mig_fix_channel_art_types()
+            self._mig_fix_channel_description()
+            self._mig_fix_video_description()
 
-        self._mig_fix_playlist_description()
-        self._mig_fix_missing_stats()
-        self._mig_fix_channel_art_types()
-        self._mig_fix_channel_description()
-        self._mig_fix_video_description()
+        if recovered:
+            self._resume_downloads(recovered)
+
+    def _resume_downloads(self, recovered):
+        """The worker starts after index setup, migration and cache cleanup."""
+        kwargs = {"single_id": recovered["active"], "recovered": True}
+        options = {}
+        if retry := recovered.get("retry"):
+            kwargs["resume"] = retry["key"]
+            options["countdown"] = max(
+                0, retry["due"] - datetime.now().timestamp()
+            )
+        download_pending.apply_async(
+            kwargs=kwargs, task_id=recovered["job"], **options
+        )
+        count = 1 + len(recovered["waiting"])
+        self.stdout.write(
+            f"[DOWNLOAD] Restored {count} Download now request(s)."
+        )
 
     @property
     def skip_migrations(self) -> bool:
@@ -153,10 +177,12 @@ class Command(BaseCommand):
                 self.style.SUCCESS(f"    ✓ cleared {len(to_delete)} messages")
             )
 
-    def _clear_dl_cache(self):
+    def _clear_dl_cache(self, resume_id=None):
         """clear leftover files from dl cache"""
         self.stdout.write("[4] clear leftover files from dl cache")
-        leftover_files = clear_dl_cache(EnvironmentSettings.CACHE_DIR)
+        leftover_files = clear_dl_cache(
+            EnvironmentSettings.CACHE_DIR, resume_id=resume_id
+        )
         if leftover_files:
             self.stdout.write(
                 self.style.SUCCESS(f"    ✓ cleared {leftover_files} files")

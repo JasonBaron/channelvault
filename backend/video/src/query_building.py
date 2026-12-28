@@ -1,5 +1,7 @@
 """build query for video fetching"""
 
+from functools import cached_property
+
 from common.src.ta_redis import RedisArchivist
 from playlist.src.index import YoutubePlaylist
 from video.src.constants import OrderEnum, SortEnum, VideoTypeEnum
@@ -28,11 +30,12 @@ class QueryBuilder:
         must_list = []
         channel = self.request_params.get("channel")
         if channel:
-            must_list.append({"match": {"channel.channel_id": channel}})
+            ids = [channel] if isinstance(channel, str) else channel
+            must_list.append({"terms": {"channel.channel_id": ids}})
 
         playlist = self.request_params.get("playlist")
         if playlist:
-            must_list.append({"match": {"playlist.keyword": playlist}})
+            must_list.append({"ids": {"values": list(self.playlist_scores)}})
 
         watch = self.request_params.get("watch")
         if watch is not None:
@@ -69,15 +72,24 @@ class QueryBuilder:
         if not results:
             return None
 
+        from video.models import PlaybackHistory
+
+        hidden = set(
+            PlaybackHistory.objects.filter(
+                user_id=self.user_id, dismissed=True
+            ).values_list("video_id", flat=True)
+        )
         ids = [
-            {"match": {"youtube_id": i.get("youtube_id")}}
+            i["youtube_id"]
             for i in results
-            if not i.get("watched")
+            if i.get("youtube_id")
+            and not i.get("watched")
+            and i["youtube_id"] not in hidden
         ]
         if not ids:
             return None
 
-        return {"bool": {"should": ids}}
+        return {"ids": {"values": ids}}
 
     def parse_type(self, video_type: str):
         """parse video type"""
@@ -98,7 +110,7 @@ class QueryBuilder:
         playlist = self.request_params.get("playlist")
         if playlist:
             # overwrite sort based on idx in playlist
-            return self._get_playlist_sort(playlist_id=playlist)
+            return self._get_playlist_sort()
 
         sort = self.request_params.get("sort")
         if not sort:
@@ -117,18 +129,23 @@ class QueryBuilder:
 
         return {"sort": [{sort_field: {"order": order_by}}]}
 
-    def _get_playlist_sort(self, playlist_id: str):
-        """get sort for playlist"""
+    @cached_property
+    def playlist_scores(self):
+        """Use one snapshot for both membership and order."""
+        playlist_id = self.request_params["playlist"]
         playlist = YoutubePlaylist(playlist_id)
         playlist.get_from_es()
         if not playlist.json_data:
             raise ValueError(f"playlist {playlist_id} not found")
 
-        sort_score = {
+        return {
             i["youtube_id"]: i["idx"]
             for i in playlist.json_data["playlist_entries"]
-            if i["downloaded"]
+            if i.get("youtube_id")
         }
+
+    def _get_playlist_sort(self):
+        sort_score = self.playlist_scores
         script = (
             "if(params.scores.containsKey(doc['youtube_id'].value)) "
             + "{return params.scores[doc['youtube_id'].value];} "

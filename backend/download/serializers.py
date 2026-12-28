@@ -13,9 +13,12 @@ class DownloadItemSerializer(serializers.Serializer):
     auto_start = serializers.BooleanField(required=False)
     channel_id = serializers.CharField()
     channel_indexed = serializers.BooleanField()
+    now_position = serializers.IntegerField(required=False)
+    playlist_priority = serializers.BooleanField(required=False)
     channel_name = serializers.CharField()
     duration = serializers.CharField()
     message = serializers.CharField(required=False)
+    blocked_reason = serializers.CharField(required=False)
     published = serializers.CharField(allow_null=True)
     status = serializers.ChoiceField(
         choices=["pending", "ignore"], required=False
@@ -35,6 +38,8 @@ class DownloadListSerializer(serializers.Serializer):
     window = serializers.DictField(required=False, allow_null=True)
     verification = serializers.DictField(required=False, allow_null=True)
     data = DownloadItemSerializer(many=True)
+    scheduled = serializers.DictField(required=False)
+    up_next = DownloadItemSerializer(many=True, required=False)
     paginate = PaginationSerializer()
 
 
@@ -105,11 +110,26 @@ class BulkUpdateDowloadDataSerializer(serializers.Serializer):
     )
 
 
+class UpNextEditSerializer(serializers.Serializer):
+    """Move relative to another waiting video or drop manual priority."""
+
+    action = serializers.ChoiceField(choices=["before", "after", "remove"])
+    anchor = serializers.SlugField(required=False, max_length=128)
+
+    def validate(self, attrs):
+        is_move = attrs["action"] != "remove"
+        if is_move != ("anchor" in attrs):
+            raise serializers.ValidationError(
+                "Only moves require a reference video."
+            )
+        return attrs
+
+
 class DownloadQueueItemUpdateSerializer(serializers.Serializer):
     """update single download queue item"""
 
     status = serializers.ChoiceField(
-        choices=["pending", "ignore", "ignore-force", "priority"]
+        choices=["pending", "ignore", "ignore-force", "priority", "now"]
     )
 
 
@@ -127,3 +147,26 @@ class DownloadAggsSerializer(serializers.Serializer):
     doc_count_error_upper_bound = serializers.IntegerField()
     sum_other_doc_count = serializers.IntegerField()
     buckets = DownloadAggBucketSerializer(many=True)
+
+
+class WaitingGroupSerializer(serializers.Serializer):
+    ids = serializers.ListField(
+        child=serializers.RegexField(r"^[\w-]{11}$"),
+        allow_empty=False,
+        max_length=500,
+    )
+    action = serializers.ChoiceField(
+        choices=["top", "up", "down", "bottom", "remove"]
+    )
+
+    def validate_ids(self, ids):
+        if len(set(ids)) != len(ids):
+            raise serializers.ValidationError("Check selected videos.")
+        return ids
+
+
+class ScheduledOrderSerializer(WaitingGroupSerializer):
+    action = serializers.ChoiceField(
+        choices=["top", "up", "down", "bottom", "auto"]
+    )
+    revision = serializers.IntegerField(min_value=0)

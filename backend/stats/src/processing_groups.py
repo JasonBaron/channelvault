@@ -128,3 +128,53 @@ def search(term, book):
             )
         )
     return rows
+
+
+def channel_suggestion(channel, groups, profiles):
+    """Reuse group rules. Conflicting matches need review."""
+    cid = channel["channel_id"]
+    query = {
+        "size": 20,
+        "query": {"term": {"channel.channel_id": cid}},
+        "_source": ["channel.channel_id", "tags", "category"],
+        "sort": [{"date_downloaded": "desc"}],
+    }
+    result, code = ElasticWrap("ta_video/_search").get(data=query, timeout=4)
+    require(
+        code == 200
+        and not result.get("timed_out")
+        and not result.get("_shards", {}).get("failed"),
+        "Library search unavailable.",
+    )
+    evidence = {}
+
+    def add(values, label):
+        if isinstance(values, str):
+            values = [values]
+        for value in values or []:
+            if not isinstance(value, str):
+                continue
+            group = match(value)
+            if group:
+                evidence.setdefault(group, f"{label} · {value.strip()}")
+
+    add(channel.get("channel_tags"), "Channel tag")
+    for hit in result["hits"]["hits"]:
+        video = hit["_source"]
+        if video.get("channel", {}).get("channel_id") == cid:
+            add(video.get("tags"), "Video tag")
+            add(video.get("category"), "Video category")
+    if not evidence:
+        add(catalog().get(("youtube", cid)), "Historical YouNiverse category")
+    key = groups.get(next(iter(evidence))) if len(evidence) == 1 else None
+    profile = profiles.get(key)
+    return {
+        "channel": cid,
+        "name": channel["channel_name"],
+        "matches": [
+            {"group": group, "reason": reason}
+            for group, reason in evidence.items()
+        ],
+        "profile": key if profile else None,
+        "profile_name": profile["name"] if profile else None,
+    }

@@ -41,3 +41,45 @@
   border-radius: 7px;
   padding: 9px 12px;
 }
+.cv-schedules,
+.cv-options {
+  margin: 1rem 0;
+  color: var(--main-font);
+}
+.cv-schedules > details,
+.cv-options > details.info-box-item {
+  display: block;
+  padding: 0 1rem;
+  margin: 0;
+  border-radius: 0;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid #8884;
+  scroll-margin-top: 5rem;
+}
+.cv-schedules > details[open],
+.cv-options > details.info-box-item[open] {
+  background: var(--highlight-bg);
+  padding-bottom: 1rem;
+}
+.cv-schedules > details > summary,
+.cv-options > details > summary {
+  cursor: pointer;
+  padding: 1rem 0;
+  color: var(--accent-font-light);
+}
+.cv-schedules > details > summary span,
+.cv-options > details > summary span {
+  float: right;
+  font-size: 0.88rem;
+  font-weight: 400;
+  color: var(--main-font);
+}
+@media (max-width: 850px) {
+  .cv-schedules > details > summary span,
+  .cv-options > details > summary span {
+    display: block;
+    float: none;
+    margin-top: 0.25rem;
+  }
+}

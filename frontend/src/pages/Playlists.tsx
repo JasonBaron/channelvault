@@ -1,10 +1,7 @@
-import { useEffect, useState } from 'react';
-import { useOutletContext } from 'react-router-dom';
+import { useEffect, useMemo, useState } from 'react';
+import { useOutletContext, useSearchParams } from 'react-router-dom';
 
-import iconAdd from '/img/icon-add.svg';
-import iconGridView from '/img/icon-gridview.svg';
-import iconListView from '/img/icon-listview.svg';
-import iconFilter from '/img/icon-filter.svg';
+import VaultIcon from '../components/VaultIcon';
 
 import { OutletContextType } from './Base';
 import loadPlaylistList, { PlaylistsResponseType } from '../api/loader/loadPlaylistList';
@@ -17,23 +14,28 @@ import Button from '../components/Button';
 import useIsAdmin from '../functions/useIsAdmin';
 import { useUserConfigStore } from '../stores/UserConfigStore';
 import Notifications from '../components/Notifications';
-import updateUserConfig, { UserConfigType } from '../api/actions/updateUserConfig';
+import ChannelFilter from '../components/ChannelFilter';
+import { HiddenPlaylists } from '../components/PlaylistManagement';
+import PlaylistScope from '../components/PlaylistScope';
 import { ApiResponseType } from '../functions/APIClient';
-import { ViewStylesEnum, ViewStylesType } from '../configuration/constants/ViewStyle';
+import LayoutPicker from '../components/LayoutPicker';
 
 const Playlists = () => {
-  const { userConfig, setUserConfig } = useUserConfigStore();
+  const { userConfig } = useUserConfigStore();
   const { currentPage, setCurrentPage } = useOutletContext() as OutletContextType;
   const isAdmin = useIsAdmin();
 
   const [showAddForm, setShowAddForm] = useState(false);
-  const [refresh, setRefresh] = useState(false);
+  const [revision, setRevision] = useState(0);
+  function setRefresh(refresh: boolean) {
+    if (refresh) setRevision(n => n + 1);
+  }
   const [showNotification, setShowNotification] = useState(false);
-  const [showFilterItems, setShowFilterItems] = useState(false);
   const [playlistsToAddText, setPlaylistsToAddText] = useState('');
   const [customPlaylistsToAddText, setCustomPlaylistsToAddText] = useState('');
 
-  const [playlistResponse, setPlaylistReponse] = useState<ApiResponseType<PlaylistsResponseType>>();
+  const [playlistResponse, setPlaylistResponse] =
+    useState<ApiResponseType<PlaylistsResponseType>>();
 
   const { data: playlistResponseData } = playlistResponse ?? {};
 
@@ -41,174 +43,185 @@ const Playlists = () => {
   const pagination = playlistResponseData?.paginate;
 
   const viewStyle = userConfig.view_style_playlist;
-  const showSubedOnly = userConfig.show_subed_only_playlists;
+  const [params, setParams] = useSearchParams();
+  const showHidden = params.get('hidden') === 'true';
+  const scope = params.get('subscribed') === 'all' ? null : params.get('subscribed') !== 'false';
+  const channels = useMemo(() => [...new Set(params.getAll('channel').filter(Boolean))], [params]);
+  const [failed, setFailed] = useState(false);
+  const pageFilters = new URLSearchParams(params);
+  pageFilters.delete('page');
+
+  function filter(value: boolean | null, ids: string[], hidden = showHidden) {
+    const next = new URLSearchParams(params);
+    next.delete('page');
+    if (hidden) next.set('hidden', 'true');
+    else next.delete('hidden');
+    next.delete('channel');
+    next.set('subscribed', value === null ? 'all' : String(value));
+    ids.forEach(id => next.append('channel', id));
+    setParams(next, { replace: true });
+  }
 
   useEffect(() => {
-    (async () => {
-      const playlist = await loadPlaylistList({
-        page: currentPage,
-        subscribed: showSubedOnly,
+    let cancelled = false;
+    void loadPlaylistList({ showHidden, page: currentPage, subscribed: scope, channel: channels })
+      .then(playlist => {
+        if (cancelled) return;
+        if (playlist.status !== 200 || !playlist.data) throw Error();
+        if (
+          currentPage > 1 &&
+          !playlist.data.data?.length &&
+          playlist.data.paginate?.last_page !== undefined
+        ) {
+          setCurrentPage(0);
+        }
+        setFailed(false);
+        setPlaylistResponse(playlist);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setFailed(true);
+          setPlaylistResponse(undefined);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setShowNotification(false);
+        }
       });
-
-      setPlaylistReponse(playlist);
-      setRefresh(false);
-      setShowNotification(false);
-    })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [refresh, userConfig.show_subed_only_playlists, currentPage, pagination?.current_page]);
-
-  const handleUserConfigUpdate = async (config: Partial<UserConfigType>) => {
-    const updatedUserConfig = await updateUserConfig(config);
-    const { data: updatedUserConfigData } = updatedUserConfig;
-
-    if (updatedUserConfigData) {
-      setUserConfig(updatedUserConfigData);
-    }
-  };
+    return () => {
+      cancelled = true;
+    };
+  }, [revision, scope, channels, currentPage, showHidden, setCurrentPage]);
 
   return (
     <>
       <title>ChannelVault | Playlists</title>
       <ScrollToTopOnNavigate />
       <div className="boxed-content">
-        <div className="title-split">
-          <div className="title-bar">
-            <h1>Playlists</h1>
-          </div>
+        <div className="cv-heading">
+          <h1>Playlists</h1>
           {isAdmin && (
-            <div className="title-split-form">
-              <img
-                onClick={() => {
-                  setShowAddForm(!showAddForm);
-                }}
-                src={iconAdd}
-                alt="add-icon"
-                title="Subscribe to Playlists"
-              />
-              {showAddForm && (
-                <div className="show-form">
-                  <div>
-                    <label>Subscribe to playlists:</label>
-                    <textarea
-                      value={playlistsToAddText}
-                      onChange={event => {
-                        setPlaylistsToAddText(event.target.value);
-                      }}
-                      rows={3}
-                      cols={40}
-                      placeholder="Input playlist IDs or URLs"
-                    />
-
-                    <Button
-                      label="Subscribe"
-                      type="submit"
-                      onClick={async () => {
-                        if (playlistsToAddText.trim()) {
-                          await updateBulkPlaylistSubscriptions(playlistsToAddText, true);
-                          setShowNotification(true);
-                          setShowAddForm(false);
-                        }
-                      }}
-                    />
-                  </div>
-                  <br />
-                  <div>
-                    <label>Or create custom playlist:</label>
-                    <textarea
-                      rows={1}
-                      cols={40}
-                      placeholder="Input playlist name"
-                      value={customPlaylistsToAddText}
-                      onChange={event => {
-                        setCustomPlaylistsToAddText(event.target.value);
-                      }}
-                    />
-
-                    <Button
-                      label="Create"
-                      type="submit"
-                      onClick={async () => {
-                        if (customPlaylistsToAddText.trim()) {
-                          await createCustomPlaylist(customPlaylistsToAddText);
-                          setRefresh(true);
-                        }
-                      }}
-                    />
-                  </div>
-                </div>
-              )}
+            <div className="cv-actions">
+              <button
+                type="button"
+                aria-expanded={showAddForm}
+                onClick={() => setShowAddForm(!showAddForm)}
+              >
+                <VaultIcon name={showAddForm ? 'close' : 'plus'} />
+                {showAddForm ? 'Cancel' : 'Add playlist'}
+              </button>
             </div>
           )}
         </div>
+        {isAdmin && showAddForm && (
+          <div className="cv-add-form">
+            <div>
+              <label htmlFor="add-Playlists">Subscribe to playlists</label>
+              <textarea
+                id="add-Playlists"
+                value={playlistsToAddText}
+                onChange={event => {
+                  setPlaylistsToAddText(event.target.value);
+                }}
+                rows={3}
+                cols={40}
+                placeholder="Playlist IDs or URLs"
+              />
 
+              <Button
+                label="Subscribe"
+                type="submit"
+                onClick={async () => {
+                  if (playlistsToAddText.trim()) {
+                    await updateBulkPlaylistSubscriptions(playlistsToAddText, true);
+                    filter(true, []);
+                    setShowNotification(true);
+                    setShowAddForm(false);
+                  }
+                }}
+              />
+            </div>
+
+            <div>
+              <label htmlFor="custom-name">Or create a custom playlist</label>
+              <textarea
+                id="custom-name"
+                rows={1}
+                cols={40}
+                placeholder="Playlist name"
+                value={customPlaylistsToAddText}
+                onChange={event => {
+                  setCustomPlaylistsToAddText(event.target.value);
+                }}
+              />
+
+              <Button
+                label="Create"
+                type="submit"
+                onClick={async () => {
+                  if (customPlaylistsToAddText.trim()) {
+                    await createCustomPlaylist(customPlaylistsToAddText);
+                    filter(null, []);
+                    setRefresh(true);
+                  }
+                }}
+              />
+            </div>
+          </div>
+        )}
         <Notifications
           pageName="all"
           update={showNotification}
           setShouldRefresh={isDone => {
-            if (!isDone) {
+            if (isDone || showNotification) {
               setRefresh(true);
             }
           }}
         />
 
-        <div className="view-controls">
-          <div className="view-icons">
-            {showFilterItems && (
-              <div>
-                <span>Filter:</span>
-                <select
-                  value={
-                    userConfig.show_subed_only_playlists === null
-                      ? ''
-                      : userConfig.show_subed_only_playlists.toString()
-                  }
-                  onChange={event => {
-                    handleUserConfigUpdate({
-                      show_subed_only_playlists:
-                        event.target.value === '' ? null : event.target.value === 'true',
-                    });
-                    setRefresh(true);
-                  }}
-                >
-                  <option value="">All subscribe state</option>
-                  <option value="true">Subscribed only</option>
-                  <option value="false">Unsubscribed only</option>
-                </select>
-              </div>
-            )}
-            <img
-              src={iconFilter}
-              alt="icon filter"
-              onClick={() => setShowFilterItems(!showFilterItems)}
+        <div className="cv-browse-tools">
+          <div className="cv-playlist-filters">
+            <PlaylistScope value={scope} change={value => filter(value, channels)} />
+            <ChannelFilter
+              revision={revision}
+              selected={channels}
+              change={ids => filter(scope, ids)}
             />
-            <img
-              src={iconGridView}
-              onClick={() => {
-                handleUserConfigUpdate({
-                  view_style_playlist: ViewStylesEnum.Grid as ViewStylesType,
-                });
-              }}
-              alt="grid view"
-            />
-            <img
-              src={iconListView}
-              onClick={() => {
-                handleUserConfigUpdate({
-                  view_style_playlist: ViewStylesEnum.List as ViewStylesType,
-                });
-              }}
-              alt="list view"
+            <HiddenPlaylists
+              rules={playlistResponseData?.hidden_rules}
+              show={showHidden}
+              toggle={() => filter(scope, channels, !showHidden)}
+              refresh={() => setRefresh(true)}
             />
           </div>
+          <LayoutPicker playlist />
         </div>
-
         <div className={`playlist-list ${viewStyle}`}>
-          <PlaylistList playlistList={playlistList} setRefresh={setRefresh} />
+          {failed ? (
+            <p role="alert">
+              Could not load playlists.{' '}
+              <button type="button" onClick={() => setRefresh(true)}>
+                Retry
+              </button>
+            </p>
+          ) : (
+            <PlaylistList
+              playlistList={playlistList}
+              rules={playlistResponseData?.hidden_rules}
+              setRefresh={setRefresh}
+            />
+          )}
         </div>
       </div>
 
       <div className="boxed-content">
-        {pagination && <Pagination pagination={pagination} setPage={setCurrentPage} />}
+        {pagination && (
+          <Pagination
+            pagination={{ ...pagination, params: pageFilters.toString() }}
+            setPage={setCurrentPage}
+          />
+        )}
       </div>
     </>
   );

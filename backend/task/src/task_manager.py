@@ -6,6 +6,7 @@ functionality:
 
 from common.src.ta_redis import TaskRedis
 from task.celery import app as celery_app
+from task.src.job_log import record_id
 
 
 class TaskManager:
@@ -78,6 +79,7 @@ class TaskManager:
         for result in all_results:
             if result.get("status") == "PENDING":
                 result["status"] = "FAILED"
+                record_id(result["task_id"], result.get("name"), "interrupted")
                 TaskRedis().set_key(result["task_id"], result, expire=True)
 
 

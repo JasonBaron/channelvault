@@ -6,9 +6,11 @@ Functionality:
 
 import json
 from datetime import datetime
+from functools import partial
 from zoneinfo import ZoneInfo
 
 from appsettings.src.config import AppConfig
+from channel.src import admission
 from channel.src.index import YoutubeChannel
 from channel.src.remote_query import get_last_channel_videos
 from common.src.env_settings import EnvironmentSettings
@@ -24,6 +26,7 @@ from download.serializers import DownloadItemSerializer
 from download.src.queue_interact import PendingInteract
 from download.src.thumbnails import ThumbManager
 from playlist.src.index import YoutubePlaylist
+from task.src.job_log import record
 from video.src.constants import VideoTypeEnum
 from video.src.index import YoutubeVideo
 
@@ -125,14 +128,18 @@ class PendingList(PendingIndex):
         self.missing_videos: list[dict] = []
         self.added = 0
         self.channel_scan = False
+        self.excluded = set()
 
     def parse_url_list(self, status="pending") -> int:
         """extract youtube ids from list"""
         self.get_download()
         self.get_indexed()
         self.get_channels()
+        self.excluded = admission.excluded_ids()
+        self.to_skip.extend(self.excluded)
         if self.channel_scan:
             self._group_policies()
+        known = self._known_items() if self.task else {}
         total = len(self.youtube_ids)
         for idx, entry in enumerate(self.youtube_ids, start=1):
             if self.task:
@@ -141,22 +148,75 @@ class PendingList(PendingIndex):
                     progress=idx / total,
                 )
 
+            record(
+                self.task,
+                "scan",
+                item=entry.get("url"),
+                current=idx,
+                total=total,
+            )
             self._process_entry(entry, idx, total)
-
-            if self.missing_videos:
-                self.added += self.add_to_pending(status)
-                self.missing_videos = []
+            self._queue_result(entry, status, known, idx, total)
 
             if self.task and self.task.is_stopped():
                 break
 
-            rand_sleep(self.config)
+            pacing = partial(
+                record, self.task, "pacing", current=idx, total=total
+            )
+            rand_sleep(self.config, before_sleep=pacing)
 
         return self.added
 
+    def _known_items(self):
+        """Reuse the catalog already loaded for this scan."""
+        requested = {
+            e["url"] for e in self.youtube_ids if e["type"] == "video"
+        }
+        if not requested:
+            return {}
+        return {
+            row["youtube_id"]: (state, row.get("title", ""))
+            for state, rows in (
+                ("ignored", self.all_ignored),
+                ("pending", self.all_pending),
+                ("library", self.all_videos),
+            )
+            for row in rows
+            if row["youtube_id"] in requested
+        }
+
+    def _queue_result(self, entry, status, known, idx, total):
+        item = entry.get("url")
+        outcome, media = known.get(item, ("empty", ""))
+        if item in getattr(self, "excluded", ()):
+            outcome = "excluded"
+        if outcome == "pending" and self.auto_start:
+            outcome = "priority"
+        count = 0
+        if self.missing_videos:
+            if entry["type"] == "video":
+                media = self.missing_videos[0].get("title", "")
+            count = self.add_to_pending(status)
+            outcome = "added" if status == "pending" else "ignore"
+            if not count:
+                outcome = self.skipped_reason or "unknown"
+            self.added += count
+            self.missing_videos = []
+        record(
+            self.task,
+            "scanned",
+            item=item,
+            current=idx,
+            total=total,
+            outcome=outcome,
+            media=media,
+            count=count,
+        )
+
     def _group_policies(self):
         """Merge enabled tabs before counting the newest matches."""
-        from channel.src.policies import assigned, effective, read_book
+        from channel.src.policies import assigned, read_book, scan_rules
         from channel.src.selection import catalog
 
         book = read_book()
@@ -167,8 +227,9 @@ class PendingList(PendingIndex):
             if not assigned(book, cid):
                 jobs.append(entry)
                 continue
-            rules = effective(book, cid)
+            rules = scan_rules(book, cid)
             if rules["schedule"]["mode"] == "manual":
+                record(self.task, "manual_only", item=cid)
                 continue
             if cid not in self.policy_groups:
                 jobs.append(entry)
@@ -179,13 +240,20 @@ class PendingList(PendingIndex):
         self.youtube_ids = jobs
         if self.policy_groups:
             self.catalog = catalog(
-                self.all_videos, self.all_pending, self.all_ignored
+                self.all_videos,
+                self.all_pending,
+                self.all_ignored,
+                getattr(self, "excluded", set()),
             )
 
     def _process_entry(self, entry: ParsedURLType, idx: int, total: int):
         """process single entry from url list"""
         if entry["type"] == "video":
             to_add = self._add_video(entry["url"], entry["vid_type"])
+            expected = entry.get("expected_channel")
+            if to_add and expected and expected != to_add["channel_id"]:
+                self.missing_videos.remove(to_add)
+                return
             if to_add:
                 self._notify_add(
                     item_type="video",
@@ -206,6 +274,8 @@ class PendingList(PendingIndex):
 
     def _add_video(self, url, vid_type) -> dict | None:
         """add video to list"""
+        if url in self.excluded:
+            return None
         if self.auto_start and url in set(
             i["youtube_id"] for i in self.all_pending
         ):
@@ -243,6 +313,7 @@ class PendingList(PendingIndex):
                 lambda: bool(self.task and self.task.is_stopped()),
             )
         except ScanUnavailable as exc:
+            record(self.task, "scan_failed", item=cid)
             print(f"{cid}: skipping incomplete channel scan. {exc}")
             return
         print(f"{cid}: policy chose {len(results)} of {len(report)}")
@@ -276,12 +347,19 @@ class PendingList(PendingIndex):
             vid_type = getattr(VideoTypeEnum, vid_type.upper())
 
         limit = entry.get("limit")
-        video_results = get_last_channel_videos(
-            channel_id=url,
-            config=self.config,
-            limit=limit,
-            query_filter=vid_type,
-        )
+        from channel.src.remote_query import ScanUnavailable
+
+        try:
+            video_results = get_last_channel_videos(
+                channel_id=url,
+                config=self.config,
+                limit=limit,
+                query_filter=vid_type,
+                require_response=self.channel_scan,
+            )
+        except ScanUnavailable:
+            record(self.task, "scan_failed", item=url)
+            return
         if not video_results:
             print(f"{url}: no videos to add from channel, skipping")
             return
@@ -289,6 +367,7 @@ class PendingList(PendingIndex):
         channel_handler = YoutubeChannel(url)
         channel_handler.build_json(upload=False)
         if not channel_handler.json_data:
+            record(self.task, "issue", item=url)
             print(f"{url}: channel metadata extraction failed, skipping")
             return
 
@@ -344,6 +423,7 @@ class PendingList(PendingIndex):
         playlist = YoutubePlaylist(url)
         playlist.update_playlist()
         if not playlist.youtube_meta:
+            record(self.task, "issue", item=url)
             print(f"{url}: playlist metadata extraction failed, skipping")
             return
 
@@ -360,13 +440,10 @@ class PendingList(PendingIndex):
             if self.task and self.task.is_stopped():
                 break
 
-            if self.flat:
+            # A playlist owner is not necessarily the video's uploader.
+            if self.flat and video_data.get("channel_id"):
                 if not video_data.get("channel"):
                     video_data["channel"] = playlist.youtube_meta["channel"]
-
-                if not video_data.get("channel_id"):
-                    channel_id = playlist.youtube_meta["channel_id"]
-                    video_data["channel_id"] = channel_id
 
                 to_add = self._parse_entry(video_id, video_data)
             else:
@@ -389,6 +466,7 @@ class PendingList(PendingIndex):
         video.get_from_youtube()
 
         if not video.youtube_meta:
+            record(self.task, "issue", item=url)
             print(f"{url}: video metadata extraction failed, skipping")
             if self.task:
                 self.task.send_progress(
@@ -402,6 +480,7 @@ class PendingList(PendingIndex):
 
         expected_keys = {"id", "title", "channel", "channel_id"}
         if not set(video.youtube_meta.keys()).issuperset(expected_keys):
+            record(self.task, "issue", item=url)
             print(f"{url}: video metadata extraction incomplete, skipping")
             if self.task:
                 self.task.send_progress(
@@ -532,15 +611,23 @@ class PendingList(PendingIndex):
     def add_to_pending(self, status="pending") -> int:
         """add missing videos to pending list"""
 
-        total = len(self.missing_videos)
+        self.skipped_reason = ""
+        if status == "pending":
+            with admission.admit(self.missing_videos) as (rows, capped):
+                if not rows and self.missing_videos:
+                    self.skipped_reason = "limited" if capped else "excluded"
+                return self._write_pending(rows, status, capped)
+        return self._write_pending(self.missing_videos, status, False)
 
-        if not self.missing_videos:
+    def _write_pending(self, rows, status, capped):
+        total = len(rows)
+        if not rows:
             self._notify_empty()
             return 0
 
         self._notify_start(total)
         bulk_list = []
-        for video_entry in self.missing_videos:
+        for video_entry in rows:
             video_entry.update(
                 {
                     "status": status,
@@ -555,12 +642,12 @@ class PendingList(PendingIndex):
         # add last newline
         bulk_list.append("\n")
         query_str = "\n".join(bulk_list)
-        response, status_code = ElasticWrap("_bulk").post(
-            query_str, ndjson=True
-        )
+        path = "_bulk?refresh=true" if capped else "_bulk"
+        response, status_code = ElasticWrap(path).post(query_str, ndjson=True)
         if status_code not in [200, 201]:
             print(response)
             self._notify_fail(status_code)
+            return 0
         elif response.get("errors", False):
             failed_video_ids = []
             for item in response.get("items", []):
@@ -570,10 +657,15 @@ class PendingList(PendingIndex):
 
             failed_video_ids_str = ",".join(failed_video_ids)
             self._notify_fail(status_code, failed_video_ids_str)
+            return sum(
+                1
+                for row in response.get("items", [])
+                if 200 <= row.get("index", {}).get("status", 0) < 300
+            )
         else:
             self._notify_done(total)
 
-        return len(self.missing_videos)
+        return total
 
     def _notify_add(
         self, item_type: str, name: str, idx: int, total: int
@@ -639,6 +731,7 @@ class PendingList(PendingIndex):
         if not self.task:
             return
 
+        record(self.task, "queue_error")
         message_lines = [
             "Adding extracted videos failed.",
             f"Status code: {status_code}",

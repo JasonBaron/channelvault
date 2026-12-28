@@ -1,13 +1,14 @@
 from os import environ
 
 import ldap
+from common.src.credentials import secret
 from django_auth_ldap.config import LDAPSearch
 
 AUTH_LDAP_SERVER_URI = environ.get("TA_LDAP_SERVER_URI")
 
 AUTH_LDAP_BIND_DN = environ.get("TA_LDAP_BIND_DN")
 
-AUTH_LDAP_BIND_PASSWORD = environ.get("TA_LDAP_BIND_PASSWORD")
+AUTH_LDAP_BIND_PASSWORD = secret("TA_LDAP_BIND_PASSWORD")
 
 """
 Given Names are *_technically_* different from Personal names, as people

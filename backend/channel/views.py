@@ -10,10 +10,14 @@ from channel.serializers import (
     ChannelUpdateSerializer,
 )
 from channel.src.index import YoutubeChannel, channel_overwrites
+from channel.src.inventory import add_inventory
 from channel.src.nav import ChannelNav
-from common.serializers import ErrorResponseSerializer
+from common.serializers import (
+    AsyncTaskResponseSerializer,
+    ErrorResponseSerializer,
+)
 from common.src.urlparser import Parser
-from common.views_base import AdminWriteOnly, ApiBaseView
+from common.views_base import AdminWriteOnly, ApiBaseView, check_admin
 from drf_spectacular.utils import (
     OpenApiParameter,
     OpenApiResponse,
@@ -59,6 +63,8 @@ class ChannelApiListView(ApiBaseView):
 
         self.data["query"] = {"bool": {"must": must_list}}
         self.get_document_list(request)
+        if validated_data["inventory"]:
+            add_inventory(self.response["data"], check_admin(request.user))
         serializer = ChannelListSerializer(self.response)
 
         return Response(serializer.data)
@@ -73,6 +79,12 @@ class ChannelApiListView(ApiBaseView):
             print(message)
             return Response({"message": message}, status=400)
 
+        scan = data.get("scan", False)
+        if type(scan) is not bool:
+            return Response({"error": "Invalid scan option."}, status=400)
+        review = data.get("review", False)
+        if type(review) is not bool:
+            return Response({"error": "Invalid review option."}, status=400)
         pending = []
         for channel_item in to_add:
             channel_id = channel_item["channel_id"]
@@ -83,7 +95,14 @@ class ChannelApiListView(ApiBaseView):
 
         if pending:
             url_str = " ".join(pending)
-            subscribe_to.delay(url_str, expected_type="channel")
+            if scan:
+                task = subscribe_to.delay(
+                    url_str, expected_type="channel", scan=True
+                )
+                return Response({**data, "task_id": task.id})
+            task = subscribe_to.delay(url_str, expected_type="channel")
+            if review:
+                return Response({**data, "task_id": task.id})
 
         return Response(data)
 
@@ -124,6 +143,7 @@ class ChannelApiView(ApiBaseView):
     @extend_schema(
         request=ChannelUpdateSerializer(),
         responses={
+            202: OpenApiResponse(AsyncTaskResponseSerializer()),
             200: OpenApiResponse(ChannelUpdateSerializer()),
             400: OpenApiResponse(
                 ErrorResponseSerializer(), description="Bad request"
@@ -143,6 +163,14 @@ class ChannelApiView(ApiBaseView):
         serializer = ChannelUpdateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         validated_data = serializer.validated_data
+
+        if validated_data.get("scan_playlists"):
+            if len(validated_data) != 1:
+                return Response(
+                    {"error": "Run playlist discovery separately."}, status=400
+                )
+            job = index_channel_playlists.delay(channel_id)
+            return Response({"task_id": job.id}, status=202)
 
         subscribed = validated_data.get("channel_subscribed")
         if subscribed is not None:

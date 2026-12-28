@@ -23,7 +23,7 @@ const About = () => {
             </a>
             {' · '}
             <a
-              href="https://github.com/JasonBaron/channelvault/blob/develop/CONTRIBUTING.md"
+              href="https://github.com/JasonBaron/channelvault/blob/main/CONTRIBUTING.md"
               target="_blank"
               rel="noreferrer"
             >

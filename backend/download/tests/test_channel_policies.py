@@ -12,11 +12,13 @@ django.setup()
 from channel import policy_api
 from channel.src import policies as p
 from channel.src import selection as s
+from channel.src.index import YoutubeChannel
 from django_celery_beat.models import PeriodicTask
 from download.src import yt_dlp_handler as worker
 from download.src.queue import PendingList
 from rest_framework.test import APIRequestFactory, force_authenticate
 from video.src.constants import VideoTypeEnum as Kind
+from video.src.index import YoutubeVideo
 
 CID = "UC" + "a" * 22
 OTHER = "UC" + "b" * 22
@@ -32,6 +34,139 @@ def action(op, **kwargs):
 
 def assign(profile="gaming", cid=CID, **kw):
     return action("assign", profile=profile, channel=cid, overrides=kw)
+
+
+def follow(enabled):
+    return action(
+        "assign", profile="", channel=CID, overrides={}, future_only=enabled
+    )
+
+
+def test_follow_start_is_server_owned_and_per_channel():
+    with patch.object(p.timezone, "now") as clock:
+        clock.return_value.timestamp.return_value = NOW
+        book = follow(True)
+        assert p.assigned(book, CID)
+        assert p.scan_rules(p.read_book(), CID)["follow_since"] == NOW
+        assert "follow_since" not in p.scan_rules(book, OTHER)
+        clock.return_value.timestamp.return_value = NOW + 60
+        follow(True)
+        assign("gaming", limit=5)
+        book = action("apply", channels=[CID, OTHER], profile="news")
+        assert p.scan_rules(book, CID)["follow_since"] == NOW
+        assert p.scan_rules(book, CID)["limit"] == 5
+        assert "follow_since" not in p.scan_rules(book, OTHER)
+        assert "follow_since" not in p.effective(book, CID)
+        assert not p.assigned(follow(False), CID)
+        assert p.scan_rules(follow(True), CID)["follow_since"] == NOW + 60
+    with pytest.raises(p.InputError):
+        follow("false")
+    with pytest.raises(p.InputError):
+        assign(follow_since=1)
+
+
+def test_follow_without_profile_selects_channel_policy_scan():
+    book = follow(True)
+    q = object.__new__(PendingList)
+    q.task = None
+    q.youtube_ids = [
+        dict(type="channel", url=CID, vid_type=Kind.VIDEOS, limit=10)
+    ]
+    q.all_pending = q.all_videos = q.all_ignored = []
+    q._group_policies()
+    rules, _ = q.policy_groups[CID]
+    assert rules["follow_since"] == book["links"][CID]["follow_since"]
+
+
+def test_future_preview_and_scan_confirm_dates_without_backfill():
+    since = 1700000000
+    entries = [
+        dict(id=name, vid_type="videos", timestamp=estimate)
+        for name, estimate in (
+            ("before", since + 30),
+            ("at", since),
+            ("after", since - 1800),
+            ("after", since),
+            ("missing", since + 10),
+            ("other", since + 50),
+            ("old", since - 90000),
+            ("undated", None),
+            ("deleted", since + 20),
+        )
+    ]
+    actual = {
+        "before": since - 1,
+        "at": since,
+        "after": since + 1,
+        "other": since + 5,
+    }
+
+    def verify(url):
+        key = url.split("=")[1]
+        return {
+            "id": key,
+            "channel_id": OTHER if key == "other" else CID,
+            "timestamp": actual.get(key),
+        }, None
+
+    with (
+        patch.object(s, "get_last_channel_videos", return_value=entries),
+        patch.object(s, "YtWrap") as wrap,
+        patch.object(
+            policy_api,
+            "get_channel",
+            return_value={"channel_tabs": ["videos"]},
+        ),
+        patch.object(policy_api, "IndexPaginate") as page,
+        patch.object(
+            policy_api.admission, "excluded_ids", return_value={"deleted"}
+        ),
+        patch.object(policy_api, "AppConfig") as config,
+        patch.object(p.timezone, "now") as clock,
+    ):
+        page.return_value.get_results.return_value = []
+        config.return_value.config = {"subscriptions": {"channel_size": 10}}
+        clock.return_value.timestamp.return_value = since
+        wrap.return_value.extract.side_effect = verify
+        draft = policy_api.preview(
+            p.read_book(),
+            dict(
+                action="preview", channel=CID, rules=p.BASE, future_only=True
+            ),
+        )
+        assert p.read_book()["revision"] == 0
+        assert wrap.return_value.extract.call_count == 5
+        assert wrap.call_args.args[0]["skip_download"]
+        assert wrap.call_args.args[0]["simulate"]
+        book = follow(True)
+        chosen, report = s.discover(
+            CID,
+            [(Kind.VIDEOS, 10)],
+            {},
+            p.scan_rules(book, CID),
+            s.catalog([], [], [], ["deleted"]),
+        )
+        assert report == draft
+        assert [(i["id"], i["timestamp"]) for i in chosen] == [
+            ("after", since + 1)
+        ]
+        assert [r["id"] for r in report if r["reason"] == "New"] == ["after"]
+        assert (
+            policy_api.newest(
+                book,
+                dict(
+                    action="newest", channel=CID, count=10, future_only=False
+                ),
+            )["rows"]
+            == report
+        )
+        wrap.reset_mock()
+        normal = policy_api.preview(
+            book, dict(action="preview", channel=CID, future_only=False)
+        )
+        assert len([row for row in normal if row["reason"] == "New"]) > 1
+        wrap.assert_not_called()
+        assert p.scan_rules(p.read_book(), CID)["follow_since"] == since
 
 
 def test_gaming_and_general():
@@ -159,6 +294,7 @@ def test_grouped_channel_scan():
         dict(type="channel", url=OTHER, vid_type=Kind.VIDEOS, limit=4)
     )
     q = object.__new__(PendingList)
+    q.task = None
     q.youtube_ids = items
     q.all_pending = q.all_videos = q.all_ignored = []
     q._group_policies()
@@ -180,16 +316,18 @@ def test_queue_and_daily_wake():
     assign(schedule={"mode": "window", "start": start, "end": "06:00"})
     assert PeriodicTask.objects.get(name=p.PREFIX + start).crontab.hour == "1"
     obj = object.__new__(worker.VideoDownloader)
-    with patch.object(worker, "ElasticWrap") as api, patch.object(
-        p, "blocked", return_value=[CID]
+    with (
+        patch.object(
+            worker.channel_order, "next_item", return_value=False
+        ) as select,
+        patch.object(p, "blocked", return_value=[CID]),
     ):
-        api.return_value.get.return_value = ({"hits": {"hits": []}}, 200)
         assert obj._get_next(False) is False
-        query = api.return_value.get.call_args.kwargs["data"]["query"]["bool"]
+        query = select.call_args.args[0]["bool"]
         assert {"terms": {"channel_id": [CID]}} in query["must_not"]
         obj.policy_start = start
         obj._get_next(False)
-        query = api.return_value.get.call_args.kwargs["data"]["query"]["bool"]
+        query = select.call_args.args[0]["bool"]
         assert {"terms": {"channel_id": [CID]}} in query["must"]
     assign("")
     assert not PeriodicTask.objects.filter(name__startswith=p.PREFIX).exists()
@@ -225,9 +363,11 @@ def test_archive_survives_reset_detach_and_legacy_cleanup():
         }
         for i, cid in enumerate([CID, OTHER])
     ]
-    with patch.object(worker, "IndexPaginate") as page, patch.object(
-        worker, "YoutubeVideo"
-    ) as video, patch.object(worker, "PendingList") as queue:
+    with (
+        patch.object(worker, "IndexPaginate") as page,
+        patch.object(worker, "YoutubeVideo") as video,
+        patch.object(worker, "PendingList") as queue,
+    ):
         page.return_value.get_results.return_value = rows
         worker.DownloadPostProcess._auto_delete_watched({})
         video.assert_called_once_with("1")
@@ -314,8 +454,9 @@ def test_bulk_keeps_individual_settings():
 def test_playlist_filter():
     rules = dict(p.BASE, playlists="Ocean")
     items = [dict(id=i, vid_type="videos") for i in ("first", "second")]
-    with patch.object(s, "IndexPaginate") as page, patch.object(
-        s, "get_last_channel_videos", return_value=items
+    with (
+        patch.object(s, "IndexPaginate") as page,
+        patch.object(s, "get_last_channel_videos", return_value=items),
     ):
         page.return_value.get_results.return_value = [
             dict(
@@ -343,14 +484,19 @@ def test_channel_schedule_cannot_escape_global():
 
 
 def test_api_preview_does_not_save_or_enqueue():
-    with patch.object(
-        policy_api, "get_channel", return_value={"channel_tabs": ["videos"]}
-    ), patch.object(policy_api, "IndexPaginate") as page, patch.object(
-        policy_api, "AppConfig"
-    ) as config, patch.object(
-        s,
-        "get_last_channel_videos",
-        return_value=[dict(id="entry", vid_type="videos")],
+    with (
+        patch.object(
+            policy_api,
+            "get_channel",
+            return_value={"channel_tabs": ["videos"]},
+        ),
+        patch.object(policy_api, "IndexPaginate") as page,
+        patch.object(policy_api, "AppConfig") as config,
+        patch.object(
+            s,
+            "get_last_channel_videos",
+            return_value=[dict(id="entry", vid_type="videos")],
+        ),
     ):
         page.return_value.get_results.return_value = []
         config.return_value.config = {"subscriptions": {"channel_size": 10}}
@@ -393,3 +539,128 @@ def test_indexed_calendar_dates_count_towards_limit():
         "Saved",
         "Outside newest limit",
     ]
+
+
+def test_fixed_cutoff_inclusive_persistent_and_combined_with_newest():
+    assign(days=0, published_from="2026-12-01", limit=2)
+    rule = p.effective(p.read_book(), CID)
+    assert p.effective(p.read_book(), OTHER)["published_from"] == ""
+    with patch.object(s.EnvironmentSettings, "TZ", "America/New_York"):
+        midnight = 1796101200  # December 1 at 00:00 Eastern
+        rows = [
+            dict(id="old", vid_type="videos", timestamp=midnight - 1),
+            dict(id="first", vid_type="videos", upload_date="20261201"),
+            dict(id="new", vid_type="videos", timestamp=midnight + 86400),
+            dict(id="unknown", vid_type="videos"),
+        ]
+        chosen, report = s.choose(rule, rows, {}, midnight + 2 * 86400)
+        assert [item["id"] for item in chosen] == ["new", "first"]
+        assert [item["reason"] for item in report] == [
+            "New",
+            "New",
+            "Before publication cutoff",
+            "Unknown upload date",
+        ]
+        rule["days"] = 1
+        chosen, _ = s.choose(rule, rows, {}, midnight + 2 * 86400)
+        assert [item["id"] for item in chosen] == ["new"]
+
+
+def test_old_profiles_still_work_and_cutoffs_can_be_cleared():
+    legacy = dict(p.BASE)
+    del legacy["published_from"]
+    assert p.validate(legacy) == p.BASE
+    book = action(
+        "profile", name="Test", rules=dict(p.BASE, published_from="2024-02-29")
+    )
+    book = assign(profile=book["saved"], published_from="")
+    assert p.effective(book, CID)["published_from"] == ""
+
+
+@pytest.mark.parametrize("invalid", ["2025-02-29", "20261201", "yesterday", 1])
+def test_reject_invalid_cutoff(invalid):
+    with pytest.raises(p.InputError):
+        assign(published_from=invalid)
+
+
+def test_bulk_archive_preserves_channel_rules_and_is_atomic():
+    follow(True)
+    before = assign(limit=12)
+    book = action("bulk_archive", channels=[CID, OTHER], archive=True)
+    assert all(p.archived(book, cid) for cid in (CID, OTHER))
+    assert p.scan_rules(before, CID) == p.scan_rules(book, CID)
+    persisted = p.read_book()
+    for ids, value in (
+        ([CID, "invalid"], False),
+        ([CID], 1),
+        ([], True),
+        ([CID] * 101, True),
+    ):
+        with pytest.raises(p.InputError):
+            action("bulk_archive", channels=ids, archive=value)
+        assert p.read_book() == persisted
+    after = action("bulk_archive", channels=[CID, OTHER], archive=False)
+    assert OTHER not in after["links"]
+    assert not p.archived(after, CID)
+    assert p.scan_rules(before, CID) == p.scan_rules(after, CID)
+
+
+@pytest.mark.parametrize("default", [True, False])
+def test_sponsorblock_explicit_and_inherited(default):
+    channel = object.__new__(YoutubeChannel)
+    channel.json_data = {"channel_overwrites": {"autodelete_days": 45}}
+    video = object.__new__(YoutubeVideo)
+    video.config = {"downloads": {"integrate_sponsorblock": default}}
+    video.json_data = {"channel": channel.json_data}
+    key = "integrate_sponsorblock"
+    channel.json_data["channel_overwrites"][key] = None
+    assert video._check_get_sb() is default
+    for value in (True, False, None, None):
+        channel.set_overwrites({key: value})
+        assert video._check_get_sb() is (default if value is None else value)
+    assert channel.json_data["channel_overwrites"] == {"autodelete_days": 45}
+
+
+def test_preview_uses_draft_scan_depth_only_for_read_only_preview():
+    key = "subscriptions_channel_size"
+    shorts = "subscriptions_shorts_channel_size"
+    doc = {
+        "channel_tabs": ["videos", "shorts"],
+        "channel_overwrites": {key: 7, shorts: 8},
+    }
+    book = p.read_book()
+    data = dict(action="preview", channel=CID, rules=p.BASE)
+    with (
+        patch.object(policy_api, "get_channel", return_value=doc),
+        patch.object(policy_api, "IndexPaginate") as page,
+        patch.object(policy_api, "AppConfig") as config,
+        patch.object(
+            policy_api, "discover", return_value=([], [])
+        ) as discover,
+    ):
+        page.return_value.get_results.return_value = []
+        config.return_value.config = {"subscriptions": {"channel_size": 10}}
+        policy_api.preview(book, dict(data, depths={key: None, shorts: 0}))
+        assert discover.call_args.args[1] == [(Kind.VIDEOS, 10)]
+        policy_api.preview(book, dict(data, depths={key: 15}))
+        assert discover.call_args.args[1] == [
+            (Kind.VIDEOS, 15),
+            (Kind.SHORTS, 8),
+        ]
+        policy_api.preview(
+            book, dict(data, action="newest", count=1, depths={key: 15})
+        )
+        assert discover.call_args.args[1] == [
+            (Kind.VIDEOS, 7),
+            (Kind.SHORTS, 8),
+        ]
+        for invalid in (
+            {key: -1},
+            {key: True},
+            {key: 100001},
+            {"autodelete_days": 1},
+            [],
+        ):
+            with pytest.raises(p.InputError):
+                policy_api.preview(book, dict(data, depths=invalid))
+        assert doc["channel_overwrites"] == {key: 7, shorts: 8}

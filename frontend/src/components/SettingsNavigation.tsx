@@ -8,9 +8,6 @@ const SettingsNavigation = () => {
   return (
     <>
       <div className="info-box-item child-page-nav cv-settings-nav">
-        <NavLink end to={Routes.SettingsDashboard}>
-          <h3>Dashboard</h3>
-        </NavLink>
         <NavLink end to={Routes.SettingsUser}>
           <h3>User</h3>
         </NavLink>

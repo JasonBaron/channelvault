@@ -3,7 +3,7 @@ import ConfirmAction from './ConfirmAction';
 import deleteVideo from '../api/actions/deleteVideo';
 import { deleteReviewed, reviewedVideos } from '../functions/libraryActions';
 import useIsAdmin from '../functions/useIsAdmin';
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import iconSort from '/img/icon-sort.svg';
 import iconAdd from '/img/icon-add.svg';
 import iconSubstract from '/img/icon-substract.svg';
@@ -27,9 +27,10 @@ import { useVideoSelectionStore } from '../stores/VideoSelectionStore';
 import Button from './Button';
 import updateDownloadQueue from '../api/actions/updateDownloadQueue';
 import { HideWatchedType } from '../configuration/constants/HideWatched';
+import updateWatchedState from '../api/actions/updateWatchedState';
+import '../pages/Playlist.css';
 import queueReindex from '../api/actions/queueReindex';
-import { useOutletContext } from 'react-router-dom';
-import { ChannelBaseOutletContextType } from '../pages/ChannelAbout';
+import { ActivityContext } from './activityContext';
 
 type FilterbarProps = {
   viewStyle: ViewStyleNamesType;
@@ -39,6 +40,8 @@ type FilterbarProps = {
   heading?: string;
   showTypeFilter?: boolean;
   selectionOnly?: boolean;
+  onPlaySelected?: (ids: string[]) => void;
+  playlistEntries?: { youtube_id: string; title: string }[];
   videos: VideoType[];
   onDeleted: (message: string) => void;
 };
@@ -51,17 +54,25 @@ const Filterbar = ({
   heading,
   showTypeFilter = false,
   selectionOnly = false,
+  onPlaySelected,
+  playlistEntries,
   videos,
   onDeleted,
 }: FilterbarProps) => {
   const { userConfig, setUserConfig } = useUserConfigStore();
-  const { selectedVideoIds, clearSelected, showSelection, setShowSelection, removeVideoId } =
-    useVideoSelectionStore();
+  const {
+    selectIds,
+    selectedVideoIds,
+    clearSelected,
+    showSelection,
+    setShowSelection,
+    removeVideoId,
+  } = useVideoSelectionStore();
 
   const [showHidden, setShowHidden] = useState(false);
   const { filterHeight, setFilterHeight, showFilterItems, setShowFilterItems } =
     useFilterBarTempConf();
-  const { setStartNotification } = useOutletContext() as ChannelBaseOutletContextType;
+  const { refresh: refreshActivity } = useContext(ActivityContext);
 
   const currentViewStyle = userConfig[viewStyle];
   const currentHideWatched = userConfig[hideWatched];
@@ -89,45 +100,65 @@ const Filterbar = ({
     }
   };
 
-  const redownloadSelected = async (ids: string[]) => {
-    updateDownloadQueue({
-      youtubeIdStrings: ids.join(' '),
-      autostart: true,
-      force: true,
-    });
-  };
-
-  const reindexSelected = async (ids: string[]) => {
-    queueReindex(ids, 'video');
-    if (setStartNotification !== undefined) setStartNotification(true);
-  };
-
+  useEffect(() => () => clearSelected(), [clearSelected]);
+  const pageIds = videos.map(v => v.youtube_id);
+  const fullPage = pageIds.length > 0 && pageIds.every(id => selectedVideoIds.includes(id));
   const admin = useIsAdmin();
   const [action, setAction] = useState('');
   const [review, setReview] = useState<ReturnType<typeof reviewedVideos>>([]);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
-  const current = reviewedVideos(selectedVideoIds, videos);
-  const handleSelectedActionRun = () => {
+  const current = reviewedVideos(selectedVideoIds, playlistEntries ?? videos);
+  const handleSelectedActionRun = async () => {
     if (!selectedVideoIds.length) return;
     setMessage('');
-    if (action === 'delete') {
-      if (!admin || !current.length) {
-        setMessage(
-          'Some selections are outside this list. Clear the selection and choose videos here.',
-        );
-        return;
-      }
+    if (!current.length) {
+      setMessage(
+        'Some selections are outside this list. Clear the selection and choose videos here.',
+      );
+      return;
+    }
+    if (action === 'delete' && admin) {
       setReview(current);
       return;
     }
-    if (action === 'redownload') redownloadSelected(selectedVideoIds);
-    else if (action === 'reindex') reindexSelected(selectedVideoIds);
-    else return;
-    setAction('');
-    clearSelected();
-    setShowSelection(false);
+    if (running.current) return;
+    running.current = true;
+    setBusy(true);
+    let count = 0;
+    const check = (res: { status: number }) => {
+      if (res.status < 200 || res.status >= 300) throw Error();
+    };
+    try {
+      if (action === 'watched' || action === 'unwatched') {
+        for (const id of selectedVideoIds) {
+          check(await updateWatchedState({ id, is_watched: action === 'watched' }));
+          removeVideoId(id);
+          count++;
+        }
+      } else if (action === 'redownload' && admin) {
+        check(
+          await updateDownloadQueue({
+            youtubeIdStrings: selectedVideoIds.join('\n'),
+            autostart: true,
+            force: true,
+          }),
+        );
+      } else if (action === 'reindex' && admin) {
+        check(await queueReindex(selectedVideoIds, 'video'));
+      } else return;
+      setMessage('Processed ' + selectedVideoIds.length + ' videos.');
+      refreshActivity();
+      setAction('');
+      clearSelected();
+    } catch {
+      setMessage('Stopped after ' + count + ' confirmed. Check the list before retrying.');
+    } finally {
+      running.current = false;
+      setBusy(false);
+      if (count) onDeleted('Updated ' + count + ' videos.');
+    }
   };
   const confirmDelete = async () => {
     if (running.current || !review.length || !admin) return;
@@ -157,30 +188,107 @@ const Filterbar = ({
     }
   };
 
-  return (
-    <>
-      <div className="view-controls">
-        {heading && <h2 className="cv-section">{heading}</h2>}
-        <div className="view-icons">
-          <button
-            type="button"
-            className="cv-select"
-            aria-pressed={showSelection}
+  const selection = (showSelection || playlistEntries) && (
+    <div className="cv-batch">
+      <label>
+        <input
+          type="checkbox"
+          name="select-video-page"
+          disabled={busy || !pageIds.length}
+          ref={input => {
+            if (input)
+              input.indeterminate = !fullPage && pageIds.some(id => selectedVideoIds.includes(id));
+          }}
+          checked={fullPage}
+          onChange={() =>
+            selectIds(
+              fullPage
+                ? selectedVideoIds.filter(id => !pageIds.includes(id))
+                : [...selectedVideoIds, ...pageIds],
+            )
+          }
+        />
+        Select page
+      </label>
+      {!!playlistEntries?.length && (
+        <button disabled={busy} onClick={() => selectIds(playlistEntries.map(e => e.youtube_id))}>
+          Select all saved ({playlistEntries.length})
+        </button>
+      )}
+      {!!selectedVideoIds.length && (
+        <>
+          <strong>{selectedVideoIds.length} selected</strong>
+          {onPlaySelected && (
+            <button
+              type="button"
+              disabled={busy || !current.length}
+              onClick={() => onPlaySelected(selectedVideoIds)}
+            >
+              Play selected
+            </button>
+          )}
+          <Button
+            disabled={busy}
             onClick={() => {
-              setShowSelection(!showSelection);
+              clearSelected();
               setAction('');
               setMessage('');
             }}
           >
-            <img alt="" src={iconMultiSelect} />
-            {showSelection ? 'Done' : 'Select'}
-          </button>
+            Clear
+          </Button>
+          <select
+            disabled={busy}
+            name="video-action"
+            aria-label="Apply action"
+            value={action}
+            onChange={e => setAction(e.target.value)}
+          >
+            <option value="">Choose an action</option>
+            <option value="watched">Mark as watched</option>
+            <option value="unwatched">Mark as unwatched</option>
+            {admin && <option value="redownload">Redownload</option>}
+            {admin && <option value="reindex">Reindex</option>}
+            {admin && <option value="delete">Delete…</option>}
+          </select>
+          {action && (
+            <Button disabled={!selectedVideoIds.length || busy} onClick={handleSelectedActionRun}>
+              {action === 'delete' ? 'Review deletion' : 'Apply'}
+            </Button>
+          )}
+        </>
+      )}
+    </div>
+  );
+  return (
+    <>
+      <div className={playlistEntries ? 'view-controls cv-pl-toolbar' : 'view-controls'}>
+        {playlistEntries && selection}
+        {heading && <h2 className="cv-section">{heading}</h2>}
+        <div className="view-icons">
+          {!playlistEntries && (
+            <button
+              type="button"
+              className="cv-select"
+              aria-pressed={showSelection}
+              onClick={() => {
+                setShowSelection(!showSelection);
+                setAction('');
+                setMessage('');
+              }}
+            >
+              <img alt="" src={iconMultiSelect} />
+              {showSelection ? 'Done' : 'Select'}
+            </button>
+          )}
           {!selectionOnly && (
             <>
               {showFilterItems && (
                 <div>
                   <span>Filter:</span>
                   <select
+                    name="watched-status"
+                    aria-label="Watched status"
                     value={currentHideWatched === null ? '' : currentHideWatched.toString()}
                     onChange={event => {
                       handleUserConfigUpdate({
@@ -195,6 +303,8 @@ const Filterbar = ({
                   </select>
                   {showTypeFilter && (
                     <select
+                      name="video-type"
+                      aria-label="Video type"
                       value={userConfig.vid_type_filter === null ? '' : userConfig.vid_type_filter}
                       onChange={event => {
                         handleUserConfigUpdate({
@@ -210,6 +320,8 @@ const Filterbar = ({
                     </select>
                   )}
                   <input
+                    name="filter-height"
+                    aria-label="Height in pixels"
                     placeholder="height in px"
                     value={filterHeight}
                     onChange={e => setFilterHeight(e.target.value)}
@@ -319,37 +431,7 @@ const Filterbar = ({
           )}
         </div>
       </div>
-      {showSelection && (
-        <div className="info-box-item">
-          <div className="cv-actions">
-            <strong>Selected videos · {selectedVideoIds.length}</strong>
-            <Button
-              onClick={() => {
-                clearSelected();
-                setAction('');
-                setMessage('');
-              }}
-            >
-              Clear
-            </Button>
-            <select
-              aria-label="Apply action"
-              value={action}
-              onChange={e => setAction(e.target.value)}
-            >
-              <option value="">Choose an action</option>
-              <option value="redownload">Redownload</option>
-              <option value="reindex">Reindex</option>
-              {admin && <option value="delete">Delete…</option>}
-            </select>
-            {action && (
-              <Button disabled={!selectedVideoIds.length || busy} onClick={handleSelectedActionRun}>
-                {action === 'delete' ? 'Review deletion' : 'Apply'}
-              </Button>
-            )}
-          </div>
-        </div>
-      )}
+      {!playlistEntries && selection}
       {message && <p role="status">{message}</p>}
       {!!review.length && (
         <ConfirmAction
@@ -363,8 +445,9 @@ const Filterbar = ({
           onConfirm={confirmDelete}
         >
           <p>
-            This permanently deletes video files, indexed captions and comments for everyone. This
-            cannot be undone.
+            This permanently deletes video files, indexed captions and comments for everyone.
+            Deleted videos are excluded from future downloads until you allow them again in
+            Settings.
           </p>
           <ul>
             {review.map(v => (
