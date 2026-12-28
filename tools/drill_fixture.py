@@ -1,0 +1,455 @@
+"""Synthetic fixture executed inside the private drill containers only."""
+
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+CACHE = Path("/cache")
+MEDIA = Path("/youtube")
+CHANNEL = "UC" + "1" * 22
+VIDEO = "1" * 11
+QUEUE = ["2" * 11, "3" * 11]
+MANUAL_ONLY = "4" * 11
+SCHEDULED = os.getenv("CV_DRILL_QUEUE") == "scheduled"
+CLIP = CACHE / "fixture.mp4"
+FOLDER = MEDIA / CHANNEL
+TRACK = FOLDER / (VIDEO + ".mp4")
+PLAYLIST = "ta_playlist/_doc/PLdrill"
+
+
+def require(value, message):
+    if not value:
+        raise RuntimeError(message)
+
+
+def checksum(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def es(path):
+    from common.src.es_connect import ElasticWrap
+
+    return ElasticWrap(path)
+
+
+def put(path, doc):
+    _, status = es(path).put(doc, refresh=True)
+    require(status in (200, 201), "Fixture write failed")
+
+
+def video(vid):
+    return {
+        "youtube_id": vid,
+        "title": "Test clip",
+        "vid_type": "videos",
+        "media_url": f"{CHANNEL}/{vid}.mp4",
+        "media_size": CLIP.stat().st_size,
+        "channel": {"channel_id": CHANNEL, "channel_name": "Local fixture"},
+        "player": {"watched": True, "duration": 8},
+        "stats": dict.fromkeys(
+            ("like_count", "view_count", "average_rating", "dislike_count"), 0
+        ),
+    }
+
+
+def fingerprint():
+    from django.contrib.auth import get_user_model
+    from common.src.ta_redis import RedisArchivist
+    from django.db import connection
+    from video.models import PlaybackHistory
+
+    with connection.cursor() as cursor:
+        cursor.execute("PRAGMA integrity_check")
+        require(cursor.fetchall() == [("ok",)], "SQLite integrity failure")
+    history = PlaybackHistory.objects.get(video_id=VIDEO)
+    require(
+        history.position == 3 and history.playlist_id == "PLdrill",
+        "History changed",
+    )
+    progress = RedisArchivist().get_message_dict(
+        f"{history.user_id}:progress:{VIDEO}"
+    )
+    require(progress.get("position") == 3, "Position changed")
+    users = list(
+        get_user_model()
+        .objects.order_by("pk")
+        .values_list(get_user_model().USERNAME_FIELD, flat=True)
+    )
+    require(users == ["drill"], "User mismatch")
+    paths = [
+        TRACK,
+        CACHE / ".channelvault-signing-key",
+        CACHE / ".channelvault-credentials/key",
+    ]
+    result = [checksum(path) for path in paths]
+    for path in ("ta_video/_doc/" + VIDEO, PLAYLIST):
+        result.append(es(path).get()[0]["_source"])
+    return result
+
+
+def verify(downloads=False):
+    expected = json.loads((CACHE / "expected.json").read_text())
+    require(fingerprint() == expected, "Library content or keys changed")
+    for name, total in (
+        ("ta_video", 3 if downloads else 1),
+        ("ta_playlist", 1),
+    ):
+        require(
+            es(name + "/_count").get()[0]["count"] == total, "Count mismatch"
+        )
+
+
+def generate_clip():
+    return subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=320x180:rate=24",
+            "-t",
+            "8",
+            "-c:v",
+            "mpeg4",
+            "-q:v",
+            "3",
+            "-threads",
+            "1",
+            "-movflags",
+            "frag_keyframe+empty_moov",
+            "-f",
+            "mp4",
+            "pipe:1",
+        ],
+        check=True,
+        stdout=subprocess.PIPE,
+    ).stdout
+
+
+def seed():
+    from common.src.ta_redis import RedisArchivist
+    from django.contrib.auth import get_user_model
+    from video.models import PlaybackHistory
+    from appsettings.src.backup import ElasticBackup
+    from appsettings.src.snapshot import ElasticSnapshot
+    import requests
+    from common.src.env_settings import EnvironmentSettings as Env
+
+    user = get_user_model().objects.get()
+    PlaybackHistory.objects.create(
+        user=user, video_id=VIDEO, playlist_id="PLdrill", position=3
+    )
+    RedisArchivist().set_message(
+        f"{user.pk}:progress:{VIDEO}", {"position": 3, "youtube_id": VIDEO}
+    )
+    FOLDER.mkdir()
+    CLIP.write_bytes(generate_clip())
+    TRACK.write_bytes(CLIP.read_bytes())
+    put("ta_video/_doc/" + VIDEO, video(VIDEO))
+    put(
+        PLAYLIST,
+        {
+            "playlist_id": "PLdrill",
+            "playlist_name": "Synthetic",
+            "playlist_entries": [
+                {"youtube_id": VIDEO, "idx": 1, "downloaded": True}
+            ],
+        },
+    )
+    (CACHE / "expected.json").write_text(json.dumps(fingerprint()))
+    verify()
+    ElasticBackup(reason="manual").backup_all_indexes()
+    snap = ElasticSnapshot()
+    snap.create_repo()
+    result = requests.put(
+        Env.ES_URL + "/_snapshot/ta_snapshot/drill?wait_for_completion=true",
+        json={"indices": snap.all_indices, "include_global_state": False},
+        auth=(Env.ES_USER, Env.ES_PASS),
+        timeout=90,
+    )
+    result.raise_for_status()
+    require(result.json()["snapshot"]["state"] == "SUCCESS", "Snapshot failed")
+
+
+def restore():
+    from appsettings.src.backup import ElasticBackup
+    from appsettings.src.snapshot import ElasticSnapshot
+    from appsettings.src.filesystem import Scanner
+
+    backups = ElasticBackup()
+    snap = ElasticSnapshot()
+    try:
+        snap.restore_all("absent")
+    except ValueError:
+        pass
+    else:
+        raise RuntimeError("Missing snapshot accepted")
+    verify()
+    [archive] = backups.get_all_backup_files()
+    for restore_one in (
+        lambda: backups.restore(archive["filename"]),
+        lambda: snap.restore_all("drill"),
+    ):
+        put("ta_video/_doc/" + VIDEO, dict(video(VIDEO), title="altered"))
+        put(PLAYLIST, {"playlist_id": "PLdrill", "playlist_name": "altered"})
+        restore_one()
+        verify()
+    scan = Scanner()
+    scan.VIDEOS = CACHE / "empty-mount"
+    scan.VIDEOS.mkdir()
+    scan.scan()
+    require(len(scan.missing) == 1, "Missing mount not detected")
+    scan.apply()
+    verify()
+
+
+def interrupt_migration():
+    # Leave a real replacement and a write block behind at the cutover boundary.
+    from appsettings.src.index_setup import ElasticIndex, ElasticIndexWrap
+    from appsettings.src.cutover import CatalogReplacement
+
+    setup = ElasticIndexWrap()
+    mapping = next(i for i in setup.index_config if i["index_name"] == "video")
+
+    def stop_before_switch(self, expected):
+        (CACHE / "interrupted").write_text(self.targets["ta_video"])
+        os._exit(0)
+
+    CatalogReplacement.publish = stop_before_switch
+    ElasticIndex(*setup._config_split(mapping)).rebuild_index(set())
+    raise RuntimeError("Did not reach migration cutover")
+
+
+def migration_recovery():
+    from appsettings.src.index_setup import ElasticIndex, ElasticIndexWrap
+
+    verify()
+    require((CACHE / "interrupted").exists(), "Interruption not reached")
+    put("ta_video/_doc/" + VIDEO, video(VIDEO))
+    setup = ElasticIndexWrap()
+    mapping = next(i for i in setup.index_config if i["index_name"] == "video")
+    ElasticIndex(*setup._config_split(mapping)).rebuild_index(set())
+    verify()
+
+
+def verify_downloads():
+    from download.src.download_now import DownloadRun
+
+    verify(downloads=True)
+    require(not DownloadRun.snapshot(), "Queue not drained")
+    require(
+        es("ta_download/_count").get()[0]["count"] == int(SCHEDULED),
+        "Unexpected pending count",
+    )
+    if SCHEDULED:
+        pending = es("ta_download/_doc/" + MANUAL_ONLY).get()[0]["_source"]
+        require(
+            pending["status"] == "pending" and pending["auto_start"] is False,
+            "Automatic scope changed",
+        )
+    for vid in QUEUE:
+        require(
+            checksum(FOLDER / (vid + ".mp4"))
+            == (CACHE / "transfer.sha256").read_text(),
+            "Media corrupted",
+        )
+    calls = (CACHE / "calls").read_text().splitlines()
+    require(calls == [QUEUE[0], QUEUE[1], QUEUE[1]], "Wrong retry order")
+    require(
+        (CACHE / "resumed").read_text()
+        == (CACHE / "interrupt-now").read_text(),
+        "Wrong byte offset after restart",
+    )
+
+
+def serve():
+    """Provide generated bytes on loopback. Log a real Range request."""
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from threading import Thread
+
+    # Only serve generated bytes. No request or file can supply the response.
+    data = generate_clip()
+    digest = hashlib.sha256(data).hexdigest()
+    if not (CACHE / "interrupt-now").exists():
+        (CACHE / "transfer.sha256").write_text(digest)
+    require(
+        (CACHE / "transfer.sha256").read_text() == digest, "Fixture changed"
+    )
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            vid = self.path[1:-4]
+            require(vid in QUEUE, "Unknown fixture")
+            match = re.fullmatch(
+                r"bytes=(\d+)-", self.headers.get("Range", "")
+            )
+            offset = int(match[1]) if match else 0
+            self.send_response(206 if offset else 200)
+            self.send_header("Content-Type", "video/mp4")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Content-Disposition", "attachment")
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Content-Length", str(len(data) - offset))
+            if offset:
+                require(vid == QUEUE[1], "Wrong item resumed")
+                self.send_header(
+                    "Content-Range",
+                    f"bytes {offset}-{len(data)-1}/{len(data)}",
+                )
+                (CACHE / "resumed").write_text(str(offset))
+            self.end_headers()
+            self.wfile.write(data[offset:])
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+def worker():
+    """Use the image's real Redis, startup hook, SQLite queue and Celery task."""
+    from django.core.management import call_command
+    from download.src import yt_dlp_handler as handler
+    from download.src.download_now import DownloadRun
+    from task.celery import app
+    from task.tasks import download_pending
+    from yt_dlp import YoutubeDL
+    from threading import Thread
+    from celery.signals import task_failure, task_success
+
+    server = serve()
+
+    def download(self, youtube_id, channel_id):
+        require(
+            channel_id == CHANNEL and youtube_id in QUEUE, "Unexpected item"
+        )
+        path = CACHE / "download" / (youtube_id + ".mp4")
+        with (CACHE / "calls").open("a") as log:
+            print(youtube_id, file=log)
+
+        def stall(progress):
+            if (
+                youtube_id == QUEUE[1]
+                and progress["status"] == "downloading"
+                and progress["downloaded_bytes"] >= 131072
+                and not (CACHE / "interrupt-now").exists()
+            ):
+                partial = Path(progress["tmpfilename"])
+                size = partial.stat().st_size
+                if not size:
+                    return  # The file object's first buffer has not flushed yet.
+                require(
+                    size < progress["total_bytes"], "Expected a partial file"
+                )
+                (CACHE / "interrupt-now").write_text(str(size))
+                time.sleep(120)
+                raise RuntimeError("Driver missed the interruption window")
+
+        opts = {
+            "progress_hooks": [stall],
+            "buffersize": 32768,
+            "noresizebuffer": True,
+            "outtmpl": str(path),
+            "quiet": True,
+            "noprogress": True,
+            "continuedl": True,
+        }
+        with YoutubeDL(opts) as client:
+            return (
+                client.download(
+                    [f"http://127.0.0.1:{server.server_port}/{youtube_id}.mp4"]
+                )
+                == 0
+            )
+
+    def index(vid, video_type):
+        data = video(vid)
+        put("ta_video/_doc/" + vid, data)
+        return data
+
+    # Replace provider extraction and online comments only in this worker.
+    handler.VideoDownloader._dl_single_vid = download
+    handler.index_new_video = index
+    handler.DownloadPostProcess.get_comments = lambda *args, **kwargs: None
+    call_command("ta_startup")
+    if not (CACHE / "interrupt-now").exists():
+        run = DownloadRun()
+        for vid in (QUEUE + [MANUAL_ONLY] if SCHEDULED else QUEUE):
+            doc = dict(
+                video(vid),
+                channel_id=CHANNEL,
+                channel_name="Local",
+                status="pending",
+                auto_start=SCHEDULED and vid in QUEUE,
+            )
+            doc.pop("channel")
+            put("ta_download/_doc/" + vid, doc)
+            if not SCHEDULED:
+                run.request(vid)
+        if SCHEDULED:
+            from download.src import scheduled
+
+            require(scheduled.edit(QUEUE, "top", 0), "Cannot order queue")
+            download_pending.apply_async(kwargs={"auto_only": True})
+        else:
+            download_pending.apply_async(
+                kwargs={"single_id": QUEUE[0]}, task_id=run.job
+            )
+
+    @task_success.connect(weak=False)
+    def finished(sender, **kwargs):
+        if sender.name == "download_pending":
+            (CACHE / "finished").touch()
+
+    @task_failure.connect(weak=False)
+    def failed(**kwargs):
+        # Exit the disposable worker so the driver can report its logs.
+        Thread(
+            target=lambda: (time.sleep(1), os._exit(3)), daemon=True
+        ).start()
+
+    app.worker_main(
+        [
+            "worker",
+            "--pool=solo",
+            "--concurrency=1",
+            "--loglevel=INFO",
+            "--without-gossip",
+            "--without-mingle",
+        ]
+    )
+
+
+def main():
+    require(
+        re.fullmatch(r"cv-drill-[a-f0-9]{20}", os.getenv("CV_DRILL", ""))
+        and os.getenv("ES_URL") == "http://es:9200"
+        and os.getenv("REDIS_CON") == "redis://redis:6379",
+        "Run via release_drill.py only",
+    )
+    import django
+
+    os.environ["DJANGO_SETTINGS_MODULE"] = "config.settings"
+    django.setup()
+    actions = {
+        "seed": seed,
+        "upgrade": verify,
+        "restore": restore,
+        "interrupt_migration": interrupt_migration,
+        "migration_recovery": migration_recovery,
+        "worker": worker,
+        "verify_downloads": verify_downloads,
+        "rollback": verify,
+    }
+    actions[sys.argv[1]]()
+    print("DRILL OK")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,290 @@
+"""Run an isolated upgrade and recovery drill with two immutable GHCR images."""
+
+import argparse
+import json
+import os
+import re
+import secrets
+import subprocess
+import time
+from pathlib import Path
+
+REDIS = "redis:7-alpine"
+ES = "docker.elastic.co/elasticsearch/elasticsearch:9.5.5"
+FIXTURE = Path(__file__).with_name("drill_fixture.py")
+APP = "ghcr.io/jasonbaron/channelvault@sha256:"
+
+
+def docker(*args, data=None, env=None, timeout=180, check=True):
+    result = subprocess.run(
+        ["docker", *args],
+        env=env,
+        input=data,
+        text=True,
+        capture_output=True,
+        timeout=timeout,
+        check=False,
+    )
+    if check and result.returncode:
+        # Never echo commands, container environments or credentials.
+        raise RuntimeError(f"Docker {args[0]} failed: {result.stderr[-1200:]}")
+    return result.stdout.strip()
+
+
+def verify(image, expected_revision=None):
+    if not re.fullmatch(re.escape(APP) + r"[0-9a-f]{64}", image):
+        raise ValueError("Specify an immutable ChannelVault GHCR digest")
+    docker("pull", "--platform", "linux/amd64", image, timeout=600)
+    details = json.loads(docker("image", "inspect", image))[0]
+    revision = details["Config"]["Labels"]["org.opencontainers.image.revision"]
+    if not re.fullmatch("[0-9a-f]{40}", revision):
+        raise ValueError("Missing image revision")
+    if expected_revision and expected_revision != revision:
+        raise ValueError(
+            "Candidate revision differs from the requested commit"
+        )
+    print(image, revision, flush=True)
+
+
+class Drill:
+    """Create private volumes and an internal-only network. No host mounts."""
+
+    def __init__(self, scheduled=False):
+        self.scheduled = scheduled
+        self.name = "cv-drill-" + secrets.token_hex(10)
+        self.env = dict(
+            os.environ,
+            ELASTIC_PASSWORD=secrets.token_hex(24),
+            TA_PASSWORD=secrets.token_hex(24),
+        )
+        self.volumes = {}
+        self.containers = {}
+        self.script = FIXTURE.read_text(encoding="utf-8")
+
+    def run(self, role, *args):
+        name = self.name + "-" + role
+        self.containers[role] = docker(
+            "run",
+            "-d",
+            "--network",
+            self.name,
+            "--network-alias",
+            role,
+            "--name",
+            name,
+            *args,
+            env=self.env,
+        )
+
+    def remove(self, role, kill=False):
+        cid = self.containers[role]
+        if kill:
+            docker("kill", cid)
+        else:
+            docker("stop", "-t", "45", cid)
+        docker("rm", cid)
+        del self.containers[role]
+
+    def volume(self, generation, key):
+        return self.volumes[generation, key]
+
+    def stores(self, generation):
+        self.run(
+            "redis", "-v", self.volume(generation, "redis") + ":/data", REDIS
+        )
+        self.run(
+            "es",
+            "-v",
+            self.volume(generation, "es") + ":/usr/share/elasticsearch/data",
+            "-e",
+            "discovery.type=single-node",
+            "-e",
+            "xpack.security.enabled=true",
+            "-e",
+            "xpack.security.http.ssl.enabled=false",
+            # Reserve fixed headroom for these tiny, isolated test volumes.
+            "-e",
+            "cluster.routing.allocation.disk.watermark.low=4gb",
+            "-e",
+            "cluster.routing.allocation.disk.watermark.high=3gb",
+            "-e",
+            "cluster.routing.allocation.disk.watermark.flood_stage=2gb",
+            "-e",
+            "path.repo=/usr/share/elasticsearch/data/snapshot",
+            "-e",
+            "ES_JAVA_OPTS=-Xms512m -Xmx512m",
+            "-e",
+            "ELASTIC_PASSWORD",
+            ES,
+        )
+
+    def start(self, generation, image, worker=False):
+        self.run(
+            "app",
+            "--platform",
+            "linux/amd64",
+            "-v",
+            self.volume(generation, "cache") + ":/cache",
+            "-v",
+            self.volume(generation, "media") + ":/youtube",
+            "-e",
+            "ELASTIC_PASSWORD",
+            "-e",
+            "TA_PASSWORD",
+            "-e",
+            "TA_USERNAME=drill",
+            "-e",
+            "TA_HOST=http://localhost:8000",
+            "-e",
+            "ES_URL=http://es:9200",
+            "-e",
+            "REDIS_CON=redis://redis:6379",
+            "-e",
+            "TZ=UTC",
+            "-e",
+            "CV_DRILL=" + self.name,
+            "-e",
+            "CV_DRILL_QUEUE=" + ("scheduled" if self.scheduled else "manual"),
+            image,
+            *(["python", "-u", "-c", self.script, "worker"] if worker else []),
+        )
+        if not worker:
+            self.wait("curl", "-fsS", "http://localhost:8000/api/health/")
+            self.execute("python", "manage.py", "migrate", "--check")
+
+    def execute(self, *args):
+        return docker("exec", self.containers["app"], *args)
+
+    def fixture(self, action):
+        data = docker(
+            "exec",
+            "-i",
+            self.containers["app"],
+            "python",
+            "-",
+            action,
+            data=self.script,
+        )
+        if action != "interrupt_migration" and not data.endswith("DRILL OK"):
+            raise RuntimeError("Fixture did not finish")
+        print(action, "passed", flush=True)
+
+    def wait(self, *args):
+        cid = self.containers["app"]
+        deadline = time.monotonic() + 240
+        while time.monotonic() < deadline:
+            if docker("inspect", "-f", "{{.State.Running}}", cid) != "true":
+                break
+            try:
+                self.execute(*args)
+                return
+            except RuntimeError:
+                time.sleep(2)
+        # Keep output limited to the isolated worker and strip test secrets.
+        log = subprocess.run(
+            ["docker", "logs", "--tail", "24", cid],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            check=False,
+        ).stdout
+        for key in ("ELASTIC_PASSWORD", "TA_PASSWORD"):
+            log = log.replace(self.env[key], "[redacted]")
+        raise RuntimeError(f"Drill readiness failed: {log[-1200:]}")
+
+    def exercise(self, old, new):
+        for key in ("cache", "media", "es", "redis"):
+            for generation in ("baseline", "candidate"):
+                name = f"{self.name}-{generation}-{key}"
+                self.volumes[generation, key] = docker(
+                    "volume", "create", name
+                )
+        self.stores("baseline")
+        self.start("baseline", old)
+        self.execute(
+            "python", "manage.py", "protect_credentials", "--init-key"
+        )
+        self.fixture("seed")
+        self.remove("app")
+        self.remove("redis")
+        self.remove("es")
+        # Keep the stopped generation untouched for rollback.
+        for key in ("cache", "media", "es", "redis"):
+            docker(
+                "run",
+                "--rm",
+                "--network",
+                "none",
+                "-v",
+                self.volume("baseline", key) + ":/src:ro",
+                "-v",
+                self.volume("candidate", key) + ":/dst",
+                REDIS,
+                "cp",
+                "-a",
+                "/src/.",
+                "/dst/",
+            )
+        self.stores("candidate")
+        self.start("candidate", new)
+        self.fixture("upgrade")
+        self.fixture("restore")
+        self.fixture("interrupt_migration")
+        self.remove("app", kill=True)
+        self.start("candidate", new)
+        self.fixture("migration_recovery")
+        self.remove("app")
+        self.start("candidate", new, worker=True)
+        self.wait("test", "-f", "/cache/interrupt-now")
+        offset = self.execute("cat", "/cache/interrupt-now")
+        print("Killing worker at byte", int(offset), flush=True)
+        self.remove("app", kill=True)
+        self.start("candidate", new, worker=True)
+        self.wait("test", "-f", "/cache/finished")
+        self.fixture("verify_downloads")
+        self.remove("app")
+        self.start("candidate", new)
+        self.fixture("verify_downloads")
+        self.remove("app")
+        self.remove("redis")
+        self.remove("es")
+        self.stores("baseline")
+        self.start("baseline", old)
+        self.fixture("rollback")
+
+    def run_all(self, old, new):
+        print("Disposable project", self.name, flush=True)
+        network = docker("network", "create", "--internal", self.name)
+        try:
+            self.exercise(old, new)
+        finally:
+            for cid in self.containers.values():
+                docker("rm", "-f", cid, check=False)
+            for volume in self.volumes.values():
+                docker("volume", "rm", volume, check=False)
+            docker("network", "rm", network, check=False)
+            if docker("volume", "ls", "-q", "--filter", "name=" + self.name):
+                raise RuntimeError(
+                    "Check leftover drill volumes: " + self.name
+                )
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("baseline")
+    parser.add_argument("candidate")
+    parser.add_argument("--candidate-revision")
+    parser.add_argument(
+        "--scheduled",
+        action="store_true",
+        help="Interrupt a filtered automatic queue instead of Download now",
+    )
+    args = parser.parse_args()
+    verify(args.baseline)
+    verify(args.candidate, args.candidate_revision)
+    Drill(scheduled=args.scheduled).run_all(args.baseline, args.candidate)
+    print("Release drill passed")
+
+
+if __name__ == "__main__":
+    main()
