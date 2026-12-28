@@ -78,6 +78,13 @@ def exercise():
         assert result["snapshot"]["state"] == "SUCCESS"
 
     save("first")
+    snap.create_policy()
+    assert snap._get_policy()
+    assert snap.teardown()
+    assert not snap._get_policy()
+    assert snap.teardown()
+    assert snap.get_single_snapshot("first")["state"] == "SUCCESS"
+    print("Disabling the policy twice retained the original snapshot")
     put("ta_video/_doc/test?refresh=true", {"title": "live"})
     original = ElasticWrap.post
     attempts = []
