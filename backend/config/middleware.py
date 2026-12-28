@@ -1,8 +1,10 @@
 """middleware"""
 
 import logging
+import time
 
 from django.conf import settings
+from stats.performance import record_api
 
 API_LOG = logging.getLogger("channelvault.api")
 
@@ -14,7 +16,21 @@ class StartTimeMiddleware:
         self.get_response = get_response
 
     def __call__(self, request):
+        started = time.monotonic()
         response = self.get_response(request)
+        if (
+            request.path_info.startswith("/api/")
+            and not request.path_info.startswith(
+                (
+                    "/api/stats/performance/",
+                    "/api/notification/",
+                    "/api/health/",
+                )
+            )
+            and getattr(request, "user", None)
+            and request.user.is_authenticated
+        ):
+            record_api(response.status_code, time.monotonic() - started)
         response["X-Start-Timestamp"] = settings.TA_START
         if response.status_code >= 400 and request.path_info.startswith(
             "/api/"

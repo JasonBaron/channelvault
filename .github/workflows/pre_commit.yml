@@ -69,6 +69,9 @@ jobs:
             sudo apt-get install -y --no-install-recommends ffmpeg
           fi
           node --test tests/browser/playback.mjs
+          CV_BROWSER_COVERAGE=1 node --test tests/browser/playback.mjs
+          grep -q '^SF:frontend/src/components/PerformanceSettings.tsx$' dist/chrome.info
+          cat dist/chrome.info >> lcov.info
 
       - name: Upload TypeScript coverage
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

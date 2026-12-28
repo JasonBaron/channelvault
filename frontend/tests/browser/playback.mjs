@@ -1,7 +1,8 @@
 // Run after npm run build. Only local build files and synthetic media are served.
+import { assets, collectCoverage } from './coverage.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
 import { chromium } from 'playwright-core';
@@ -46,6 +47,7 @@ const api = new Map(
       subscriptions: {},
       application: { enable_cast: false },
     },
+    '/api/appsettings/snapshot/': { snapshots: [] },
     '/api/notification/': [],
     ['/api' + channelPath + '/']: channel,
     ['/api' + channelPath + '/nav/']: {},
@@ -59,11 +61,11 @@ const api = new Map(
   }),
 );
 const files = new Map(
-  readdirSync('dist', { recursive: true, withFileTypes: true })
+  readdirSync(assets, { recursive: true, withFileTypes: true })
     .filter(entry => entry.isFile())
     .map(entry => {
       const file = resolve(entry.parentPath, entry.name);
-      return [file.slice(resolve('dist').length), file];
+      return [file.slice(resolve(assets).length), file];
     }),
 );
 // Only use system or Homebrew installations, independent of the runner's PATH.
@@ -164,6 +166,7 @@ for (const mode of ['enhanced', 'native']) {
       const url = origin + channelPath + '?videoId=' + videos[0].youtube_id;
       await first.goto(url);
       await assertPlaying(first, 0);
+      await collectCoverage(first);
       await first.reload();
       await assertPlaying(first, 0);
       const second = await context.newPage();
@@ -181,6 +184,91 @@ for (const mode of ['enhanced', 'native']) {
           window.players.every(p => p.paused && !p.autoplay && !p.getAttribute('src')),
       );
       assert.deepEqual(errors, []);
+      await collectCoverage(first);
+      await collectCoverage(second);
     },
   );
 }
+
+test('admins can adjust retention, opt in, export totals and clear counters', async t => {
+  const browser = await chromium.launch({ channel: 'chrome' });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(6000);
+  const samples = [];
+  const enabled = { api: false, browser: false, player: false };
+  const metrics = { enabled, hours: 24, totals: { api: 3, api_ms: 150, unsafe: 'PRIVATE' } };
+  const endpoint = '/api/stats/performance/';
+  await page.route('**/*', route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path === '/api/channel/policies/')
+      return route.fulfill({ status: 503, json: { error: 'Unavailable' } });
+    if (path === '/api/user/account/')
+      return route.fulfill({ json: { id: 1, is_staff: true, groups: [] } });
+    if (path === endpoint + 'sample/') {
+      if (request.method() === 'POST') {
+        samples.push(request.postDataJSON());
+        return route.fulfill({ status: 204 });
+      }
+      return route.fulfill({ json: enabled });
+    }
+    if (path !== endpoint) return respond(route);
+    if (request.method() === 'PATCH') {
+      const change = request.postDataJSON();
+      if (change.group) enabled[change.group] = change.enabled;
+      else metrics.hours = change.hours;
+    }
+    if (request.method() === 'DELETE') metrics.totals = { api: 0, api_ms: 0 };
+    return route.fulfill({ json: metrics });
+  });
+  await page.goto(origin + '/settings/application/');
+  const panel = page.locator('#performance');
+  await panel.locator('summary').click();
+  await panel.locator('select').selectOption('168');
+  await panel.locator('[name=monitor-browser]').click();
+  await panel.locator('[name=monitor-browser]:checked').waitFor();
+  await panel.locator('[name=monitor-player]').click();
+  await panel.locator('[name=monitor-player]:checked').waitFor();
+  await panel.locator('[name=monitor-api]').click();
+  await panel.locator('[name=monitor-api]:checked').waitFor();
+  assert.equal(metrics.hours, 168);
+  assert.equal(enabled.api, true);
+  assert.equal(enabled.player, true);
+  assert.equal(enabled.browser, true);
+  async function exportReport() {
+    const ready = page.waitForEvent('download');
+    await panel.getByText('Export JSON').click();
+    const file = await ready;
+    return JSON.parse(readFileSync(await file.path(), 'utf8'));
+  }
+  const shared = await exportReport();
+  assert.equal(shared.retentionHours, 168);
+  assert.equal(shared.totals.api, 3);
+  assert.doesNotMatch(JSON.stringify(shared), /PRIVATE|build|exportedAt/);
+  await panel.locator('[name=anonymize-report]').uncheck();
+  assert.ok((await exportReport()).exportedAt);
+  page.once('dialog', d => d.dismiss());
+  await panel.locator('select').selectOption('1');
+  assert.equal(metrics.hours, 168);
+  page.once('dialog', d => d.accept());
+  await panel.getByText('Clear counters').click();
+  await panel.getByText('Counters cleared.').waitFor();
+  assert.equal(metrics.totals.api, 0);
+  assert.equal(enabled.browser, true);
+  await collectCoverage(page);
+  await page.goto(origin + channelPath + '?videoId=' + videos[0].youtube_id);
+  await page.waitForFunction(() => document.querySelector('video')?.readyState >= 2);
+  const received = page.waitForResponse(
+    r =>
+      r.url().endsWith('/sample/') &&
+      r.request().method() === 'POST' &&
+      r.request().postDataJSON().event === 'media_error',
+  );
+  await page.evaluate(() => document.querySelector('video').dispatchEvent(new Event('error')));
+  await received;
+  assert.ok(samples.some(s => s.event === 'media_error'));
+  assert.ok(samples.some(s => s.event === 'page_load'));
+  assert.ok(samples.every(s => Object.keys(s).every(k => ['event', 'ms'].includes(k))));
+  await collectCoverage(page);
+});

@@ -1,3 +1,4 @@
+import { usePerformance } from '../functions/usePerformance';
 import { Outlet, useLoaderData, useSearchParams } from 'react-router-dom';
 import './Vault.css';
 import ActivityProvider from '../components/ActivityProvider';
@@ -45,6 +46,7 @@ export type OutletContextType = {
 };
 
 const Base = () => {
+  usePerformance();
   const [searchParams, setSearchParams] = useSearchParams();
   const { setAuth } = useAuthStore();
   const { setUserConfig } = useUserConfigStore();

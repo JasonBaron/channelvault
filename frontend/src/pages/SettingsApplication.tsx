@@ -1,3 +1,4 @@
+import PerformanceSettings from '../components/PerformanceSettings';
 import { useLocation } from 'react-router-dom';
 import '../components/DownloadSchedule.css';
 import { ExperimentalSettings } from '../components/Experiments';
@@ -211,6 +212,7 @@ const SettingsApplication = () => {
         </div>
         {appSettingsConfig && (
           <div className="cv-options">
+            <PerformanceSettings />
             <details className="info-box-item" id="subscriptions">
               <summary>
                 <strong>Subscription Scan</strong>

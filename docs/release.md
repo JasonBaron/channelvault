@@ -26,6 +26,8 @@ Review security and high reliability findings before publication. Direct Uvicorn
 
 Record each result with the build ID, host, expected and observed behavior and any blocking issue. Stop for data loss, unsafe access, a failed restore or broken core playback.
 
+For a tester report, enable [local performance monitoring](monitoring.md) before reproducing the problem. Review the anonymized JSON before sharing.
+
 ## 3. List the limits
 
 - Linux AMD64 and Docker Compose are the first target. Record which storage layouts and browsers actually passed. Check the sample media path separately.
