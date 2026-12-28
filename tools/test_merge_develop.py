@@ -137,3 +137,68 @@ def test_changed_head(monkeypatch):
     monkeypatch.setattr(merge, "view", lambda _: row("different"))
     with pytest.raises(RuntimeError, match="changed"):
         merge.wait_for_merge(19, "head", {"lint"}, merge.time.monotonic() + 60)
+
+
+@pytest.mark.parametrize("apply", [False, True])
+def test_preview_and_deduplicate(monkeypatch, apply):
+    data = dict(row(), title="Test")
+    checks = dict(
+        type="required_status_checks",
+        parameters={
+            "required_status_checks": [
+                dict(context="lint", integration_id=15368)
+            ]
+        },
+    )
+    monkeypatch.setattr(merge, "api", lambda _: [checks])
+    monkeypatch.setattr(merge, "view", lambda _: data)
+    gh = Mock(return_value=merge.OWNER)
+    wait = Mock()
+    monkeypatch.setattr(merge, "gh", gh)
+    monkeypatch.setattr(merge, "wait_for_merge", wait)
+    monkeypatch.setattr(
+        "sys.argv", ["helper", "19", "19"] + (["--apply"] if apply else [])
+    )
+    merge.main()
+    if apply:
+        assert wait.call_count == 1
+        assert wait.call_args.args[:2] == (19, "head")
+        assert wait.call_args.args[-1] is False
+    else:
+        gh.assert_not_called()
+        wait.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        dict(mergeable="CONFLICTING"),
+        dict(reviewDecision="REVIEW_REQUIRED"),
+        dict(reviewDecision="CHANGES_REQUESTED"),
+    ],
+)
+def test_review_and_conflict_block_even_with_owner_flag(monkeypatch, change):
+    monkeypatch.setattr(merge, "view", lambda _: dict(row(), **change))
+    with pytest.raises(RuntimeError, match="manual"):
+        merge.wait_for_merge(
+            19, "head", {"lint"}, merge.time.monotonic() + 10, True
+        )
+
+
+def test_reject_changed_update_parent(monkeypatch):
+    monkeypatch.setattr(
+        merge, "view", Mock(side_effect=[row(), row("updated")])
+    )
+    api = Mock(
+        side_effect=[
+            {"commit": {"sha": "base"}},
+            {"behind_by": 1},
+            {},
+            {"parents": [{"sha": "other"}, {"sha": "base"}]},
+        ]
+    )
+    monkeypatch.setattr(merge, "api", api)
+    with pytest.raises(RuntimeError, match="unexpectedly"):
+        merge.wait_for_merge(
+            19, "head", {"lint"}, merge.time.monotonic() + 10, True
+        )

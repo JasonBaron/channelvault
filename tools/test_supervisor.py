@@ -144,6 +144,7 @@ def ready(**kwargs):
         "--without-mingle",
         "--loglevel=WARNING",
     ]
+    monkeypatch.delenv("DJANGO_SETTINGS_MODULE", raising=False)
     monkeypatch.delenv("CELERY_BROKER_URL", raising=False)
     monkeypatch.delenv("CELERY_BROKER_WRITE_URL", raising=False)
     monkeypatch.delenv("CELERY_BROKER_READ_URL", raising=False)
@@ -165,3 +166,23 @@ def ready(**kwargs):
     monkeypatch.setattr(sup, "monitor", wait_for_job)
     assert sup.run({"worker": command}) == 0
     assert (tmp_path / "finished").exists()
+
+
+def test_recycle_reaps_stuck_beat(tmp_path, monkeypatch):
+    sup = svc.Supervisor(tmp_path)
+    beat = Mock()
+    beat.poll.return_value = None
+    sup.children["beat"] = beat
+    launch = Mock(side_effect=sup.stop)
+    monkeypatch.setattr(sup, "launch", launch)
+    monkeypatch.setattr(svc, "RECYCLE_SECONDS", 0)
+    assert sup.monitor(svc.commands()) == 0
+    beat.kill.assert_called_once()
+    launch.assert_called_once_with("beat", svc.commands()["beat"])
+
+
+def test_stop_before_launch(tmp_path):
+    sup = svc.Supervisor(tmp_path)
+    sup.stop()
+    assert sup.run({"web": ["never-run"]}) == 0
+    assert not sup.children

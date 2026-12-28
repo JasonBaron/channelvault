@@ -7,8 +7,9 @@ import sqlite3
 import subprocess
 import sys
 import time
+from io import StringIO
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import django
 import pytest
@@ -210,3 +211,49 @@ def test_reap_only_known_names(paths, kind):
     assert staging.sweep() == 1
     assert not receipt.exists() and not path.exists()
     assert source.read_bytes() == b"keep"
+
+
+def test_broker_timeout_and_ping():
+    with patch.object(readiness.Redis, "from_url") as connect:
+        client = connect.return_value.__enter__.return_value
+        client.ping.return_value = True
+        assert readiness.broker()
+        assert connect.call_args.kwargs["socket_timeout"] == 1
+        assert connect.call_args.kwargs["socket_connect_timeout"] == 1
+        connect.return_value.__exit__.assert_called_once()
+
+
+def test_missing_bind(paths):
+    assert not readiness.storage(paths / "missing")
+    with (
+        patch.object(Path, "exists", return_value=True),
+        patch.object(Path, "is_dir", return_value=True),
+        patch.object(os, "access", return_value=True),
+        patch(
+            "builtins.open",
+            return_value=StringIO("30 10 1:2 /path /cache rw\n"),
+        ),
+    ):
+        assert not readiness.storage("/youtube")
+
+
+def test_invalid_and_vanished_stages(paths, monkeypatch):
+    cache = paths / "cache"
+    for context in (staging.stage_file, staging.stage_folder):
+        with pytest.raises(ValueError), context(cache, "unknown"):
+            pytest.fail("Unrecognized operation")
+    path = cache / "download" / ".cv-embed-12345678.part"
+    staging.discard("embed", path, 0, 0)
+    with pytest.raises(ValueError):
+        staging.discard("unknown", cache / ".cv-unknown-abcdefgh", 0, 0)
+    link = cache / ".cv-stage-abcdefgh.json"
+    link.symlink_to(paths / "db")
+    assert not staging.reap(link)
+    monkeypatch.setattr(Path, "glob", Mock(side_effect=PermissionError))
+    assert staging.sweep() == 0
+
+
+def test_no_runtime_directory(monkeypatch):
+    monkeypatch.delenv("CV_RUNTIME_DIR", raising=False)
+    readiness.heartbeat("worker")
+    assert not readiness.recent("worker")
