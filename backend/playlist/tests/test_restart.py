@@ -112,3 +112,57 @@ def test_stale_history_only_reconciles_active_discovery():
     ):
         job_log.interrupt_discoveries()
     record.assert_called_once_with("old", "index_playlists", "interrupted")
+
+
+def test_revoking_a_stale_delivery_does_not_cancel_replacement():
+    discovery.reserve("c", "new")
+    request = MagicMock()
+    request.name = "index_playlists"
+    request.args = ["c"]
+    with patch.object(tasks, "record_id"):
+        request.id = "old"
+        tasks.record_revoke(request)
+        with pytest.raises(RuntimeError, match="Lost ownership"):
+            discovery.checkpoint("c", "old", next=3)
+        assert discovery.claim("c", "new")
+        request.id = "new"
+        tasks.record_revoke(request)
+    assert not discovery.prepare_restart()
+
+
+def test_history_outage_does_not_prevent_startup(caplog):
+    with patch.object(job_log, "recent", side_effect=OSError):
+        job_log.interrupt_discoveries()
+    assert "Cannot reconcile playlist job history" in caplog.text
+
+
+@pytest.mark.parametrize("stopped", [True, False])
+def test_stop_or_failed_lookup_allows_fresh_scan(stopped):
+    discovery.reserve("c", "current")
+    discovery.claim("c", "current")
+    discovery.checkpoint("c", "current", ids=["one"])
+    with patch.object(discovery, "TaskRedis") as results:
+        results.return_value.get_single.return_value = {}
+        job = discovery.prepare_restart()["c"]
+    task = worker(job)
+    task.is_stopped.return_value = stopped
+    channel = object.__new__(YoutubeChannel)
+    channel.task = task
+    channel.youtube_id = "c"
+    channel.get_from_es = MagicMock()
+    channel.json_data = {"channel_name": "demo"}
+    channel._notify_single_playlist = MagicMock()
+    channel._index_single_playlist = MagicMock(side_effect=ConnectionError)
+    execute = tasks.index_channel_playlists.run.__func__
+    with (
+        patch.object(tasks, "TaskManager"),
+        patch.object(tasks, "YoutubeChannel", return_value=channel),
+    ):
+        if stopped:
+            execute(task, "c")
+            assert task.request.cv_stopped is True
+            channel._index_single_playlist.assert_not_called()
+        else:
+            with pytest.raises(ConnectionError):
+                execute(task, "c")
+    assert not discovery.prepare_restart()

@@ -362,3 +362,57 @@ def test_archive_lookup_failure_does_not_repeat_transfer(tmp_path):
         with pytest.raises(RuntimeError, match="Unable to verify"):
             worker._run_selected(item, None)
     worker._download.assert_not_called()
+
+
+def test_startup_republishes_both_jobs_after_initialization(
+    startup, monkeypatch
+):
+    from playlist.src import discovery
+
+    monkeypatch.delenv("CV_PLEX_PULL", raising=False)
+    run = DownloadRun("old")
+    scope = {"auto_only": True, "policy_start": None}
+    assert run.start(None, None, scope=scope)
+    run.take("partial")
+    discovery.reserve("channel", "scan")
+    command = ta_startup.Command()
+    events = MagicMock()
+    for method in (
+        "_make_folders",
+        "_clear_redis_keys",
+        "_clear_dl_cache",
+        "_version_check",
+        "_index_setup",
+        "_init_app_config",
+        "_snapshot_check",
+        "_create_default_schedules",
+        "_update_schedule_tz",
+        "_set_ta_startup_time",
+    ):
+        monkeypatch.setattr(command, method, getattr(events, method))
+    with (
+        patch.object(ta_startup.Command, "skip_migrations", True),
+        patch.object(ta_startup, "TaskManager"),
+        patch.object(ta_startup, "RedisArchivist"),
+        patch.object(ta_startup, "interrupt_discoveries") as reconcile,
+        patch.object(discovery, "TaskRedis") as results,
+        patch.object(ta_startup.download_pending, "apply_async", events.queue),
+        patch.object(
+            ta_startup.index_channel_playlists, "apply_async", events.scan
+        ),
+    ):
+        results.return_value.get_single.return_value = {}
+        command.handle()
+    reconcile.assert_called_once()
+    events._clear_dl_cache.assert_called_once_with("partial")
+    events.queue.assert_called_once_with(
+        kwargs=dict(scope, single_id=None, recovered=True),
+        task_id=DownloadRun.snapshot()["job"],
+    )
+    scan = DownloadRun.snapshot(discovery.DISCOVERY)["channel"]
+    events.scan.assert_called_once_with(args=["channel"], task_id=scan["job"])
+    assert [c[0] for c in events.mock_calls[-3:]] == [
+        "_set_ta_startup_time",
+        "queue",
+        "scan",
+    ]
