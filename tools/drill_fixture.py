@@ -158,8 +158,21 @@ def seed():
         {
             "playlist_id": "PLdrill",
             "playlist_name": "Synthetic",
+            "playlist_last_refresh": 1700000000,
+            "playlist_active": True,
+            "playlist_channel": "Local fixture",
+            "playlist_channel_id": CHANNEL,
+            "playlist_subscribed": False,
+            "playlist_type": "regular",
+            "playlist_sort_order": "top",
             "playlist_entries": [
-                {"youtube_id": VIDEO, "idx": 1, "downloaded": True}
+                {
+                    "youtube_id": VIDEO,
+                    "idx": 1,
+                    "downloaded": True,
+                    "title": "Test clip",
+                    "uploader": "Local fixture",
+                }
             ],
         },
     )
@@ -211,7 +224,7 @@ def restore():
 
 
 def interrupt_migration():
-    # Leave a real replacement and a write block behind at the cutover boundary.
+    # Leave a replacement and a write block at the cutover boundary.
     from appsettings.src.index_setup import ElasticIndex, ElasticIndexWrap
     from appsettings.src.cutover import CatalogReplacement
 
@@ -313,7 +326,7 @@ def serve():
 
 
 def worker():
-    """Use the image's real Redis, startup hook, SQLite queue and Celery task."""
+    """Exercise Redis, the startup hook, SQLite queue and Celery task."""
     from django.core.management import call_command
     from download.src import yt_dlp_handler as handler
     from download.src.download_now import DownloadRun
@@ -343,7 +356,7 @@ def worker():
                 partial = Path(progress["tmpfilename"])
                 size = partial.stat().st_size
                 if not size:
-                    return  # The file object's first buffer has not flushed yet.
+                    return  # The first buffer has not flushed yet.
                 require(
                     size < progress["total_bytes"], "Expected a partial file"
                 )
@@ -444,6 +457,168 @@ def verify_stage():
     )
 
 
+def session(user):
+    """Use real URL routing and session permissions on the disposable app."""
+    from rest_framework.test import APIClient
+
+    client = APIClient(HTTP_HOST="localhost:8000")
+    client.force_login(user)
+    return client
+
+
+def private_state():
+    """Two viewers of the same video must have independent playback state."""
+    from django.contrib.auth import get_user_model
+    from playlist.models import PlaylistResume
+    from video.models import PlaybackHistory, VideoRating
+
+    accounts = get_user_model().objects
+    owner = accounts.get(name="drill")
+    viewer = accounts.create(name="viewer", is_staff=False)
+    viewer.set_unusable_password()
+    viewer.save(update_fields=["password"])
+    admin, member = session(owner), session(viewer)
+    history = "/api/video/history/"
+    progress = f"/api/video/{VIDEO}/progress/"
+    rating = f"/api/video/{VIDEO}/rating/"
+    resume = "/api/playlist/PLdrill/resume/"
+    require(
+        member.get(history).json() == {"items": [], "total": 0},
+        "Viewer inherited playback history",
+    )
+    for client, seconds, vote in ((admin, 3, "like"), (member, 6, "dislike")):
+        bookmark = dict(video=VIDEO, seconds=seconds, position=0, audio=True)
+        require(
+            client.post(resume, bookmark, format="json").status_code == 204,
+            "Cannot save private bookmark",
+        )
+        require(
+            client.post(rating, {"rating": vote}, format="json").status_code
+            == 200,
+            "Cannot save private rating",
+        )
+    require(
+        member.patch(progress).status_code == 204, "Dismiss request failed"
+    )
+    row = PlaybackHistory.objects.get(user=owner, video_id=VIDEO)
+    require(not row.dismissed, "Viewer dismissed owner's suggestion")
+    require(admin.patch(progress).status_code == 204, "Owner dismiss failed")
+    row.refresh_from_db()
+    require(row.dismissed, "Suggestion was not dismissed")
+    items = admin.get(history).json()["items"]
+    require(
+        len(items) == 1
+        and items[0]["position"] == 3
+        and items[0]["id"] == VIDEO
+        and items[0]["playlist"] == "PLdrill",
+        "Dismissal lost resume history",
+    )
+    require(
+        member.get(history).json()["total"] == 0, "Dismissal leaked history"
+    )
+    for user, seconds, vote in ((owner, 3, "like"), (viewer, 6, "dislike")):
+        mark = PlaylistResume.objects.get(user=user, playlist_id="PLdrill")
+        require(
+            mark.bookmark["seconds"] == seconds, "Bookmark crossed accounts"
+        )
+        require(
+            VideoRating.objects.get(user=user, video_id=VIDEO).rating == vote,
+            "Rating crossed accounts",
+        )
+    require(
+        member.delete(resume).status_code == 204, "Bookmark removal failed"
+    )
+    require(
+        member.post(rating, {"rating": "none"}, format="json").status_code
+        == 200,
+        "Clearing vote failed",
+    )
+    require(
+        list(PlaylistResume.objects.values_list("user_id", flat=True))
+        == [owner.pk]
+        and list(VideoRating.objects.values_list("user_id", flat=True))
+        == [owner.pk],
+        "Clearing one viewer's choices affected the other",
+    )
+
+
+def playlist_removal():
+    """Delete metadata only, leaving the linked file and other list intact."""
+    from django.contrib.auth import get_user_model
+
+    users = get_user_model().objects
+    admin, member = session(users.get(name="drill")), session(
+        users.get(name="viewer")
+    )
+    path = "/api/playlist/PLremove/"
+    index = "ta_playlist/_doc/PLremove"
+    vid = "ta_video/_doc/" + VIDEO
+    original = es(PLAYLIST).get()[0]["_source"]
+    put(index, dict(original, playlist_id="PLremove", playlist_type="regular"))
+    video_doc = es(vid).get()[0]["_source"]
+    put(vid, dict(video_doc, playlist=["PLdrill", "PLremove"]))
+    digest = checksum(TRACK)
+    require(
+        member.delete(path + "?delete_videos=true").status_code == 403,
+        "Non-admin could delete shared media",
+    )
+    require(
+        es(index).get()[1] == 200 and checksum(TRACK) == digest,
+        "Denied request changed the library",
+    )
+    require(admin.delete(path).status_code == 204, "Metadata deletion failed")
+    require(
+        es(index).get(print_error=False)[1] == 404, "Deleted playlist remains"
+    )
+    require(
+        es(PLAYLIST).get()[0]["_source"] == original, "Other playlist changed"
+    )
+    require(
+        es(vid).get()[0]["_source"] == dict(video_doc, playlist=["PLdrill"]),
+        "Playlist deletion changed unrelated video metadata",
+    )
+    require(checksum(TRACK) == digest, "Playlist deletion changed saved media")
+
+
+def verify_boundaries():
+    """Recheck private state and media after the candidate starts again."""
+    from django.contrib.auth import get_user_model
+    from video.models import PlaybackHistory, VideoRating
+
+    users = get_user_model().objects
+    owner = users.get(name="drill")
+    admin = session(owner)
+    member = session(users.get(name="viewer"))
+    path = "/api/playlist/PLdrill/?availability=1"
+    bookmark = admin.get(path).json()["resume"]
+    other = member.get(path)
+    require(
+        bookmark["video"] == VIDEO
+        and bookmark["seconds"] == 3
+        and other.status_code == 200
+        and "resume" not in other.json(),
+        "Restart lost or exposed the private bookmark",
+    )
+    require(
+        VideoRating.objects.get(video_id=VIDEO, user=owner).rating == "like"
+        and not VideoRating.objects.exclude(user=owner).exists(),
+        "Rating changed across restart",
+    )
+    row = PlaybackHistory.objects.get(user=owner, video_id=VIDEO)
+    require(row.dismissed and row.position == 3, "Resume position changed")
+    require(
+        member.get("/api/video/history/").json()["total"] == 0,
+        "History crossed accounts after restart",
+    )
+    require(
+        es("ta_playlist/_doc/PLremove").get(print_error=False)[1] == 404
+        and es("ta_video/_doc/" + VIDEO).get()[0]["_source"]["playlist"]
+        == ["PLdrill"]
+        and checksum(TRACK) == checksum(CLIP),
+        "Playlist deletion did not persist safely",
+    )
+
+
 def main():
     require(
         re.fullmatch(r"cv-drill-[a-f0-9]{20}", os.getenv("CV_DRILL", ""))
@@ -465,6 +640,9 @@ def main():
         "migration_recovery": migration_recovery,
         "worker": worker,
         "verify_downloads": verify_downloads,
+        "private_state": private_state,
+        "playlist_removal": playlist_removal,
+        "verify_boundaries": verify_boundaries,
         "rollback": verify,
     }
     actions[sys.argv[1]]()

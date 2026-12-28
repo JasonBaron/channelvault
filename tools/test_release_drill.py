@@ -63,6 +63,8 @@ def test_generation_isolation(scheduled):
             return args[args.index("--name") + 1]
         if args[:2] == ("exec", "-i") and "curl" in args:
             return '{"status":"yellow","timed_out":false}'
+        if args[0] == "exec" and args[2] == "df":
+            return "fixture 8388608 4194304 4194304 50% /data"
         if args[0] == "inspect":
             return "0"
         if args[0] == "exec" and args[-1].endswith("/ready/"):
@@ -110,6 +112,9 @@ def test_generation_isolation(scheduled):
             "verify_stage",
             "verify_downloads",
             "verify_downloads",
+            "private_state",
+            "playlist_removal",
+            "verify_boundaries",
             "rollback",
         )
     ]
@@ -167,3 +172,24 @@ def test_baseline_store_timeout():
         pytest.raises(RuntimeError, match="Baseline store"),
     ):
         driver.wait_for_baseline_store()
+
+
+@pytest.mark.parametrize(
+    ("report", "reason"),
+    [
+        ("disk 8388608 4194305 4194303 51% /data", "at least 4 GiB"),
+        ("", "Cannot read"),
+        ("bad df output", "Cannot read"),
+    ],
+)
+def test_insufficient_store_space(report, reason):
+    driver = drill.Drill()
+    driver.containers["es"] = "test-catalog"
+    with (
+        patch.object(drill, "docker", return_value=report) as run,
+        pytest.raises(RuntimeError, match=reason),
+    ):
+        driver.check_store_space()
+    run.assert_called_once_with(
+        "exec", "test-catalog", "df", "-Pk", "/usr/share/elasticsearch/data"
+    )
