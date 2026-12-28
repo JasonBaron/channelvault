@@ -63,6 +63,7 @@ class VideoDownloader(DownloaderBase):
     immediate = None
     interrupted_id = None
     recovering = False
+    resume_candidate = None
 
     def __init__(self, task=False):
         super().__init__(task)
@@ -125,6 +126,12 @@ class VideoDownloader(DownloaderBase):
         if self.immediate:
             if video := self.immediate.take(video_data["youtube_id"]):
                 return 0, self.run_followup(video), 0
+        if self.resume_candidate == video_data["youtube_id"]:
+            self.resume_candidate = None
+            if self._already_archived(video_data):
+                self._delete_from_pending(video_data["youtube_id"])
+                record(self.task, "saved", item=video_data["youtube_id"])
+                return 1, 0, 0
         result = self._download(video_data, observed)
         if result is None:
             return 0, 0, 0
@@ -180,6 +187,8 @@ class VideoDownloader(DownloaderBase):
         if not path.is_file():
             return False
         result, status = ElasticWrap(f"ta_video/_doc/{vid}").get()
+        if status not in (200, 404):
+            raise RuntimeError("Unable to verify the archived video")
         video = result.get("_source", {})
         return (
             status == 200
@@ -330,6 +339,14 @@ class VideoDownloader(DownloaderBase):
         self.rotating = order["enabled"]
         state = scheduled.read()
         self.order_revision = state["revision"]
+        if self.resume_candidate:
+            # Preserve the partial transfer only if it is still eligible.
+            match = channel_order.pick(
+                query, [{"ids": {"values": [self.resume_candidate]}}], []
+            )
+            if match:
+                return match
+            self.resume_candidate = None
         return scheduled.next_item(query, order, state)
 
     def _progress_hook(self, response):

@@ -49,6 +49,7 @@ STAGES = {
     "scanned": "Finished URL",
     "pacing": "Scheduled pause",
     "manual": "Download now requested",
+    "queue_restored": "Restored download queue after restart",
     "restored": "Restored Download now after restart",
     "gone": "Video no longer pending",
     "excluded": "Skipped deleted video",
@@ -369,3 +370,18 @@ def recent(selected):
     _add_titles(events)
     jobs = [row for row in result if row]
     return {"jobs": jobs, "events": events}
+
+
+def interrupt_discoveries():
+    """Older builds started indexing without a Celery pending record."""
+    try:
+        jobs = recent(None)["jobs"]
+    except (redis.RedisError, OSError):
+        LOGGER.warning("Cannot reconcile playlist job history")
+        return
+    for job in jobs:
+        if (
+            job.get("title") == TASK_CONFIG["index_playlists"]["title"]
+            and job.get("status") == "active"
+        ):
+            record_id(job.get("id"), "index_playlists", "interrupted")

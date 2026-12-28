@@ -6,6 +6,8 @@ Functionality:
 - handle task locking
 """
 
+from uuid import uuid4
+
 from appsettings.src.backup import ElasticBackup
 from appsettings.src.config import ReleaseVersion
 from appsettings.src.filesystem import Scanner
@@ -28,6 +30,7 @@ from download.src.subscriptions import (
 from download.src.thumbnails import ThumbValidator
 from download.src.verification import VerificationGate, VerificationRequired
 from download.src.yt_dlp_handler import VideoDownloader
+from playlist.src import discovery
 from task.src.job_log import record, record_id
 from task.src.notify import Notifications
 from task.src.task_config import TASK_CONFIG
@@ -41,6 +44,8 @@ def record_revoke(request=None, **kwargs):
     if request:
         if request.name == "download_pending":
             DownloadRun(request.id).release(cancel=True)
+        if request.name == "index_playlists" and request.args:
+            discovery.release(request.args[0], request.id)
         record_id(request.id, request.name, "cancelled")
 
 
@@ -209,7 +214,12 @@ def download_pending(
 ):
     """Use the same worker for scheduled and immediate downloads."""
     run = DownloadRun(self.request.id)
-    if not run.start(single_id, followups, resume):
+    scope = None
+    if single_id is None:
+        scope = {"auto_only": auto_only, "policy_start": policy_start}
+    if not run.start(
+        single_id, followups, resume, scope=scope, recovered=recovered
+    ):
         self.request.cv_skipped = True
         self.send_progress(["Download Queue is already running."])
         return None
@@ -253,7 +263,11 @@ def _run_downloads(
     downloader = VideoDownloader(task=task)
     downloader.immediate = run
     if recovered:
-        record(task, "restored", item=single_id)
+        if single_id is None:
+            downloader.resume_candidate = run.interrupted
+            record(task, "queue_restored", item=run.interrupted or "")
+        else:
+            record(task, "restored", item=single_id)
         downloader.recovering = True
     downloaded = failed = 0
     try:
@@ -553,11 +567,34 @@ def channel_inventory(self, channel):
         )
 
 
+def request_discovery(channel_id):
+    job = str(uuid4())
+    owner = discovery.reserve(channel_id, job)
+    if owner == job:
+        try:
+            index_channel_playlists.apply_async(args=[channel_id], task_id=job)
+        except Exception:
+            discovery.release(channel_id, job)
+            raise
+    return owner
+
+
 @shared_task(bind=True, name="index_playlists", base=BaseTask)
 def index_channel_playlists(self, channel_id):
     """add all playlists of channel to index"""
-    channel = YoutubeChannel(channel_id, task=self)
-    channel.index_channel_playlists()
+    job = self.request.id
+    state = discovery.claim(channel_id, job)
+    if not state:
+        self.request.cv_skipped = True
+        return
+    try:
+        TaskManager().init(self)
+        channel = YoutubeChannel(channel_id, task=self)
+        channel.index_channel_playlists(state)
+    except Exception:
+        discovery.release(channel_id, job)
+        raise
+    discovery.release(channel_id, job)
 
 
 @shared_task(name="version_check")
