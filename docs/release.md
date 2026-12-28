@@ -12,7 +12,7 @@ Download the `installer-<build ID>` artifact from that run and extract the Actio
 
 ### Verify the quality report
 
-Compare the analyzed revision with the candidate SHA. The Python and lint workflows upload `backend-coverage` (Cobertura XML) and `frontend-coverage` (LCOV). Import both from successful runs for the same commit. Verify that file paths resolve and review the actual gate conditions. The Node tests exercise TypeScript helpers. React components still need browser testing.
+Compare the analyzed revision with the candidate SHA. The Python and lint workflows upload `backend-coverage` (Cobertura XML) and `frontend-coverage` (LCOV). Import both from successful runs for the same commit. Verify that file paths resolve and review the actual gate conditions. The lint workflow also runs headless Chrome against the production frontend with synthetic media. To repeat locally, install Chrome and FFmpeg, then run `cd frontend && npm ci && npm run build && node --test tests/browser/playback.mjs`. This checks native and enhanced controls on reload, selection, close and two tabs. Test real media through the reverse proxy separately.
 
 Review security and high reliability findings before publication. Direct Uvicorn startup defaults to loopback. The image sets `TA_BIND_HOST=0.0.0.0` inside the container so Docker port forwarding works. The default host binding is loopback. Verify the published address with `docker compose port tubearchivist 8000` and review any shared Docker networks and reverse proxy access separately. Avoid host networking for this configuration.
 

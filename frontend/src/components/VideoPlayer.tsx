@@ -197,30 +197,6 @@ const VideoPlayer = ({
     };
   });
 
-  // A cached source may already have metadata when Suspense commits the player.
-  const attachPlayer = useCallback(
-    (element: HTMLVideoElement | null) => {
-      const previous = videoRef.current;
-      videoRef.current = element;
-      // Some player wrappers detach refs with null instead of calling cleanup.
-      if (previous && previous !== element) pauseIfRemoved(previous);
-      if (!element) return;
-      element.volume = preferences.volume;
-      const onReady = () => {
-        element.playbackRate = preferences.rate;
-        setReady(true);
-      };
-      if (element.readyState >= HTMLMediaElement.HAVE_METADATA) onReady();
-      else element.addEventListener('loadedmetadata', onReady, { once: true });
-      return () => {
-        element.removeEventListener('loadedmetadata', onReady);
-        pauseIfRemoved(element);
-        if (videoRef.current === element) videoRef.current = null;
-      };
-    },
-    [preferences],
-  );
-
   const [searchParams] = useSearchParams();
   const searchParamVideoProgress = searchParams.get('t');
 
@@ -270,6 +246,34 @@ const VideoPlayer = ({
   if (searchParamVideoProgress !== null) {
     videoSrcProgress = searchParamVideoProgress;
   }
+
+  // A suspended render can start an autoplaying <source> before React commits
+  // the video. Bind media only once the player can receive playback events.
+  const initialSource = `${audioSource ?? getApiUrl() + videoUrl}#t=${videoSrcProgress}`;
+  const attachPlayer = useCallback(
+    (element: HTMLVideoElement | null) => {
+      const previous = videoRef.current;
+      videoRef.current = element;
+      // Some player wrappers detach refs with null instead of calling cleanup.
+      if (previous && previous !== element) pauseIfRemoved(previous);
+      if (!element) return;
+      element.volume = preferences.volume;
+      // Reattaching a ref must not overwrite a live audio-only switch or seek.
+      if (!element.hasAttribute('src')) element.src = initialSource;
+      const onReady = () => {
+        element.playbackRate = preferences.rate;
+        setReady(true);
+      };
+      if (element.readyState >= HTMLMediaElement.HAVE_METADATA) onReady();
+      else element.addEventListener('loadedmetadata', onReady, { once: true });
+      return () => {
+        element.removeEventListener('loadedmetadata', onReady);
+        pauseIfRemoved(element);
+        if (videoRef.current === element) videoRef.current = null;
+      };
+    },
+    [initialSource, preferences],
+  );
 
   const infoDialog = (content: string) => {
     setInfoDialogContent(content);
@@ -543,11 +547,6 @@ const VideoPlayer = ({
             muted={isMuted}
             crossOrigin="use-credentials"
           >
-            <source
-              src={`${audioSource ?? getApiUrl() + videoUrl}#t=${videoSrcProgress}`}
-              type={audioSource ? undefined : 'video/mp4'}
-              id="video-source"
-            />
             {!audioSource && videoSubtitles && <Subtitles subtitles={videoSubtitles} />}
           </PlaybackSurface>
           {(canListen || !!video.chapters?.length) && !isTheaterMode && (

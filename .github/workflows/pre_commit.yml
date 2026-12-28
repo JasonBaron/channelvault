@@ -61,6 +61,15 @@ jobs:
           grep -q '^SF:frontend/src/' lcov.info
           npm run build
 
+      - name: Check Chrome playback across tabs and page reloads
+        working-directory: frontend
+        run: |
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          node --test tests/browser/playback.mjs
+
       - name: Upload TypeScript coverage
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
