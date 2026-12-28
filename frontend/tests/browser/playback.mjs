@@ -70,7 +70,7 @@ const files = new Map(
 const ffmpeg = ['/usr/bin/ffmpeg', '/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg'].find(
   existsSync,
 );
-assert.ok(ffmpeg, 'Install FFmpeg with the system package manager or Homebrew');
+if (!ffmpeg) throw new Error('Install FFmpeg with the system package manager or Homebrew');
 const clip = execFileSync(
   ffmpeg,
   [
