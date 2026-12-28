@@ -16,10 +16,14 @@ from common.serializers import (
     RefreshResponseSerializer,
     WatchedDataSerializer,
 )
+from common.src.readiness import checks
 from common.src.searching import SearchForm, SearchUnavailable
 from common.src.ta_redis import RedisArchivist
 from common.src.watched import WatchState
 from common.views_base import AdminOnly, ApiBaseView
+from django.http import JsonResponse
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_safe
 from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -245,3 +249,11 @@ class HealthCheck(APIView):
     def get(self, request):
         """health check, no auth needed"""
         return Response("OK", status=200)
+
+
+@never_cache
+@require_safe
+def readiness(request):
+    """Keep the probe independent of authentication and session storage."""
+    result = checks()
+    return JsonResponse(result, status=200 if all(result.values()) else 503)

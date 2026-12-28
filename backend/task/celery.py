@@ -3,6 +3,7 @@
 import os
 
 from celery import Celery
+from celery.signals import heartbeat_sent
 from common.src.env_settings import EnvironmentSettings
 
 
@@ -26,3 +27,11 @@ app.config_from_object(
 )
 app.autodiscover_tasks()
 app.conf.timezone = EnvironmentSettings.TZ
+
+
+@heartbeat_sent.connect
+def worker_heartbeat(**_):
+    """A stalled worker must eventually fail readiness."""
+    from common.src.readiness import heartbeat
+
+    heartbeat("worker")

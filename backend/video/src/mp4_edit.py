@@ -6,8 +6,8 @@ import shutil
 import stat
 import subprocess
 from contextlib import contextmanager
-from tempfile import NamedTemporaryFile
 
+from common.src.staging import stage_file
 from mutagen.mp4 import MP4
 
 
@@ -56,11 +56,7 @@ def edit_mp4(path):
     if not stat.S_ISREG(original.st_mode):
         raise ValueError("Expected a regular MP4")
     before = _streams(path)
-    with NamedTemporaryFile(
-        dir=path.parent, prefix=".cv-embed-", suffix=".part", delete=False
-    ) as tmp:
-        staged = tmp.name
-    try:
+    with stage_file(path.parent, "embed") as staged:
         shutil.copy2(path, staged)
         video = MP4(staged)
         yield video
@@ -78,6 +74,3 @@ def edit_mp4(path):
         if _identity(original) != _identity(path.lstat()):
             raise ValueError("Media changed during embedding")
         os.replace(staged, path)
-    finally:
-        if os.path.exists(staged):
-            os.unlink(staged)

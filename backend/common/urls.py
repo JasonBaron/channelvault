@@ -4,6 +4,7 @@ from common import views
 from django.urls import path
 
 urlpatterns = [
+    path("ready/", views.readiness, name="api-ready"),
     path("ping/", views.PingView.as_view(), name="ping"),
     path(
         "refresh/",

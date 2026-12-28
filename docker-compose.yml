@@ -5,6 +5,7 @@ services:
     image: "${CHANNELVAULT_IMAGE:-ghcr.io/jasonbaron/channelvault:main}"
     pull_policy: "${CHANNELVAULT_PULL_POLICY:-missing}"
     restart: unless-stopped
+    stop_grace_period: 75s
     ports:
       - "${CHANNELVAULT_BIND:-127.0.0.1}:${CHANNELVAULT_PORT:-8000}:8000"
     environment:

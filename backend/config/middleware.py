@@ -25,6 +25,7 @@ class StartTimeMiddleware:
                     "/api/stats/performance/",
                     "/api/notification/",
                     "/api/health/",
+                    "/api/ready/",
                 )
             )
             and getattr(request, "user", None)
