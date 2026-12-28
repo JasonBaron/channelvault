@@ -62,7 +62,7 @@ def exercise():
         return ElasticWrap("ta_video/_doc/test").get()[0]["_source"]["title"]
 
     setup = ElasticIndexWrap()
-    setup.create_all_blank()
+    setup.setup()
     put("ta_video/_doc/test?refresh=true", {"title": "before"})
     snap = ElasticSnapshot()
     put(
@@ -161,6 +161,23 @@ def exercise():
     put("ta_video/_doc/test?refresh=true", {"title": "recovered"})
     assert title() == "recovered" and callbacks
     print("Interrupted write block recovery passed")
+
+    # A legacy upgrade could lose the alias between delete and add.
+    client.delete(
+        base + f"/{previous}/_alias/ta_video", timeout=10
+    ).raise_for_status()
+    for _ in range(2):
+        try:
+            setup.setup()
+        except ValueError as exc:
+            assert "Missing live alias ta_video" in str(exc)
+        else:
+            raise AssertionError("Startup hid the remaining generations")
+        assert resolve("ta_video") is None
+    put(f"{previous}/_alias/ta_video", {})
+    setup.setup()
+    assert title() == "recovered"
+    print("Missing alias guard and manual recovery passed")
 
 
 if __name__ == "__main__":
