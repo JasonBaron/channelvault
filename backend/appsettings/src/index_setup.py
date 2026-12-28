@@ -7,7 +7,7 @@ functionality:
 
 from enum import Enum, auto
 
-from appsettings.src.cutover import CatalogReplacement, checked, count
+from appsettings.src.cutover import CatalogReplacement, checked, count, resolve
 from common.src.es_connect import ElasticWrap
 from common.src.helper import get_mapping
 from deepdiff import DeepDiff
@@ -306,15 +306,32 @@ class ElasticIndexWrap:
 
     def setup(self):
         """setup elastic index, run at startup"""
-        # Recover persisted write blocks even if no new migration is due.
+        # Check every namespace before creating or migrating any indexes.
+        # Recover our write blocks first, under the same maintenance lock.
+        self._prepare_catalog()
+        self._update_mappings()
+
+    def _prepare_catalog(self):
+        """Only initialize genuinely new indexes."""
         with CatalogReplacement([]).exclusive():
-            pass
+            missing = []
+            for index in self.index_config:
+                name = "ta_" + index["index_name"]
+                if resolve(name) is None:
+                    self._check_versions(name)
+                    missing.append(index)
+            for index in missing:
+                ElasticIndex(*self._config_split(index)).create_blank()
+
+    def _update_mappings(self):
+        """Validate mappings after releasing the startup lock."""
         for index in self.index_config:
             index_name, expected_map, expected_set = self._config_split(index)
             handler = ElasticIndex(index_name, expected_map, expected_set)
             if not handler.exists:
-                handler.create_blank()
-                continue
+                raise ValueError(
+                    f"Index vanished during setup: ta_{index_name}"
+                )
 
             action, removed_fields = handler.validate()
             if action == MappingAction.REINDEX:
@@ -332,6 +349,22 @@ class ElasticIndexWrap:
                 )
             else:
                 print(f"[ta_{index_name}] index status is as expected.")
+
+    @staticmethod
+    def _check_versions(name):
+        """Never mask generations left behind by an interrupted upgrade."""
+        path = (
+            f"{name}_v*/_settings?expand_wildcards=all&allow_no_indices=true"
+        )
+        result = ElasticWrap(path).get()
+        if not isinstance(result[0], dict):
+            raise ValueError(f"Invalid version lookup for {name}")
+        versions = checked(result)
+        if versions:
+            raise ValueError(
+                f"Missing live alias {name} with existing versions. "
+                "Verify the catalog and recover its alias before restarting."
+            )
 
     def reset(self):
         """reset all indexes to blank"""

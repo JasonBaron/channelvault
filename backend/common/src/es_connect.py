@@ -46,6 +46,7 @@ _FIXED = frozenset(
 )
 _INDEX = r"ta_[a-z0-9_]+"
 _ROUTES = (
+    rf"{_INDEX}_v\*/_settings\?expand_wildcards=all&allow_no_indices=true",
     r"ta_config/_update/notify\?if_seq_no=[0-9]+&if_primary_term=[0-9]+",
     rf"{_INDEX}(?:,{_INDEX})*/_(?:search/?|pit\?keep_alive=[1-9][0-9]*m)",
     rf"{_INDEX}(?:/_(?:alias|count|mapping|refresh|block/write|settings))?",

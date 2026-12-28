@@ -41,3 +41,7 @@ For a restore, stop other writers first. Changes made after the backup can disap
 Allow space for the live indexes, staged replacements and a safety copy of any original unversioned index. A migration briefly blocks writes while copying. Logs identify retained generations by physical index name. Failed attempts can also leave staging indexes. Verify the active aliases, counts, search results and an independent backup before considering cleanup. Never delete indexes by wildcard. These operations cover Elasticsearch only. Keep matching media, cache, keys and Redis backups.
 
 Optional metadata embedding needs free space for a second copy of each MP4 being processed. A killed process may leave a hidden `.cv-embed-*.part` file beside the original. Check that no job is using it before removing it.
+
+### Startup reports a missing live alias
+
+If a catalog name such as `ta_video` is missing but versioned indexes remain, startup stops before creating blank indexes. Keep writers stopped. Verify the Elasticsearch cluster and mounts, then check the retained versions against the last known good counts, sample IDs and backup. An interrupted copy can be incomplete and version numbers do not imply creation order. Restore a verified backup in isolation if you cannot establish which generation is complete. Once the correct alias has been recovered, restart and repeat the checks above.
