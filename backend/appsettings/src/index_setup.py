@@ -7,6 +7,7 @@ functionality:
 
 from enum import Enum, auto
 
+from appsettings.src.cutover import CatalogReplacement, checked, count
 from common.src.es_connect import ElasticWrap
 from common.src.helper import get_mapping
 from deepdiff import DeepDiff
@@ -52,6 +53,8 @@ class ElasticIndex:
     def index_exists(self):
         """check if index already exists and return mapping if it does"""
         response, status_code = ElasticWrap(self.index_namespace).get()
+        if status_code not in (200, 404):
+            raise ValueError("Index lookup failed")
         exists = status_code == 200
         if not exists:
             return False, False
@@ -75,8 +78,8 @@ class ElasticIndex:
         if not alias_name:
             return None
 
-        version_str = alias_name[0].lstrip(f"{self.index_namespace}_v")
-        if not version_str:
+        version_str = alias_name[0].removeprefix(f"{self.index_namespace}_v")
+        if version_str == self.index_namespace:
             # is initial version
             return None
 
@@ -198,14 +201,16 @@ class ElasticIndex:
     def rebuild_index(self, removed_fields: set[str]):
         """rebuild with new mapping"""
         print(f"[{self.index_namespace}] applying new mappings to index")
-        current_version = self.get_current_version()
-
-        new_version = current_version + 1 if current_version else 2
-
-        self.create_blank(new_version=new_version)
-        self.reindex(new_version=new_version, removed_fields=removed_fields)
-        self.delete_index(by_version=current_version)
-        self.create_alias(new_version=new_version)
+        name = self.index_namespace
+        with CatalogReplacement([name]).exclusive() as change:
+            source = change.sources[name]
+            if not source:
+                raise ValueError("Missing source index")
+            self.create_blank(new_version=change.version)
+            change.freeze(source)
+            total = count(source)
+            self.reindex(change.version, removed_fields, total)
+            change.publish({name: total})
 
     def delete_index(self, by_version: int | None):
         """delete index passed as argument"""
@@ -239,11 +244,11 @@ class ElasticIndex:
             print(f"[{path}] creat new blank index with data: {data}")
 
         response, status_code = ElasticWrap(path).put(data)
-        if status_code not in [200, 201]:
+        if status_code not in [200, 201] or not response.get("acknowledged"):
             print(f"{status_code}: {response}")
             raise ValueError(f"create blank index {path} failed")
 
-    def reindex(self, new_version: int, removed_fields: set[str]):
+    def reindex(self, new_version: int, removed_fields: set[str], total: int):
         """reindex to versioned new index after creating"""
         source = self.index_namespace
         dest = f"{self.index_namespace}_v{new_version}"
@@ -265,40 +270,14 @@ class ElasticIndex:
             print(f"send data: {data}")
 
         path = "_reindex?refresh=true"
-        response, status_code = ElasticWrap(path).post(data=data)
-        if status_code not in [200, 201]:
-            print(f"{status_code}: {response}")
-            raise ValueError("reindex failed failed")
-
-    def create_alias(self, new_version: int):
-        """create aliast for moved index"""
-        index_new = f"{self.index_namespace}_v{new_version}"
-        index_old = None
-
-        data: dict = {
-            "actions": [
-                {
-                    "add": {
-                        "index": index_new,
-                        "alias": self.index_namespace,
-                        "is_write_index": True,
-                    },
-                },
-            ]
-        }
-
-        message = f"create new alias {index_new}"
-        if index_old:
-            message += f", remove old alias {index_old}"
-
-        print(f"[{self.index_namespace}] {message}")
-        if settings.DEBUG:
-            print(f"create alias with data: {data}")
-
-        response, status_code = ElasticWrap("_aliases").post(data=data)
-        if status_code not in [200, 201]:
-            print(f"{status_code}: {response}")
-            raise ValueError("alias update failed")
+        response = checked(ElasticWrap(path).post(data=data))
+        if (
+            response.get("total") != total
+            or response.get("created") != total
+            or response.get("version_conflicts") != 0
+            or response.get("failures") != []
+        ):
+            raise ValueError("Incomplete reindex")
 
     def mapping_update(self):
         """simple mapping update only, use migrations for defaults"""
@@ -327,6 +306,9 @@ class ElasticIndexWrap:
 
     def setup(self):
         """setup elastic index, run at startup"""
+        # Recover persisted write blocks even if no new migration is due.
+        with CatalogReplacement([]).exclusive():
+            pass
         for index in self.index_config:
             index_name, expected_map, expected_set = self._config_split(index)
             handler = ElasticIndex(index_name, expected_map, expected_set)
