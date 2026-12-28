@@ -1,5 +1,8 @@
 """all API views for video endpoints"""
 
+import re
+
+from common.channel_choices import ChannelChoicesView
 from common.serializers import ErrorResponseSerializer
 from common.src.helper import calc_is_watched
 from common.src.ta_redis import RedisArchivist
@@ -8,10 +11,13 @@ from common.views_base import AdminWriteOnly, ApiBaseView
 from drf_spectacular.utils import OpenApiResponse, extend_schema
 from playlist.src.index import YoutubePlaylist
 from rest_framework.response import Response
+from video.history import playlist_sources, record
+from video.models import PlaybackHistory, PlexPlayback, VideoRating
 from video.serializers import (
     CommentItemSerializer,
     PlayerSerializer,
     PlaylistNavItemSerializer,
+    RatingSerializer,
     VideoDetailSerializer,
     VideoListQuerySerializer,
     VideoListSerializer,
@@ -23,12 +29,21 @@ from video.src.index import YoutubeVideo
 from video.src.query_building import QueryBuilder
 
 
+class VideoChannelsView(ChannelChoicesView):
+    """Channels represented in the saved video library."""
+
+    index = "ta_video"
+    id_field = "channel.channel_id"
+    name_field = "channel.channel_name"
+    date_field = "date_downloaded"
+
+
 class VideoApiListView(ApiBaseView):
     """resolves to /api/video/
     GET: returns list of videos
     params:
     - playlist:str=<playlist-id>
-    - channel:str=<channel-id>
+    - channel:str=<channel-id> (repeat for multiple channels)
     - watch:enum=watched|unwatched|continue
     - sort:enum=published|downloaded|views|likes|duration|filesize
     - order:enum=asc|desc
@@ -54,13 +69,22 @@ class VideoApiListView(ApiBaseView):
         validated_query = query_serializer.validated_data
 
         data = QueryBuilder(request.user.id, **validated_query).build_data()
-        if data == {"query": {"bool": {"must": [None]}}}:
+        if None in data["query"]["bool"]["must"]:
             # skip empty lookup
             return Response([])
 
         self.data = data
         self.get_document_list(request, progress_match=request.user.id)
 
+        if validated_query.get("watch") == "continue":
+            rows = self.response["data"]
+            sources = playlist_sources(
+                request.user, [r["youtube_id"] for r in rows]
+            )
+            for row in rows:
+                row["player"]["resume_playlist"] = sources.get(
+                    row["youtube_id"], ""
+                )
         response_serializer = VideoListSerializer(self.response)
 
         return Response(response_serializer.data)
@@ -97,6 +121,17 @@ class VideoApiView(ApiBaseView):
             video["preview_url"] = (
                 f"/api/video/{video_id}/preview/{key}/track.vtt"
             )
+        video["my_rating"] = (
+            VideoRating.objects.filter(user=request.user, video_id=video_id)
+            .values_list("rating", flat=True)
+            .first()
+            or PlexPlayback.objects.filter(
+                user=request.user, video_id=video_id, ignore_vote=False
+            )
+            .values_list("rating", flat=True)
+            .first()
+            or "none"
+        )
         serializer = VideoDetailSerializer(video)
         return Response(serializer.data)
 
@@ -109,10 +144,11 @@ class VideoApiView(ApiBaseView):
         }
     )
     def delete(self, request, video_id):
-        # pylint: disable=unused-argument
-        """delete video"""
+        """Delete the video and exclude it unless allow_redownload=true."""
         try:
-            YoutubeVideo(video_id).delete_media_file()
+            YoutubeVideo(video_id).delete_media_file(
+                exclude=request.query_params.get("allow_redownload") != "true"
+            )
         except FileNotFoundError:
             error = ErrorResponseSerializer({"error": "video not found"})
             return Response(error.data, status=404)
@@ -132,7 +168,8 @@ class VideoCommentView(ApiBaseView):
         responses={
             200: CommentItemSerializer(),
             404: OpenApiResponse(
-                ErrorResponseSerializer(), description="video not found"
+                ErrorResponseSerializer(),
+                description="No indexed comments for this video.",
             ),
         }
     )
@@ -141,7 +178,9 @@ class VideoCommentView(ApiBaseView):
         # pylint: disable=unused-argument
         self.get_document(video_id)
         if self.status_code == 404:
-            error = ErrorResponseSerializer({"error": "video not found"})
+            error = ErrorResponseSerializer(
+                {"error": "No indexed comments for this video."}
+            )
             return Response(error.data, status=404)
 
         serializer = CommentItemSerializer(self.response, many=True)
@@ -241,9 +280,40 @@ class VideoProgressView(ApiBaseView):
         if position > 5:
             redis_con.set_message(key, current_progress, expire=expire)
 
+        if position > 5 or validated_data["ended"]:
+            record(
+                request.user,
+                video_id,
+                position,
+                validated_data["ended"]
+                or calc_is_watched(current_progress["duration"], position),
+                validated_data["playlist_id"],
+            )
         response_serializer = PlayerSerializer(current_progress)
 
         return Response(response_serializer.data)
+
+    @extend_schema(request=None, responses={204: None})
+    def patch(self, request, video_id):
+        """Hide only the suggestion. Never delete progress or bookmarks."""
+        key = self._get_key(request.user.id, video_id)
+        progress = RedisArchivist().get_message_dict(key)
+        if not progress or progress.get("watched"):
+            return Response(status=204)
+        source = playlist_sources(request.user, [video_id]).get(video_id, "")
+        row, created = PlaybackHistory.objects.get_or_create(
+            user=request.user,
+            video_id=video_id,
+            defaults={
+                "dismissed": True,
+                "position": progress["position"],
+                "playlist_id": source,
+            },
+        )
+        if not created:
+            row.dismissed = True
+            row.save(update_fields=["dismissed"])
+        return Response(status=204)
 
     def _check_watched(self, request, video_id, current_progress) -> bool:
         """check watched state"""
@@ -297,3 +367,28 @@ class VideoSimilarView(ApiBaseView):
         self.get_document_list(request, pagination=False)
         serializer = VideoSerializer(self.response["data"], many=True)
         return Response(serializer.data)
+
+
+class VideoRatingView(ApiBaseView):
+    """Save or clear a private rating for the authenticated account."""
+
+    @extend_schema(request=RatingSerializer, responses={200: RatingSerializer})
+    def post(self, request, video_id):
+        data = RatingSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        if not re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id):
+            return Response({"error": "Invalid video ID."}, status=400)
+        rating = data.validated_data["rating"]
+        key = {"user": request.user, "video_id": video_id}
+        if rating == "none":
+            PlexPlayback.objects.filter(**key).update(ignore_vote=True)
+            VideoRating.objects.filter(**key).delete()
+        else:
+            from video.src.comments import video_fields
+
+            if not video_fields(video_id):
+                return Response({"error": "Video not found."}, status=404)
+            VideoRating.objects.update_or_create(
+                **key, defaults={"rating": rating}
+            )
+        return Response(data.data)

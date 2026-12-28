@@ -203,7 +203,6 @@ const GoogleCast = ({ video, setRefresh, onWatchStateChanged }: GoogleCastProps)
   }, [video?.media_url, video?.subtitles, video?.title, video?.vid_thumb_url]);
 
   useEffect(() => {
-    console.log('isConnected', isConnected);
     if (isConnected) {
       startPlayback();
     }

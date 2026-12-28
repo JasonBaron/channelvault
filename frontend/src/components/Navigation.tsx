@@ -1,13 +1,23 @@
 import { useEffect, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import Routes from '../configuration/routes/RouteList';
+import { ActivityButton, ActivityDialog } from './ActivityPanel';
+import { sidebarItems, type SidebarOrder, type SidebarId } from '../functions/sidebarOrder';
 import NavigationItem from './NavigationItem';
 import logOut from '../api/actions/logOut';
 import useIsAdmin from '../functions/useIsAdmin';
 import VaultIcon from './VaultIcon';
 import { channelVaultBuild } from '../configuration/build';
 
-const Navigation = ({ collapsed, toggle }: { collapsed: boolean; toggle: () => void }) => {
+const Navigation = ({
+  order,
+  collapsed,
+  toggle,
+}: {
+  order: SidebarOrder;
+  collapsed: boolean;
+  toggle: () => void;
+}) => {
   const isAdmin = useIsAdmin();
   const navigate = useNavigate();
   const drawer = useRef<HTMLDialogElement>(null);
@@ -26,23 +36,17 @@ const Navigation = ({ collapsed, toggle }: { collapsed: boolean; toggle: () => v
     </Link>
   );
 
-  const links = (
+  const link = (id: SidebarId) => (
+    <NavigationItem key={id} {...sidebarItems[id]} navigateTo={Routes[id]} />
+  );
+  const links = (desktop: boolean) => (
     <nav aria-label="Main">
       <h2>Browse</h2>
-      <NavigationItem label="Library" icon="library" navigateTo={Routes.Home} />
-      <NavigationItem label="Channels" icon="channels" navigateTo={Routes.Channels} />
-      <NavigationItem label="Playlists" icon="playlists" navigateTo={Routes.Playlists} />
-      <NavigationItem label="Search" icon="search" navigateTo={Routes.Search} />
+      {order.Browse.map(link)}
       <h2>Manage</h2>
-      {isAdmin && (
-        <>
-          <NavigationItem label="Downloads" icon="downloads" navigateTo={Routes.Downloads} />
-          <NavigationItem label="Processing" icon="processing" navigateTo={Routes.Processing} />
-          <NavigationItem label="Schedule" icon="schedule" navigateTo={Routes.SettingsScheduling} />
-        </>
-      )}
-      <NavigationItem label="Settings" icon="settings" navigateTo={Routes.SettingsDashboard} end />
+      {order.Manage.filter(id => isAdmin || id === 'SettingsUser').map(link)}
       <div className="cv-spacer" />
+      {desktop && <ActivityButton />}
       <Link to={Routes.About} title="About ChannelVault" className="cv-version">
         <span>Build {channelVaultBuild}</span>
       </Link>
@@ -75,7 +79,7 @@ const Navigation = ({ collapsed, toggle }: { collapsed: boolean; toggle: () => v
             <VaultIcon name="panel" />
           </button>
         </div>
-        {links}
+        {links(true)}
       </aside>
       <div className="cv-mobile">
         <button
@@ -87,7 +91,9 @@ const Navigation = ({ collapsed, toggle }: { collapsed: boolean; toggle: () => v
           <VaultIcon name="menu" />
         </button>
         {brand}
+        <ActivityButton />
       </div>
+      <ActivityDialog />
       <dialog
         className="cv-drawer"
         ref={drawer}
@@ -104,7 +110,7 @@ const Navigation = ({ collapsed, toggle }: { collapsed: boolean; toggle: () => v
               <VaultIcon name="close" />
             </button>
           </div>
-          {links}
+          {links(false)}
         </div>
       </dialog>
     </>

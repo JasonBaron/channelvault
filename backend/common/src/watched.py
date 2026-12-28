@@ -30,14 +30,25 @@ class WatchState:
 
         if url_type == "channel":
             self.reset_channel_progress()
+        playlist_ids = None
         if url_type == "playlist":
-            self.reset_playlist_progress()
+            playlist_ids = self.reset_playlist_progress()
+            if not playlist_ids:
+                return
 
         self._add_pipeline()
         path = f"ta_video/_update_by_query?pipeline=watch_{self.youtube_id}"
-        data = self._build_update_data(url_type)
-        _, _ = ElasticWrap(path).post(data)
-        self._delete_pipeline()
+        data = self._build_update_data(playlist_ids)
+        try:
+            result, code = ElasticWrap(path + "&refresh=true").post(data)
+            if (
+                code != 200
+                or result.get("failures")
+                or result.get("timed_out")
+            ):
+                raise ValueError("Failed to update watched status")
+        finally:
+            self._delete_pipeline()
 
     def _dedect_type(self):
         """find youtube id type"""
@@ -47,7 +58,8 @@ class WatchState:
 
     def change_vid_state(self):
         """change watched state of video"""
-        path = f"ta_video/_update/{self.youtube_id}"
+        # The lists reload from search immediately after the toggle returns.
+        path = f"ta_video/_update/{self.youtube_id}?refresh=true"
         data = {"doc": {"player": {"watched": self.is_watched}}}
         if self.is_watched:
             data["doc"]["player"]["watched_date"] = self.stamp
@@ -70,11 +82,21 @@ class WatchState:
         """reset playlist progress positions"""
         from playlist.src.index import YoutubePlaylist
 
-        videos = YoutubePlaylist(self.youtube_id).get_playlist_videos()
-        video_ids = [i["youtube_id"] for i in videos]
-        self._reset_list(video_ids)
+        playlist = YoutubePlaylist(self.youtube_id)
+        playlist.get_from_es()
+        if not playlist.json_data:
+            return []
+        ids = list(
+            dict.fromkeys(
+                r["youtube_id"]
+                for r in playlist.json_data["playlist_entries"]
+                if r.get("youtube_id")
+            )
+        )
+        self._reset_list(set(ids))
+        return ids
 
-    def _reset_list(self, video_ids: list[str]):
+    def _reset_list(self, video_ids: list[str] | set[str]):
         """reset list of video ids"""
         redis_con = RedisArchivist()
         all_ids = redis_con.list_keys(f"{self.user_id}:progress")
@@ -83,19 +105,18 @@ class WatchState:
             if video_id in video_ids:
                 redis_con.del_message(progress_id)
 
-    def _build_update_data(self, url_type):
-        """build update by query data based on url_type"""
-        term_key_map = {
-            "channel": "channel.channel_id",
-            "playlist": "playlist.keyword",
-        }
-        term_key = term_key_map.get(url_type)
-
+    def _build_update_data(self, playlist_ids):
+        """Use the same playlist snapshot for progress and watched state."""
+        scope = (
+            {"ids": {"values": playlist_ids}}
+            if playlist_ids is not None
+            else {"term": {"channel.channel_id": {"value": self.youtube_id}}}
+        )
         return {
             "query": {
                 "bool": {
                     "must": [
-                        {"term": {term_key: {"value": self.youtube_id}}},
+                        scope,
                         {
                             "term": {
                                 "player.watched": {

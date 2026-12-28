@@ -6,6 +6,7 @@ Loose collection of helper functions
 import json
 import os
 import random
+import re
 import string
 import subprocess
 from datetime import datetime, timezone
@@ -41,13 +42,15 @@ def randomizor(length: int) -> str:
     return "".join(random.choice(pool) for i in range(length))
 
 
-def rand_sleep(config) -> None:
+def rand_sleep(config, before_sleep=None) -> None:
     """randomized sleep based on config"""
     sleep_config = config["downloads"].get("sleep_interval")
     if not sleep_config:
         return
 
     secs = random.randrange(int(sleep_config * 0.5), int(sleep_config * 1.5))
+    if before_sleep and secs:
+        before_sleep(seconds=secs)
     sleep(secs)
 
 
@@ -148,16 +151,30 @@ def deep_merge(target: dict, source: dict) -> None:
             target[key] = value
 
 
-def clear_dl_cache(cache_dir: str) -> int:
+def clear_dl_cache(cache_dir: str, resume_id: str | None = None) -> int:
     """clear leftover files from dl cache"""
     print("clear download cache")
     download_cache_dir = os.path.join(cache_dir, "download")
     leftover_files = ignore_filelist(os.listdir(download_cache_dir))
+    removed = 0
     for cached in leftover_files:
         to_delete = os.path.join(download_cache_dir, cached)
+        # yt-dlp can continue individual streams. Never trust a partially
+        # merged MP4 as a completed file or retain another video's cache.
+        if (
+            resume_id
+            and re.fullmatch(
+                re.escape(resume_id)
+                + r"\.(?:f[\w-]+\.)?[\w-]+\.(?:part|ytdl)",
+                cached,
+            )
+            and not os.path.islink(to_delete)
+        ):
+            continue
         os.remove(to_delete)
+        removed += 1
 
-    return len(leftover_files)
+    return removed
 
 
 def get_mapping() -> dict:

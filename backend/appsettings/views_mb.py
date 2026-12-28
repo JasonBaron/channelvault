@@ -6,6 +6,7 @@ from appsettings.serializers import TokenResponseSerializer
 from appsettings.serializers_mb import MembershipProfileSerializer
 from appsettings.src.membership import Membership
 from common.serializers import ErrorResponseSerializer
+from common.src.credentials import managed
 from common.src.ta_redis import RedisArchivist
 from common.views_base import AdminOnly, ApiBaseView
 from drf_spectacular.utils import OpenApiResponse, extend_schema
@@ -84,39 +85,37 @@ class MembershipSubscriptionSync(ApiBaseView):
 
 class MembershipToken(ApiBaseView):
     """resolves to /api/appsettings/membership/token/
-    GET: get masked token
+    GET: get credential status
     POST: add token
     DELETE: delete token
     """
 
     permission_classes = [AdminOnly]
-    REDIS_KEY = "MB:KEY"
 
     def get(self, request):
-        """get token"""
-        token = RedisArchivist().get_message_dict(self.REDIS_KEY)
-        if token:
-            serializer = TokenResponseSerializer(data=token)
-            serializer.is_valid(raise_exception=True)
-            data = serializer.data
-        else:
-            data = {"token": None}
-
-        return Response(data)
-
-    def post(self, request):
-        """add token"""
-        serializer = TokenResponseSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-
-        RedisArchivist().set_message(
-            self.REDIS_KEY, message=serializer.data, save=True
+        """Report status only. Never return a stored credential."""
+        return Response(
+            {
+                "configured": bool(Membership.token()),
+                "locked": managed(Membership.OVERRIDE),
+            }
         )
 
-        return Response(serializer.data)
+    def post(self, request):
+        if managed(Membership.OVERRIDE):
+            return Response({"error": "Managed by deployment."}, status=409)
+        serializer = TokenResponseSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        token = serializer.validated_data["token"]
+        if not token:
+            return Response({"error": "Missing token."}, status=400)
+        RedisArchivist().set_message(
+            Membership.REDIS_KEY, message={"token": token}, save=True
+        )
+        return self.get(request)
 
     def delete(self, request):
-        """delete token"""
-        RedisArchivist().del_message(self.REDIS_KEY)
-
+        if managed(Membership.OVERRIDE):
+            return Response({"error": "Managed by deployment."}, status=409)
+        RedisArchivist().del_message(Membership.REDIS_KEY, save=True)
         return Response(status=204)

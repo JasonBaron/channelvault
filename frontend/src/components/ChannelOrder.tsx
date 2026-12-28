@@ -8,7 +8,7 @@ type Order = { enabled: boolean; default: string; channels: Record<string, Choic
 type Snapshot = {
   revision: number;
   order: Order;
-  channels: { id: string; name: string; count: number }[];
+  channels: { id: string; name: string; count: number; errors?: number; subscribed?: boolean }[];
 };
 const url = '/api/channel/policies/';
 
@@ -122,10 +122,14 @@ export default function ChannelOrder() {
             />
             Rotate channels
           </label>
+          <p>
+            Videos in subscribed playlists get High priority, including videos already queued. Other
+            videos from the same channel keep their usual priority.
+          </p>
           {!order.enabled ? (
             <p>
-              Auto-start videos go first, then the oldest queue entries. Your channel preferences
-              are kept.
+              Individual requests go first, then subscribed playlist videos, then the rest of the
+              queue. Within each group, auto-start videos go first, then the oldest queue entries.
             </p>
           ) : (
             <>
@@ -153,13 +157,17 @@ export default function ChannelOrder() {
                 </label>
               </div>
               <div className="cv-order-list">
-                {rows.map(({ id, name, count }) => {
+                {rows.map(({ id, name, count, errors = 0, subscribed }) => {
                   const choice = order.channels[id] || {};
                   return (
                     <div key={id} className="cv-order-row">
                       <div>
                         <strong>{name}</strong>
-                        <small>{count} pending without errors</small>
+                        <small>
+                          {count} pending without errors
+                          {errors > 0 && ' · ' + errors + ' with errors'}
+                          {subscribed === false && ' · Unsubscribed'}
+                        </small>
                       </div>
                       <select
                         aria-label={name + ' priority'}
@@ -182,8 +190,8 @@ export default function ChannelOrder() {
                 {!rows.length && <p>No matching channels.</p>}
               </div>
               <small>
-                Applies to queued and future videos. Individual Download now requests go first
-                during allowed hours.
+                Applies to queued and future videos. Prioritized videos go first during allowed
+                hours.
               </small>
             </>
           )}

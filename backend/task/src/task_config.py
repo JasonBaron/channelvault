@@ -88,7 +88,7 @@ RESYNC_METADATA: TaskItemConfig = {
 }
 
 INDEX_PLAYLISTS: TaskItemConfig = {
-    "title": "Index Channel Playlist",
+    "title": "Index channel playlists",
     "group": "channel:indexplaylist",
     "api_start": False,
     "api_stop": False,
@@ -120,6 +120,12 @@ TASK_CONFIG: dict[str, TaskItemConfig] = {
     "thumbnail_check": THUMBNAIL_CHECK,
     "resync_metadata": RESYNC_METADATA,
     "index_playlists": INDEX_PLAYLISTS,
+    "channel_inventory": {
+        "title": "Channel inventory",
+        "group": "channel:inventory",
+        "api_start": False,
+        "api_stop": False,
+    },
     "subscribe_to": SUBSCRIBE_TO,
     "version_check": VERSION_CHECK,
 }

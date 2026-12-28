@@ -1,25 +1,23 @@
-## Tube Archivist on YouTube
-[![ibracorp-youtube-video-thumb](assets/tube-archivist-ibracorp-O8H8Z01c0Ys.jpg)](https://www.youtube.com/watch?v=O8H8Z01c0Ys)
-Video featuring Tube Archivist generously created by [IBRACORP](https://www.youtube.com/@IBRACORP).
+# ChannelVault screenshots
 
-## Screenshots
-![login screenshot](assets/tube-archivist-login.png?raw=true "Tube Archivist Login")  
-*Login Page*: Secure way to access your media collection.
+These captures show the Phase 2 interface with sample channels, thumbnails and activity.
 
-![home screenshot](assets/tube-archivist-home.png?raw=true "Tube Archivist Home")  
-*Home Page*: Your recent videos, continue watching incomplete videos.
+## Downloads
 
-![channels screenshot](assets/tube-archivist-channels.png?raw=true "Tube Archivist Channels")  
-*All Channels*: A list of all your indexed channels, filtered by subscribed only.
+**Up next** lists manual requests in download order. Expand a row to move it or return it to the regular queue. [How the queue works](docs/channel-order.md)
 
-![single channel screenshot](assets/tube-archivist-single-channel.png?raw=true "Tube Archivist Single Channel")  
-*Single Channel*: Single channel page with additional metadata and sub pages.
+![Downloads with a transfer in progress, three waiting videos and an overnight schedule](assets/channelvault-downloads.png)
 
-![video page screenshot](assets/tube-archivist-video.png?raw=true "Tube Archivist Video Page")  
-*Video Page*: Stream your video directly from the interface.
+## Channel inventory
 
-![video page screenshot](assets/tube-archivist-download.png?raw=true "Tube Archivist Video Page")  
-*Downloads Page*: Add, control, and monitor your download queue.
+In this example, 26 of 30 uploads are saved. The **Missing file** filter identifies one indexed video that needs attention. A scan leaves the download queue unchanged. [Check coverage](docs/channel-policies.md#channel-inventory)
 
-![search page screenshot](assets/tube-archivist-search.png?raw=true "Tube Archivist Search Page")  
-*Search Page*. Use expressions to quickly search through your collection.
+![Download coverage at 86.7 percent with one missing file selected](assets/channelvault-coverage.png)
+
+## Channel settings
+
+A gameplay tag suggests the Gaming profile. Try the draft, adjust the scan depth and preview eligible uploads before saving. [Review a suggestion](docs/channel-policies.md#review-a-profile-suggestion)
+
+![Channel settings showing archive protection, the Gaming suggestion and scan limits](assets/channelvault-settings.png)
+
+The [original Tube Archivist showcase](UPSTREAM_SHOWCASE.MD) preserves the upstream screenshots and IBRACORP video.

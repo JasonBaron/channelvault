@@ -571,7 +571,30 @@ button:disabled:hover:where(:not(.videojs-player-skin *)) {
   max-height: none;
 }
 
+#player[data-listening='true']
+  .video-main:not(.theater-mode)
+  :is(video, .videojs-player-skin):not(:fullscreen) {
+  height: 112px;
+  aspect-ratio: auto;
+}
+.cv-listen {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  border-radius: 6px;
+  padding: 7px 12px;
+  margin: 0;
+}
+.cv-listen[aria-pressed='true'] {
+  background: var(--accent-font-light);
+  color: var(--main-bg);
+}
 .cv-chapters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
   width: 90%;
   max-width: 1500px;
   margin: 0.6rem auto;
@@ -1166,6 +1189,7 @@ video:-webkit-full-screen {
 
 .channel-banner img {
   width: 100%;
+  height: auto;
   aspect-ratio: 18 / 3;
   background: var(--highlight-bg-transparent);
 }

@@ -1,4 +1,5 @@
 -r backend/requirements.txt
+coverage==7.18.1
 ipython==9.19.1
 pre-commit==4.7.0
 pylint-django==2.8.0

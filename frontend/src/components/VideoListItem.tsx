@@ -1,10 +1,12 @@
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import DismissResume from './DismissResume';
+import { resumeUrl } from '../functions/resumeUrl';
+import { playbackState, type Playback } from '../functions/playlistPlayback';
+import { Link, useSearchParams } from 'react-router-dom';
 import Routes from '../configuration/routes/RouteList';
 import { VideoType } from '../pages/Home';
 import iconPlay from '/img/icon-play.svg';
 import iconDotMenu from '/img/icon-dot-menu.svg';
 import iconClose from '/img/icon-close.svg';
-import updateWatchedState from '../api/actions/updateWatchedState';
 import formatDate from '../functions/formatDates';
 import WatchedCheckBox from './WatchedCheckBox';
 import MoveVideoMenu from './MoveVideoMenu';
@@ -15,23 +17,26 @@ import { ViewStylesType } from '../configuration/constants/ViewStyle';
 import { useVideoSelectionStore } from '../stores/VideoSelectionStore';
 
 type VideoListItemProps = {
+  playback?: Playback;
   video: VideoType;
   viewStyle: ViewStylesType;
   playlistId?: string;
   showReorderButton?: boolean;
   allowInlinePlay?: boolean;
+  onHidden?: (id: string) => void;
   refreshVideoList: (refresh: boolean) => void;
 };
 
 const VideoListItem = ({
+  playback,
   video,
   viewStyle,
   playlistId,
   showReorderButton = false,
   allowInlinePlay = true,
+  onHidden,
   refreshVideoList,
 }: VideoListItemProps) => {
-  const navigate = useNavigate();
   const [, setSearchParams] = useSearchParams();
 
   const [showReorderMenu, setShowReorderMenu] = useState(false);
@@ -44,10 +49,13 @@ const VideoListItem = ({
 
   return (
     <div className={`video-item ${viewStyle}`}>
-      {showSelection && (
+      {onHidden && <DismissResume id={video.youtube_id} title={video.title} onHidden={onHidden} />}
+      {(showSelection || !!playlistId) && (
         <div className="video-item-select-wrapper">
           <input
             type="checkbox"
+            name="selected-video"
+            value={video.youtube_id}
             className="cv-pick"
             aria-label={`Select ${video.title}`}
             checked={selectedVideoIds.includes(video.youtube_id)}
@@ -57,16 +65,28 @@ const VideoListItem = ({
           />
         </div>
       )}
-      <a
-        onClick={() => {
-          if (allowInlinePlay) {
+      <Link
+        to={
+          onHidden
+            ? resumeUrl(video.youtube_id, video.player.position, video.player.resume_playlist)
+            : Routes.Video(video.youtube_id)
+        }
+        state={playbackState(playback, video.youtube_id)}
+        onClick={event => {
+          if (
+            !playback &&
+            allowInlinePlay &&
+            !event.metaKey &&
+            !event.ctrlKey &&
+            !event.shiftKey &&
+            !event.altKey
+          ) {
+            event.preventDefault();
             setSearchParams(params => {
               const newParams = new URLSearchParams(params);
               newParams.set('videoId', video.youtube_id);
               return newParams;
             });
-          } else {
-            navigate(Routes.Video(video.youtube_id));
           }
         }}
       >
@@ -97,24 +117,20 @@ const VideoListItem = ({
             </div>
           )}
         </div>
-      </a>
+      </Link>
       <div className={`video-desc ${viewStyle}`}>
         <div className="video-desc-player" id={`video-info-${video.youtube_id}`}>
-          {!showSelection && (
+          {(!showSelection || !!playlistId) && (
             <>
               <WatchedCheckBox
+                id={video.youtube_id}
+                title={video.title}
                 watched={video.player.watched}
-                onClick={async status => {
-                  await updateWatchedState({
-                    id: video.youtube_id,
-                    is_watched: status,
-                  });
-                }}
                 onDone={() => {
                   refreshVideoList(true);
                 }}
               />
-              {video.player.progress && (
+              {!onHidden && Boolean(video.player.progress) && (
                 <img
                   src={iconClose}
                   className="video-popup-menu-close-button"
@@ -136,7 +152,15 @@ const VideoListItem = ({
             <Link to={Routes.Channel(video.channel.channel_id)}>
               <h3>{video.channel.channel_name}</h3>
             </Link>
-            <Link className="video-more" to={Routes.Video(video.youtube_id)}>
+            <Link
+              state={playbackState(playback, video.youtube_id)}
+              className="video-more"
+              to={
+                onHidden
+                  ? resumeUrl(video.youtube_id, video.player.position, video.player.resume_playlist)
+                  : Routes.Video(video.youtube_id)
+              }
+            >
               <h2>{video.title}</h2>
             </Link>
           </div>

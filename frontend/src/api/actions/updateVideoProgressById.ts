@@ -12,13 +12,33 @@ type VideoProgressResponseType = {
 type VideoProgressProp = {
   youtubeId: string;
   currentProgress: number;
+  playlistId?: string;
+  ended?: boolean;
 };
 
-const updateVideoProgressById = async ({ youtubeId, currentProgress }: VideoProgressProp) => {
-  return APIClient<VideoProgressResponseType>(`/api/video/${youtubeId}/progress/`, {
-    method: 'POST',
-    body: { position: currentProgress },
-  });
+const writes = new Map<string, Promise<unknown>>();
+
+const updateVideoProgressById = async ({
+  youtubeId,
+  currentProgress,
+  playlistId,
+  ended,
+}: VideoProgressProp) => {
+  const send = () =>
+    APIClient<VideoProgressResponseType>(`/api/video/${youtubeId}/progress/`, {
+      method: 'POST',
+      body: { position: currentProgress, playlist_id: playlistId, ended },
+      keepalive: true,
+      signal: AbortSignal.timeout(8000),
+    });
+  // A late checkpoint must never overwrite the end of this video.
+  const next = writes.get(youtubeId)?.then(send, send) ?? send();
+  writes.set(youtubeId, next);
+  try {
+    return await next;
+  } finally {
+    if (writes.get(youtubeId) === next) writes.delete(youtubeId);
+  }
 };
 
 export default updateVideoProgressById;

@@ -1,10 +1,12 @@
 """all download API views"""
 
-from channel.src.policies import read_book
+from channel.src import admission
 from common.serializers import (
     AsyncTaskResponseSerializer,
     ErrorResponseSerializer,
 )
+from common.src.es_connect import ElasticWrap
+from common.src.search_processor import SearchProcess
 from common.views_base import AdminOnly, ApiBaseView
 from download.serializers import (
     AddToDownloadListSerializer,
@@ -17,11 +19,17 @@ from download.serializers import (
     DownloadListQueueDeleteQuerySerializer,
     DownloadListSerializer,
     DownloadQueueItemUpdateSerializer,
+    ScheduledOrderSerializer,
+    UpNextEditSerializer,
+    WaitingGroupSerializer,
 )
-from download.src.channel_order import remember_request
+from download.src import scheduled
+from download.src.channel_order import remember_request, subscribed_videos
+from download.src.download_now import DownloadRun
 from download.src.queue_interact import PendingInteract
 from download.src.verification import VerificationGate
 from drf_spectacular.utils import OpenApiResponse, extend_schema
+from requests import RequestException
 from rest_framework.response import Response
 from task.src.download_window import download_window
 from task.tasks import download_pending, extrac_dl
@@ -46,12 +54,14 @@ class DownloadApiListView(ApiBaseView):
     )
     def get(self, request):
         """get download queue list"""
-        query_filter = request.GET.get("filter", False)
+        schedule = scheduled.read()
         self.data.update(
             {
-                "sort": [
+                "sort": scheduled.sort(schedule)
+                + [
                     {"auto_start": {"order": "desc"}},
                     {"timestamp": {"order": "asc"}},
+                    "youtube_id",
                 ],
             }
         )
@@ -91,12 +101,74 @@ class DownloadApiListView(ApiBaseView):
 
         self.get_document_list(request)
         window = download_window()
+        self.response["scheduled"] = schedule
         self.response["window"] = window
         if window and window["open"]:
             self.response["verification"] = VerificationGate(window).status()
+        items = self.response.get("data", [])
+        self.response["up_next"] = self._up_next(items)
+        pending = {
+            item["youtube_id"]: item
+            for item in items
+            if item.get("status") == "pending" and not item.get("message")
+        }
+        for video in subscribed_videos(list(pending)):
+            pending[video]["playlist_priority"] = True
         serializer = DownloadListSerializer(self.response)
 
         return Response(serializer.data)
+
+    @staticmethod
+    def _load_missing(positions, rows):
+        complete = True
+        missing = [vid for vid in positions if vid not in rows]
+        for start in range(0, len(missing), 500):
+            end = start + 500
+            ids = missing[start:end]
+            query = {"size": len(ids), "query": {"ids": {"values": ids}}}
+            try:
+                result, status = ElasticWrap("ta_download/_search").get(
+                    data=query
+                )
+            except RequestException:
+                complete = False
+                break
+            if (
+                status != 200
+                or result.get("timed_out")
+                or result.get("_shards", {}).get("failed")
+            ):
+                complete = False
+                break
+            for row in SearchProcess(result).process() or []:
+                if row.get("status") == "pending":
+                    rows[row["youtube_id"]] = row
+        return complete
+
+    @staticmethod
+    def _up_next(items):
+        """Resolve only off-page manual requests, preserving worker order."""
+        positions = DownloadRun().positions()
+        rows = {row["youtube_id"]: row for row in items}
+        complete = DownloadApiListView._load_missing(positions, rows)
+        if not complete:
+            # Keep the original badges, never promote a partial list to #1.
+            admission.annotate(items)
+            for row in items:
+                if (
+                    row["status"] == "pending"
+                    and row["youtube_id"] in positions
+                ):
+                    row["now_position"] = positions[row["youtube_id"]]
+            return []
+        admission.annotate(list(rows.values()))
+        waiting = []
+        for vid in positions:
+            row = rows.get(vid)
+            if row and row.get("status") == "pending":
+                row["now_position"] = len(waiting) + 1
+                waiting.append(row)
+        return waiting
 
     @staticmethod
     @extend_schema(
@@ -173,6 +245,8 @@ class DownloadApiListView(ApiBaseView):
             error=validated_query.get("error"),
         )
 
+        if new_status == "ignore":
+            scheduled.prune()
         if new_status == "priority":
             download_pending.delay(auto_only=True)
 
@@ -208,19 +282,54 @@ class DownloadApiListView(ApiBaseView):
         PendingInteract(status=query_filter).delete_bulk(
             channel_id=channel, vid_type=vid_type
         )
+        scheduled.prune()
 
         return Response(status=204)
+
+
+def request_download(video_id, item):
+    if item.get("status") != "pending" or item.get("youtube_id") != video_id:
+        return Response({"error": "Video is no longer pending."}, status=409)
+    gate = VerificationGate.current()
+    if gate and gate.status():
+        return Response(
+            {"error": "Waiting for YouTube verification."}, status=409
+        )
+    run = DownloadRun()
+    status = run.request(video_id)
+    if status == "requested":
+        try:
+            download_pending.apply_async(
+                kwargs={"single_id": video_id}, task_id=run.job
+            )
+        except Exception:
+            run.release()
+            raise
+    messages = {
+        "requested": "Download requested",
+        "active": "Already downloading",
+        "queued": "Queued after the current download",
+    }
+    return Response(
+        {
+            "task_id": run.job,
+            "status": status,
+            "message": messages[status],
+        },
+        status=202,
+    )
 
 
 class DownloadApiView(ApiBaseView):
     """resolves to /api/download/<video_id>/
     GET: returns metadata dict of an item in the download queue
+    PATCH: edit a waiting Download now selection
     POST: update status of item to pending or ignore
     DELETE: forget from download queue
     """
 
     search_base = "ta_download/_doc/"
-    valid_status = ["pending", "ignore", "ignore-force", "priority"]
+    valid_status = ["pending", "ignore", "ignore-force", "priority", "now"]
     permission_classes = [AdminOnly]
 
     @extend_schema(
@@ -247,8 +356,25 @@ class DownloadApiView(ApiBaseView):
         return Response(response_serializer.data, status=self.status_code)
 
     @extend_schema(
+        request=UpNextEditSerializer(),
+        responses={204: None, 409: ErrorResponseSerializer()},
+    )
+    def patch(self, request, video_id):
+        """Leave the regular queue and active transfer untouched."""
+        edit = UpNextEditSerializer(data=request.data)
+        edit.is_valid(raise_exception=True)
+        if not DownloadRun().edit_waiting(video_id, **edit.validated_data):
+            return Response(
+                {"error": "Up next changed. Check the updated order."},
+                status=409,
+            )
+        return Response(status=204)
+
+    @extend_schema(
         request=DownloadQueueItemUpdateSerializer(),
         responses={
+            202: OpenApiResponse(AsyncTaskResponseSerializer()),
+            409: OpenApiResponse(ErrorResponseSerializer()),
             200: OpenApiResponse(
                 DownloadQueueItemUpdateSerializer(),
                 description="Download item update",
@@ -273,18 +399,38 @@ class DownloadApiView(ApiBaseView):
             extrac_dl.delay(video_id, status="ignore")
             return Response(data_serializer.data)
 
-        _, status_code = PendingInteract(video_id).get_item()
+        item, status_code = PendingInteract(video_id).get_item()
         if status_code == 404:
             error = ErrorResponseSerializer(
                 {"error": "Download item not found"}
             )
             return Response(error.data, status=404)
 
+        if item_status in ("now", "priority", "pending"):
+            cap = admission.limits().get(item.get("channel_id"))
+            if reason := admission.blocked(item, cap, reserve=True):
+                return Response({"error": reason}, status=409)
+
+        if item_status == "now":
+            return request_download(video_id, item)
         print(f"{video_id}: change status to {item_status}")
-        PendingInteract(video_id, item_status).update_status()
+        handler = PendingInteract(video_id, item_status)
+        if (
+            item_status in ("priority", "pending")
+            and item.get("status") == "ignore"
+        ):
+            with admission.admit([item]) as (accepted, _):
+                if not accepted:
+                    return Response(
+                        {"error": "Video excluded or channel full."},
+                        status=409,
+                    )
+                handler.update_status()
+        else:
+            handler.update_status()
+        scheduled.discard(video_id)
         if item_status == "priority":
-            if read_book().get("queue_order", {}).get("enabled"):
-                remember_request(video_id)
+            remember_request(video_id)
             download_pending.delay(auto_only=True)
 
         return Response(data_serializer.data)
@@ -304,6 +450,7 @@ class DownloadApiView(ApiBaseView):
         """delete single video from queue"""
         print(f"{video_id}: delete from queue")
         PendingInteract(video_id).delete_item()
+        scheduled.discard(video_id)
 
         return Response(status=204)
 
@@ -365,3 +512,50 @@ class DownloadAggsApiView(ApiBaseView):
         serializer = DownloadAggsSerializer(self.response["channel_downloads"])
 
         return Response(serializer.data)
+
+
+class ScheduledOrderView(ApiBaseView):
+    """Edit regular order without starting a job or changing a window."""
+
+    permission_classes = [AdminOnly]
+
+    @extend_schema(request=WaitingGroupSerializer(), responses={204: None})
+    def patch(self, request):
+        serializer = WaitingGroupSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        run = DownloadRun()
+        if data["action"] in ("up", "down"):
+            positions = run.positions()
+            rows = {}
+            if not DownloadApiListView._load_missing(positions, rows):
+                return Response({"error": "Check Up next again."}, status=503)
+            data.update(snapshot=list(positions), visible=set(rows))
+        if not run.edit_group(**data):
+            return Response({"error": "Up next changed."}, status=409)
+        return Response(status=204)
+
+    @extend_schema(request=ScheduledOrderSerializer(), responses={204: None})
+    def post(self, request):
+        serializer = ScheduledOrderSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        ids = data["ids"]
+        query = {
+            "bool": {
+                "filter": [
+                    {"ids": {"values": ids}},
+                    {"term": {"status": "pending"}},
+                ],
+                "must_not": [{"exists": {"field": "message"}}],
+            }
+        }
+        result = scheduled.channel_order.search(
+            {"query": query, "size": len(ids), "_source": False}
+        )
+        found = {row["_id"] for row in result["hits"]["hits"]}
+        if found != set(ids) or not scheduled.edit(**data):
+            return Response(
+                {"error": "Queue changed. Refresh and retry."}, status=409
+            )
+        return Response(status=204)

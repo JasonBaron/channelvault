@@ -1,5 +1,11 @@
 // Small stroke icons share the current theme and need no network requests.
 const paths = {
+  trash: 'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7',
+  addToList: 'M3 5h15M3 11h9M3 17h7M18 12v9m-4.5-4.5h9',
+  audio: 'M3 10v4m4-8v12m5-15v18m5-15v12m4-8v4',
+  thumb: 'M7 10v11H3V10zM7 10l5-7q3-1 3 2l-1 5h5q3 0 2 3l-2 6q-.5 2-3 2H7',
+  external: 'M14 3h7v7m0-7L10 14M9 5H4v15h15v-5',
+  activity: 'M2 12h5l3-8 4 16 3-8h5',
   library: 'M4 4v16M9 4v16M14 5l5 15',
   channels:
     'M6 5a10 10 0 0 0 0 14M18 5a10 10 0 0 1 0 14M9 8a6 6 0 0 0 0 8M15 8a6 6 0 0 1 0 8M12 11v2',

@@ -7,6 +7,7 @@ from os import environ
 
 import requests
 from appsettings.src.config import AppConfig
+from common.src.credentials import managed, secret
 from common.src.helper import get_channels
 from common.src.ta_redis import RedisArchivist
 from django.conf import settings
@@ -17,6 +18,13 @@ class Membership:
 
     BASE_URL = environ.get("MB_URL", "https://members.tubearchivist.com")
     REDIS_KEY = "MB:KEY"
+    OVERRIDE = "CV_MEMBERSHIP_TOKEN"
+
+    @classmethod
+    def token(cls):
+        if managed(cls.OVERRIDE):
+            return secret(cls.OVERRIDE)
+        return RedisArchivist().get_message_dict(cls.REDIS_KEY).get("token")
 
     def __init__(self):
         self.config = AppConfig().config
@@ -32,12 +40,11 @@ class Membership:
 
     def _get_headers(self) -> dict:
         """get headers with api key"""
-        token = RedisArchivist().get_message_dict(self.REDIS_KEY)
+        token = self.token()
         if not token:
             raise ValueError("expected MB_API_KEY")
 
-        token_str = token["token"]
-        headers = {"Authorization": f"Token {token_str}"}
+        headers = {"Authorization": f"Token {token}"}
         headers.update(settings.TA_USERAGENT)
 
         return headers

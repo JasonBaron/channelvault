@@ -1,14 +1,20 @@
-name: Feature Request
-description: This Project currently doesn't take any new feature requests.
-title: "[Feature Request]: "
-
+name: Suggest a change
+description: Explain the workflow you want to improve.
+title: "[Idea] "
 body:
-  - type: checkboxes
-    id: block
+  - type: markdown
     attributes:
-      label: "This project doesn't accept any new feature requests for the foreseeable future. There is no shortage of ideas and the next development steps are clear for years to come."
-      options:
-        - label: I understand that this issue will be closed without comment.
-          required: true
-        - label: I will resist the temptation and I will not submit this issue. If I submit this, I understand I might get blocked from this repo.
-          required: true
+      value: |
+        This report is public. Remove passwords, keys, cookies, private URLs and identifying details. Do not attach raw HAR files, full logs or environment files. [Report security issues privately](https://github.com/JasonBaron/channelvault/security/advisories/new).
+  - type: textarea
+    attributes:
+      label: What are you trying to do?
+      description: Give an example from your library or setup.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: What would help?
+      description: Describe the result you want and any workaround you use today.
+    validations:
+      required: true

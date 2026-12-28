@@ -571,6 +571,14 @@
                 "playlist_id": {
                     "type": "keyword"
                 },
+                "playlist_published": {
+                    "type": "date",
+                    "format": "strict_date"
+                },
+                "playlist_updated": {
+                    "type": "date",
+                    "format": "strict_date"
+                },
                 "playlist_last_refresh": {
                     "type": "date",
                     "format": "epoch_second"

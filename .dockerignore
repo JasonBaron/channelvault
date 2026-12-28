@@ -33,3 +33,7 @@ testing.sh
 frontend/dist
 **/__pycache__
 **/.channelvault-signing-key
+
+**/.channelvault-credentials/
+**/secrets/
+/channelvault-install/

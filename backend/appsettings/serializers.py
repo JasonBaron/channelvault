@@ -136,6 +136,7 @@ class CookieValidationSerializer(serializers.Serializer):
     """serialize cookie validation response"""
 
     cookie_enabled = serializers.BooleanField()
+    locked = serializers.BooleanField()
     status = serializers.BooleanField(required=False)
     validated = serializers.IntegerField(required=False)
     validated_str = serializers.CharField(required=False)

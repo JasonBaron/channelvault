@@ -1,0 +1,239 @@
+.cv-playlist-filters {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+
+.cv-playlist-channels {
+  position: relative;
+  width: 255px;
+  max-width: 100%;
+}
+
+.cv-playlist-channels button,
+.cv-browse-tools .cv-playlist-status,
+.cv-owner-menu input[type='search'] {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 9px 12px;
+  border: 1px solid var(--cv-edge);
+  border-radius: var(--cv-radius);
+  font: 500 14px/1.4 var(--cv-font);
+  color: var(--main-font);
+  background: var(--highlight-bg);
+  min-height: 40px;
+  max-width: 100%;
+}
+
+.cv-playlist-channels button {
+  width: 100%;
+  text-align: left;
+  transform: none;
+}
+
+.cv-owner-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.cv-owner-toggle span {
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cv-owner-toggle svg:last-child {
+  transform: rotate(90deg);
+}
+.cv-owner-toggle[aria-expanded='true'] svg:last-child {
+  transform: rotate(-90deg);
+}
+
+.cv-owner-menu {
+  position: absolute;
+  z-index: 5;
+  inset: calc(100% + 6px) auto auto 0;
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--cv-edge);
+  border-radius: var(--cv-radius);
+  background: var(--highlight-bg);
+  box-shadow: 0 10px 32px #0004;
+  padding: 8px;
+  display: grid;
+  gap: 5px;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.cv-owner-menu input[type='search'] {
+  background: var(--main-bg);
+  width: 100%;
+}
+
+.cv-owner-list {
+  max-height: min(32dvh, 310px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.cv-owner-list label {
+  display: flex;
+  align-items: center;
+  padding: 9px;
+  gap: 10px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  border-radius: var(--cv-radius);
+  font: 14px/1.35 var(--cv-font);
+}
+.cv-owner-list small {
+  display: block;
+  color: var(--cv-muted);
+}
+.cv-owner-list input[type='checkbox'] {
+  margin: 0;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent-font-light);
+}
+.cv-playlist-channels button:is(:hover, [aria-expanded='true'], [aria-pressed='true']),
+.cv-owner-list label:is(:hover, :focus-within, :has(:checked)) {
+  background: var(--cv-selected);
+}
+.cv-playlist-channels button.cv-owner-done,
+.cv-playlist-channels button.cv-owner-done:hover {
+  text-align: center;
+  color: var(--main-bg);
+  background: var(--accent-font-light);
+}
+
+/* Keep playlist rows the same width regardless of the source artwork. */
+.playlist-list .playlist-item.list {
+  display: grid;
+  grid-template-columns: clamp(160px, 22%, 248px) minmax(0, 1fr);
+  align-items: center;
+  background: var(--highlight-bg);
+  border-radius: var(--cv-radius);
+}
+.playlist-list .playlist-thumbnail img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+}
+.playlist-list .playlist-desc.list {
+  box-sizing: border-box;
+  padding: 12px 16px;
+  gap: 5px 14px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.playlist-list .playlist-desc.list :is(h2, h3, p) {
+  padding: 0;
+  margin: 0;
+}
+.playlist-list .playlist-desc.list p {
+  color: var(--cv-muted);
+  font-size: 14px;
+  width: auto;
+}
+.playlist-list .playlist-desc.list button {
+  margin: 4px 0 0;
+}
+.playlist-list .playlist-desc.list p:last-of-type {
+  flex-grow: 1;
+}
+@media (max-width: 600px) {
+  .cv-playlist-filters,
+  .cv-playlist-channels,
+  .cv-browse-tools .cv-playlist-status {
+    width: 100%;
+  }
+  .playlist-list .playlist-item.list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.cv-hidden-toggle,
+.cv-playlist-actions summary {
+  color: var(--accent-font-light);
+  background: transparent;
+  cursor: pointer;
+  font: 600 14px/1.4 var(--cv-font);
+}
+.cv-hidden-toggle {
+  padding: 9px 12px;
+  border: 1px solid var(--cv-edge);
+  border-radius: var(--cv-radius);
+  margin: 0;
+}
+.cv-hidden-toggle[aria-expanded='true'] {
+  background: var(--highlight-bg);
+}
+.cv-playlist-actions {
+  max-width: 100%;
+  margin-top: 6px;
+}
+.cv-playlist-actions[open],
+.cv-hidden-rules,
+.cv-delete-import {
+  box-sizing: border-box;
+  flex-basis: 100%;
+  background: var(--main-bg);
+  border: 1px solid var(--cv-edge);
+  border-radius: var(--cv-radius);
+  padding: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cv-hidden-rules > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border-top: 1px solid var(--cv-edge);
+  padding: 6px 0;
+}
+.cv-hidden-rules p,
+.cv-playlist-actions p,
+.cv-delete-import p {
+  font-size: 14px;
+  color: var(--cv-muted);
+  padding: 8px 0;
+}
+.playlist-list .playlist-desc .cv-playlist-actions button,
+.cv-delete-import button,
+.cv-hidden-rules button {
+  white-space: normal;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  margin: 4px;
+}
+.cv-delete-import {
+  margin-top: 10px;
+  border-color: var(--highlight-error-light);
+}
+.cv-playlist-actions [role='alert'],
+.cv-hidden-rules [role='alert'] {
+  color: var(--highlight-error-light);
+}
+
+.playlist-item.cv-pick-container {
+  position: relative;
+  isolation: isolate;
+}
+.cv-playlist-open::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+.cv-playlist-open:focus-visible::after {
+  outline: 2px solid var(--accent-font-light);
+}
+.playlist-item .playlist-desc :is(button, details) {
+  position: relative;
+  z-index: 2;
+}

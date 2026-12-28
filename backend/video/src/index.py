@@ -194,14 +194,9 @@ class YoutubeVideo(YouTubeItem, YoutubeSubtitle):
         """check if need to run sponsor block"""
         integrate = self.config["downloads"]["integrate_sponsorblock"]
 
-        if overwrite := self.json_data["channel"].get("channel_overwrites"):
-            if not overwrite:
-                return integrate
-
-            if "integrate_sponsorblock" in overwrite:
-                return overwrite.get("integrate_sponsorblock")
-
-        return integrate
+        options = self.json_data["channel"].get("channel_overwrites") or {}
+        override = options.get("integrate_sponsorblock")
+        return integrate if override is None else override
 
     def process_youtube_meta(self):
         """extract relevant fields from youtube"""
@@ -333,7 +328,7 @@ class YoutubeVideo(YouTubeItem, YoutubeSubtitle):
             self.json_data["youtube_id"] + ".mp4",
         )
 
-    def delete_media_file(self):
+    def delete_media_file(self, *, exclude=False, verify=None):
         """delete video file, meta data"""
         print(f"{self.youtube_id}: delete video")
         self.get_from_es()
@@ -343,9 +338,23 @@ class YoutubeVideo(YouTubeItem, YoutubeSubtitle):
         video_base = EnvironmentSettings.MEDIA_DIR
         media_url = self.json_data.get("media_url")
         file_path = indexed_video(video_base, self.json_data, self.youtube_id)
+        if verify:
+            verify(self.json_data, file_path)
         try:
-            os.remove(file_path)
+            if exclude:
+                from channel.src.admission import remove_media
+
+                remove_media(
+                    file_path,
+                    self.json_data["channel"]["channel_id"],
+                    self.youtube_id,
+                    self.json_data.get("title"),
+                )
+            else:
+                os.remove(file_path)
         except FileNotFoundError:
+            if verify:
+                raise
             print(f"{self.youtube_id}: failed {media_url}, continue.")
 
         self.del_in_playlists()
@@ -363,6 +372,8 @@ class YoutubeVideo(YouTubeItem, YoutubeSubtitle):
             print(f"{playlist_id}: delete video {self.youtube_id}")
             playlist = ta_playlist.YoutubePlaylist(playlist_id)
             playlist.get_from_es()
+            if not playlist.json_data:
+                continue
             entries = playlist.json_data["playlist_entries"]
             for idx, entry in enumerate(entries):
                 if entry["youtube_id"] == self.youtube_id:
@@ -381,9 +392,8 @@ class YoutubeVideo(YouTubeItem, YoutubeSubtitle):
     def delete_comments(self):
         """delete comments from es"""
         comments = Comments(self.youtube_id, config=self.config)
-        comments.check_config()
-        if comments.is_activated:
-            comments.delete_comments()
+        # Existing records can outlive indexing being disabled.
+        comments.delete_comments()
 
     def _get_ryd_stats(self):
         """get optional stats from returnyoutubedislikeapi.com"""

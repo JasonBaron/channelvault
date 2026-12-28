@@ -18,6 +18,7 @@ class PlayerSerializer(serializers.Serializer):
     duration = serializers.IntegerField()
     duration_str = serializers.CharField()
 
+    resume_playlist = serializers.CharField(required=False, allow_blank=True)
     progress = serializers.FloatField(required=False)
     position = serializers.FloatField(required=False)
 
@@ -132,6 +133,9 @@ class ChapterItemSerializer(serializers.Serializer):
 class VideoDetailSerializer(VideoSerializer):
     """Send chapter cues on playback requests only."""
 
+    my_rating = serializers.ChoiceField(
+        choices=["like", "dislike", "none"], read_only=True
+    )
     chapters = serializers.SerializerMethodField()
     preview_url = serializers.CharField(read_only=True)
 
@@ -155,7 +159,11 @@ class VideoListQuerySerializer(serializers.Serializer):
     """serialize query for video list"""
 
     playlist = serializers.CharField(required=False)
-    channel = serializers.CharField(required=False)
+    channel = serializers.ListField(
+        child=serializers.CharField(),
+        required=False,
+        help_text="Repeat channel to include multiple channels.",
+    )
     watch = serializers.ChoiceField(
         choices=WatchedEnum.values(), required=False, allow_null=True
     )
@@ -233,4 +241,14 @@ class PlaylistNavItemSerializer(serializers.Serializer):
 class VideoProgressUpdateSerializer(serializers.Serializer):
     """serialize progress update data"""
 
-    position = serializers.FloatField(default=0)
+    position = serializers.FloatField(default=0, min_value=0)
+    playlist_id = serializers.RegexField(
+        r"^[a-zA-Z0-9_-]+$", max_length=200, default=""
+    )
+    ended = serializers.BooleanField(default=False)
+
+
+class RatingSerializer(serializers.Serializer):
+    """The viewer's personal vote, separate from public statistics."""
+
+    rating = serializers.ChoiceField(choices=["like", "dislike", "none"])

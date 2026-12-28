@@ -3,7 +3,8 @@ import APIClient, { ApiError } from '../functions/APIClient';
 import LoadingIndicator from './LoadingIndicator';
 
 type ApiTokenResponse = {
-  token: string;
+  configured: boolean;
+  locked: boolean;
 };
 
 type ProfileUserType = {
@@ -29,7 +30,7 @@ type ProfileResponseType = {
 
 export default function MembershipAppsettings({ show_help_text }: { show_help_text: boolean }) {
   const [inputType, setInputType] = useState('password');
-  const [membershipApiToken, setMembershipApiToken] = useState<string | null>(null);
+  const [status, setStatus] = useState<ApiTokenResponse>();
   const [newToken, setNewToken] = useState<string | null>(null);
   const [profileResponse, setProfileResponse] = useState<ProfileResponseType | null>(null);
   const [profileResponseError, setProfileResponseError] = useState('');
@@ -39,7 +40,7 @@ export default function MembershipAppsettings({ show_help_text }: { show_help_te
 
   const deleteMembershipToken = async () => {
     await APIClient('/api/appsettings/membership/token/', { method: 'DELETE' });
-    setMembershipApiToken(null);
+    setStatus({ configured: false, locked: false });
     setProfileResponseError('');
     setProfileResponse(null);
   };
@@ -51,7 +52,7 @@ export default function MembershipAppsettings({ show_help_text }: { show_help_te
     });
     if (data) {
       setNewToken(null);
-      setMembershipApiToken(data.token);
+      setStatus(data);
       setInputType('password');
     }
   };
@@ -61,7 +62,7 @@ export default function MembershipAppsettings({ show_help_text }: { show_help_te
       const apiTokenResponse = await APIClient<ApiTokenResponse>(
         '/api/appsettings/membership/token/',
       );
-      setMembershipApiToken(apiTokenResponse.data?.token || null);
+      setStatus(apiTokenResponse.data);
     };
     fetchMembershipToken();
   }, []);
@@ -162,29 +163,43 @@ export default function MembershipAppsettings({ show_help_text }: { show_help_te
           <p>Membership API key</p>
         </div>
         <div>
-          <input
-            type={inputType}
-            value={newToken || membershipApiToken || ''}
-            onChange={e => handleInputChange(e.target.value)}
-          />
-          <div className="button-box">
-            {(membershipApiToken || newToken) && (
-              <button onClick={toggleShowKey}>{inputType === 'password' ? 'Show' : 'Hide'}</button>
-            )}
-            {newToken && (
+          {status?.locked ? (
+            <p>Managed by deployment</p>
+          ) : (
+            status && (
               <>
-                <button onClick={updateToken}>Save</button>
-                <button onClick={() => setNewToken(null)}>Cancel</button>
+                <input
+                  id="membership-token"
+                  autoComplete="off"
+                  aria-label="Membership API key"
+                  placeholder={status.configured ? 'Saved · Enter a replacement' : 'Enter API key'}
+                  type={inputType}
+                  value={newToken || ''}
+                  onChange={e => handleInputChange(e.target.value)}
+                />
+                <div className="button-box">
+                  {newToken && (
+                    <button onClick={toggleShowKey}>
+                      {inputType === 'password' ? 'Show' : 'Hide'}
+                    </button>
+                  )}
+                  {newToken && (
+                    <>
+                      <button onClick={updateToken}>Save</button>
+                      <button onClick={() => setNewToken(null)}>Cancel</button>
+                    </>
+                  )}
+                  {status?.configured && (
+                    <button className="danger-button" onClick={deleteMembershipToken}>
+                      Delete
+                    </button>
+                  )}
+                </div>
               </>
-            )}
-            {membershipApiToken && (
-              <button className="danger-button" onClick={deleteMembershipToken}>
-                Delete
-              </button>
-            )}
-          </div>
+            )
+          )}
         </div>
-        {membershipApiToken && (
+        {status?.configured && (
           <>
             <div>
               <p>Your Profile</p>

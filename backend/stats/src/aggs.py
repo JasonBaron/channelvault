@@ -233,6 +233,32 @@ class WatchProgress(AggBase):
         },
     }
 
+    def include_plex(self, video_ids):
+        """Count the union of shared watched flags and this viewer's plays."""
+        self.data = deepcopy(type(self).data)
+        watched = {
+            "bool": {
+                "should": [
+                    {"term": {"player.watched": True}},
+                    {"ids": {"values": video_ids}},
+                ],
+                "minimum_should_match": 1,
+            }
+        }
+        buckets = self.data["aggs"][self.name]
+        del buckets["terms"]
+        buckets["filters"] = {
+            "filters": {
+                "true": watched,
+                "false": {
+                    "bool": {
+                        "filter": {"term": {"player.watched": False}},
+                        "must_not": watched,
+                    }
+                },
+            }
+        }
+
     def process(self):
         """make the call"""
         aggregations = self.get()
@@ -252,6 +278,11 @@ class WatchProgress(AggBase):
             }
         )
 
+        if isinstance(buckets, dict):
+            buckets = [
+                dict(value, key_as_string=key)
+                for key, value in buckets.items()
+            ]
         for bucket in buckets:
             response.update(self._build_bucket(bucket, all_duration))
 

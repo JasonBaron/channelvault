@@ -15,7 +15,7 @@ The lookup key is provider plus stable channel ID. Only YouTube is supplied. To 
 ```bash
 dir=$(mktemp -d) &&
 curl -fsSL https://zenodo.org/records/4650046/files/df_channels_en.tsv.gz -o "$dir/channels.gz" &&
-python3 tools/build_channel_catalog.py "$dir/channels.gz" > "$dir/youtube.tsv" &&
+python3 tools/build_channel_catalog.py < "$dir/channels.gz" > "$dir/youtube.tsv" &&
 cmp "$dir/youtube.tsv" backend/stats/catalog/youtube.tsv
 ```
 

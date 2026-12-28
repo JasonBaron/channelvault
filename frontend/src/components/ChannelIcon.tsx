@@ -16,6 +16,8 @@ const ChannelIcon = ({ channelId, channelThumbUrl }: ChannelIconProps) => {
   return (
     <img
       loading="lazy"
+      width={80}
+      height={80}
       src={src}
       alt={`${channelId}-thumb`}
       onError={({ currentTarget }) => {

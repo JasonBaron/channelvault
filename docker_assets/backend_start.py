@@ -10,7 +10,7 @@ PORT = int(environ.get("TA_PORT", 8000))
 if __name__ == "__main__":
     uvicorn.run(
         "config.asgi:application",
-        host="0.0.0.0",
+        host=environ.get("TA_BIND_HOST", "127.0.0.1"),
         port=PORT,
         workers=4,
         log_level=LOG_LEVEL,

@@ -10,6 +10,7 @@ export type Options = Pick<
   | 'throttledratelimit'
 >;
 
+export const audioOnly = 'ba[ext=m4a][acodec^=mp4a]';
 const hd = 'bv[height<=1080]+ba/b[height<=1080]';
 export const presets = [
   {
@@ -31,7 +32,7 @@ export const presets = [
   },
   {
     name: 'Audio only (AAC)',
-    format: 'ba[ext=m4a][acodec^=mp4a]',
+    format: audioOnly,
     hint: 'Save the best available AAC audio without video. If no compatible track exists, the item needs attention. Re-downloading a video can replace it with audio.',
   },
   {

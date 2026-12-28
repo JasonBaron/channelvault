@@ -72,17 +72,12 @@ const SettingsActions = () => {
         </div>
         <ExperimentalActions />
         <div className="settings-group">
-          <h2>Manual media files import.</h2>
+          <h2>Import media files</h2>
           <p>
-            Add files to the <span className="settings-current">cache/import</span> folder. Make
-            sure to follow the instructions in the{' '}
-            <a
-              href="https://docs.tubearchivist.com/settings/actions/#manual-media-files-import"
-              target="_blank"
-            >
-              Docs
-            </a>
-            .
+            Put a copy of each MP4, MKV or WebM file in the <code>import</code> folder under your
+            cache directory. End the filename with the YouTube ID, for example{' '}
+            <code>My video [abcdefghijk].mp4</code>, or include matching metadata JSON. ChannelVault
+            moves imported files into the library and may convert them to MP4.
           </p>
           <div id="manual-import">
             <div className="settings-box-wrapper">
@@ -202,18 +197,13 @@ const SettingsActions = () => {
         <div className="settings-group">
           <h2>Rescan filesystem</h2>
           <p>
-            <span className="danger-zone">Danger Zone</span>: This will delete the metadata of
-            deleted videos from the filesystem.
+            ChannelVault compares the media folder with the library index, adds newly found videos
+            and removes metadata for missing files.
           </p>
           <p>
-            Rescan your media folder looking for missing videos and clean up index. More info on the{' '}
-            <a
-              href="https://docs.tubearchivist.com/settings/actions/#rescan-filesystem"
-              target="_blank"
-            >
-              Docs
-            </a>
-            .
+            <strong className="danger-zone">Check storage before rescanning.</strong> If a mount is
+            offline or incomplete, available videos can appear missing. Verify the media folder and
+            take an index backup first.
           </p>
           <div id="fs-rescan">
             <div className="settings-box-wrapper">

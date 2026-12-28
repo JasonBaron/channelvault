@@ -1,3 +1,7 @@
+import QueueMoves from '../components/QueueMoves';
+import useBatch from '../components/useBatch';
+import deleteDownloadById from '../api/actions/deleteDownloadById';
+import updateDownloadQueueStatusById from '../api/actions/updateDownloadQueueStatusById';
 import ChannelOrder from '../components/ChannelOrder';
 import useIsAdmin from '../functions/useIsAdmin';
 import LayoutPicker from '../components/LayoutPicker';
@@ -6,7 +10,7 @@ import Routes from '../configuration/routes/RouteList';
 import '../components/Queue.css';
 import iconAdd from '/img/icon-add.svg';
 import iconSubstract from '/img/icon-substract.svg';
-import { Fragment, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useOutletContext, useSearchParams } from 'react-router-dom';
 import { ConfigType } from './Home';
 import loadDownloadQueue from '../api/loader/loadDownloadQueue';
@@ -22,7 +26,7 @@ import DownloadListItem from '../components/DownloadListItem';
 import loadDownloadAggs, { DownloadAggsType } from '../api/loader/loadDownloadAggs';
 import { useUserConfigStore } from '../stores/UserConfigStore';
 import updateUserConfig, { UserConfigType } from '../api/actions/updateUserConfig';
-import { ApiResponseType } from '../functions/APIClient';
+import APIClient, { ApiResponseType } from '../functions/APIClient';
 import deleteDownloadQueueByFilter from '../api/actions/deleteDownloadQueueByFilter';
 import updateDownloadQueueByFilter, {
   DownloadQueueStatus,
@@ -30,11 +34,14 @@ import updateDownloadQueueByFilter, {
 
 type Download = {
   auto_start: boolean;
+  playlist_priority?: boolean;
   channel_id: string;
   channel_indexed: boolean;
   channel_name: string;
   duration: string;
   message?: string;
+  blocked_reason?: string;
+  now_position?: number;
   published: string | null;
   status: string;
   timestamp: number | null;
@@ -48,6 +55,8 @@ type Download = {
 
 export type DownloadResponseType = {
   data?: Download[];
+  up_next?: Download[];
+  scheduled?: { first: string[]; last: string[]; revision: number };
   verification?: { retry_at: number | null } | null;
   window?: { start: string; end: string; zone: string; open: boolean } | null;
   config?: ConfigType;
@@ -56,6 +65,18 @@ export type DownloadResponseType = {
 
 const Download = () => {
   const admin = useIsAdmin();
+  const [activeVideo, setActiveVideo] = useState<string>();
+  const [requested, setRequested] = useState<{
+    id: string;
+    title: string;
+    video: string;
+    queued: boolean;
+  }>();
+  useEffect(() => {
+    if (!requested) return;
+    const timeout = setTimeout(() => setRequested(undefined), 30000);
+    return () => clearTimeout(timeout);
+  }, [requested]);
   const [searchParams, setSearchParams] = useSearchParams();
   const { userConfig, setUserConfig } = useUserConfigStore();
   const { currentPage, setCurrentPage } = useOutletContext() as OutletContextType;
@@ -65,6 +86,8 @@ const Download = () => {
   const vidTypeFilterFromUrl = searchParams.get('vid-type');
   const errorFilterFromUrl = searchParams.get('error');
 
+  const [editingNext, setEditingNext] = useState(false);
+  const [queueNotice, setQueueNotice] = useState('');
   const [refreshNonce, setRefreshNonce] = useState(0);
   const [showHiddenForm, setShowHiddenForm] = useState(false);
   const [addAsAutoStart, setAddAsAutoStart] = useState(false);
@@ -87,7 +110,11 @@ const Download = () => {
   const { data: downloadResponseData } = downloadResponse ?? {};
   const { data: downloadAggsResponseData } = downloadAggsResponse ?? {};
 
-  const downloadList = downloadResponseData?.data;
+  const upNext = (downloadResponseData?.up_next ?? []).filter(
+    item => item.youtube_id !== activeVideo,
+  );
+  const pinned = new Set(upNext.map(item => item.youtube_id));
+  const downloadList = downloadResponseData?.data?.filter(item => !pinned.has(item.youtube_id));
   const windowInfo = downloadResponseData?.window;
   const verification = downloadResponseData?.verification;
   const paused = windowInfo?.open === false;
@@ -189,6 +216,7 @@ const Download = () => {
     currentPage,
     showIgnored,
     searchInput,
+    activeVideo,
     refreshNonce,
   ]);
 
@@ -201,10 +229,13 @@ const Download = () => {
   }, [lastVideoCount, showIgnored]);
 
   useEffect(() => {
-    if (!windowInfo) return;
-    const timer = setInterval(() => setRefreshNonce(value => value + 1), 60000);
+    if (!windowInfo && !activeVideo && !upNext.length) return;
+    const timer = setInterval(
+      () => setRefreshNonce(value => value + 1),
+      activeVideo || upNext.length ? 15000 : 60000,
+    );
     return () => clearInterval(timer);
-  }, [windowInfo]);
+  }, [windowInfo, activeVideo, upNext.length]);
 
   const handleBulkStatusUpdate = async (status: DownloadQueueStatus) => {
     await updateDownloadQueueByFilter(
@@ -217,6 +248,201 @@ const Download = () => {
     refreshDownloadQueue();
   };
 
+  const editNext = async (
+    item: Download,
+    action: 'before' | 'after' | 'remove',
+    anchor?: Download,
+  ) => {
+    if (editingNext) return;
+    setEditingNext(true);
+    setQueueNotice('');
+    try {
+      const result = await APIClient('/api/download/' + item.youtube_id + '/', {
+        method: 'PATCH',
+        body: { action, anchor: anchor?.youtube_id },
+      });
+      if (result.status === 409) {
+        setQueueNotice('Up next changed. Check the updated order.');
+      } else if (result.status !== 204) {
+        throw new Error();
+      } else if (action === 'remove') {
+        setRequested(current => (current?.video === item.youtube_id ? undefined : current));
+        setQueueNotice(item.title + ' is still in the regular queue.');
+      } else {
+        setQueueNotice('Updated the order in Up next.');
+      }
+    } catch {
+      setQueueNotice('Couldn’t confirm the change. Check Up next and try again.');
+    } finally {
+      setEditingNext(false);
+      refreshDownloadQueue();
+    }
+  };
+
+  const queueControls = (item: Download) => (
+    <div className="cv-next-controls" role="group" aria-label={'Up next actions for ' + item.title}>
+      <Button type="button" disabled={editingNext} onClick={() => editNext(item, 'remove')}>
+        Remove from Up next
+      </Button>
+      <small>Removing keeps this video in the regular queue.</small>
+    </div>
+  );
+
+  async function editGroup(ids: string[], action: string) {
+    const result = await APIClient('/api/download/order/', {
+      method: 'PATCH',
+      body: { ids, action },
+    });
+    if (action === 'remove' && result.status === 204) {
+      setRequested(current => (current && ids.includes(current.video) ? undefined : current));
+      setQueueNotice('Removed from Up next. These videos stay in the regular queue.');
+    }
+    return result;
+  }
+  const moveLimit = (ids: string[]) =>
+    ids.length > 500 ? 'Select up to 500 videos at a time.' : undefined;
+  const waiting = useBatch(
+    'Up next',
+    admin ? upNext.map(item => ({ id: item.youtube_id, title: item.title })) : [],
+    [
+      { name: 'Move to top', disabledReason: moveLimit, run: ids => editGroup(ids, 'top') },
+      { name: 'Move up', disabledReason: moveLimit, run: ids => editGroup(ids, 'up') },
+      { name: 'Move down', disabledReason: moveLimit, run: ids => editGroup(ids, 'down') },
+      { name: 'Move to bottom', disabledReason: moveLimit, run: ids => editGroup(ids, 'bottom') },
+      {
+        name: 'Remove from Up next',
+        disabledReason: moveLimit,
+        run: ids => editGroup(ids, 'remove'),
+      },
+    ],
+    refreshDownloadQueue,
+    true,
+  );
+  const schedule = downloadResponseData?.scheduled;
+  const move = (ids: string[], action: string) =>
+    APIClient('/api/download/order/', {
+      method: 'POST',
+      body: { ids, action, revision: schedule?.revision },
+    });
+  const [moveNotice, setMoveNotice] = useState('');
+  async function moveOne(id: string, action: string) {
+    if (!action || editingNext) return;
+    setEditingNext(true);
+    try {
+      const result = await move([id], action);
+      setMoveNotice(
+        result.status === 204
+          ? 'Scheduled order updated.'
+          : 'Queue changed. Check the refreshed list.',
+      );
+    } catch {
+      setMoveNotice('Could not verify the move. Check the refreshed list.');
+    } finally {
+      setEditingNext(false);
+      refreshDownloadQueue();
+    }
+  }
+  function moves(item: Download) {
+    const id = item.youtube_id;
+    if (!schedule || item.message || item.now_position) return null;
+    const first = schedule.first.indexOf(id);
+    const last = schedule.last.indexOf(id);
+    const position =
+      first >= 0 ? 'First #' + (first + 1) : last >= 0 ? 'Last #' + (last + 1) : undefined;
+    return (
+      <QueueMoves
+        title={item.title}
+        busy={editingNext || batch.busy}
+        first={first === 0}
+        last={last >= 0 && last === schedule.last.length - 1}
+        move={action => moveOne(id, action)}
+        position={position}
+        reset={position ? () => moveOne(id, 'auto') : undefined}
+      />
+    );
+  }
+  const rows = (downloadList ?? []).filter(
+    i => admin && i.youtube_id !== activeVideo && !i.now_position && i.status === showIgnoredFilter,
+  );
+  const errors = new Set(rows.filter(row => row.message).map(row => row.youtube_id));
+  const checkMove = (ids: string[]) =>
+    ids.some(id => errors.has(id))
+      ? 'Clear errors or deselect those videos before moving.'
+      : moveLimit(ids);
+  const batch = useBatch(
+    'downloads',
+    rows.map(i => ({ id: i.youtube_id, title: i.title })),
+    showIgnored
+      ? [
+          { name: 'Add to queue', each: id => updateDownloadQueueStatusById(id, 'pending') },
+          {
+            name: 'Forget',
+            warning: 'Remove these ignore records. A future scan may add the videos again.',
+            each: deleteDownloadById,
+          },
+        ]
+      : [
+          ...(schedule
+            ? [
+                {
+                  name: 'Move to top',
+                  disabledReason: checkMove,
+                  run: (ids: string[]) => move(ids, 'top'),
+                },
+                {
+                  name: 'Move up',
+                  disabledReason: checkMove,
+                  run: (ids: string[]) => move(ids, 'up'),
+                },
+                {
+                  name: 'Move down',
+                  disabledReason: checkMove,
+                  run: (ids: string[]) => move(ids, 'down'),
+                },
+                {
+                  name: 'Move to bottom',
+                  disabledReason: checkMove,
+                  run: (ids: string[]) => move(ids, 'bottom'),
+                },
+                {
+                  name: 'Restore automatic order',
+                  disabledReason: checkMove,
+                  run: (ids: string[]) => move(ids, 'auto'),
+                },
+              ]
+            : []),
+          { name: 'Prioritize', each: id => updateDownloadQueueStatusById(id, 'priority') },
+          {
+            name: 'Ignore',
+            warning: 'Move the selected videos out of the regular queue and into Ignored.',
+            each: id => updateDownloadQueueStatusById(id, 'ignore'),
+          },
+          {
+            name: 'Remove from queue',
+            warning: 'Remove these pending entries. They may return on a future scan.',
+            each: deleteDownloadById,
+          },
+        ],
+    refreshDownloadQueue,
+  );
+  const renderItem = (download: Download, pinnedPosition?: number) => (
+    <DownloadListItem
+      key={download.youtube_id}
+      selection={batch.pick(download.youtube_id)}
+      pinnedPosition={pinnedPosition}
+      queueControls={admin && (pinnedPosition ? queueControls(download) : moves(download))}
+      paused={paused}
+      verification={!!verification}
+      canDownload={!!admin}
+      active={download.youtube_id === activeVideo}
+      onStarted={(id, queued) =>
+        setRequested({ id, queued, title: download.title, video: download.youtube_id })
+      }
+      download={download}
+      setRefresh={refreshDownloadQueue}
+    />
+  );
+
   return (
     <>
       <title>ChannelVault | Downloads</title>
@@ -225,11 +451,28 @@ const Download = () => {
         <div className="cv-heading">
           <h1>
             Downloads{' '}
-            {channelFilterFromUrl && ` for ${channel_filter_name || channelFilterFromUrl}`}
+            {channelFilterFromUrl && (
+              <>
+                for{' '}
+                {downloadResponseData?.data?.[0]?.channel_indexed ? (
+                  <Link to={Routes.Channel(channelFilterFromUrl)}>
+                    {channel_filter_name || channelFilterFromUrl}
+                  </Link>
+                ) : (
+                  channel_filter_name || channelFilterFromUrl
+                )}
+              </>
+            )}
           </h1>
           <div className="cv-queue-links">
             {admin && (
-              <Link to={Routes.SettingsDashboard + '?report=history'}>
+              <Link to={Routes.Jobs}>
+                <VaultIcon name="list" />
+                Jobs
+              </Link>
+            )}
+            {admin && (
+              <Link to={Routes.Overview + '?report=history'}>
                 <VaultIcon name="history" />
                 Download history
               </Link>
@@ -246,14 +489,72 @@ const Download = () => {
         <Notifications
           pageName="download"
           update={rescanPending || downloadPending}
+          requestId={requested?.id}
+          onActivity={(video, job) => {
+            setActiveVideo(video);
+            if (
+              requested &&
+              (video === requested.video || (!requested.queued && job === requested.id))
+            )
+              setRequested(undefined);
+          }}
           setShouldRefresh={isDone => {
-            if (!isDone) {
-              setRescanPending(false);
-              setDownloadPending(false);
-              refreshDownloadQueue();
-            }
+            setRescanPending(false);
+            setDownloadPending(false);
+            if (isDone) refreshDownloadQueue();
           }}
         />
+        {queueNotice && (
+          <p className="cv-next-notice" role="status">
+            {queueNotice}{' '}
+            <Button type="button" onClick={() => setQueueNotice('')}>
+              Dismiss
+            </Button>
+          </p>
+        )}
+        {upNext.length > 0 && (
+          <section className="cv-up-next" aria-labelledby="up-next-heading">
+            <h2 id="up-next-heading">
+              Up next <span>{upNext.length}</span>
+            </h2>
+            {waiting.bar}
+            <ol>
+              {upNext.map((download, index) => (
+                <li key={download.youtube_id}>
+                  {waiting.pick(download.youtube_id)}
+                  {renderItem(download, index + 1)}
+                  {admin && upNext.length > 1 && (
+                    <QueueMoves
+                      title={download.title}
+                      busy={editingNext || waiting.busy}
+                      first={index === 0}
+                      last={index === upNext.length - 1}
+                      move={action => {
+                        const before = action === 'top' || action === 'up';
+                        const anchor = {
+                          top: 0,
+                          up: index - 1,
+                          down: index + 1,
+                          bottom: upNext.length - 1,
+                        }[action];
+                        return editNext(download, before ? 'before' : 'after', upNext[anchor]);
+                      }}
+                    />
+                  )}
+                </li>
+              ))}
+            </ol>
+          </section>
+        )}
+        {requested && !pinned.has(requested.video) && (
+          <p role="status">
+            {requested.queued
+              ? 'Queued after the current download'
+              : 'Waiting for the worker to pick up'}{' '}
+            {requested.title}.{' '}
+            <Link to={Routes.Jobs + '?job=' + requested.id}>Follow download in Jobs</Link>
+          </p>
+        )}
         {windowInfo && (
           <div className="cv-window">
             <div role="status">
@@ -264,7 +565,7 @@ const Download = () => {
                 {windowInfo.start} to {windowInfo.end} · {windowInfo.zone}
               </h2>
               {paused
-                ? `New downloads can start at ${windowInfo.start}. Current transfers can finish.`
+                ? `The queue resumes at ${windowInfo.start}. Download now follows the order in Up next.`
                 : `Open until ${windowInfo.end}. Anything already downloading can finish.`}
             </div>
             {admin && <Link to={Routes.SettingsScheduling}>Edit schedule</Link>}
@@ -307,7 +608,11 @@ const Download = () => {
             }}
           >
             <VaultIcon name="downloads" />
-            {verification ? 'Queue paused' : paused ? 'Waiting for window' : 'Start download'}
+            {verification
+              ? 'Queue paused'
+              : paused
+                ? 'Queue resumes at ' + windowInfo?.start
+                : 'Start download'}
           </button>
           <button
             type="button"
@@ -576,7 +881,7 @@ const Download = () => {
                     <div className="button-box">
                       <Button onClick={() => handleBulkStatusUpdate('ignore')}>Ignore</Button>
                       <Button onClick={() => handleBulkStatusUpdate('priority')}>
-                        {paused ? 'Prioritize for next window' : 'Download Now'}
+                        {paused ? 'Prioritize for next window' : 'Prioritize'}
                       </Button>
                       <Button onClick={() => handleBulkStatusUpdate('clear_error')}>
                         Clear Errors
@@ -622,22 +927,23 @@ const Download = () => {
       </div>
 
       <div className={`boxed-content cv-downloads ${gridView}`}>
+        {batch.bar}
+        {admin && schedule && !showIgnored && !!rows.length && (
+          <p className="cv-order-hint">
+            Scheduled order · Up puts automatic items at the end of First. Down puts them at the
+            start of Last. Auto restores rotation.
+          </p>
+        )}
+        {moveNotice && <p role="status">{moveNotice}</p>}
         <div className={`video-list ${viewStyle} ${gridViewGrid}`}>
-          {downloadList?.length === 0 && <p>No items match this view.</p>}
-          {downloadList &&
-            downloadList?.map(download => {
-              return (
-                <Fragment
-                  key={`${download.channel_id}_${download.timestamp}_${download.youtube_id}`}
-                >
-                  <DownloadListItem
-                    paused={paused}
-                    download={download}
-                    setRefresh={refreshDownloadQueue}
-                  />
-                </Fragment>
-              );
-            })}
+          {downloadList?.length === 0 && (
+            <p>
+              {downloadResponseData?.data?.length
+                ? 'The videos on this page are listed under Up next.'
+                : 'No items match this view.'}
+            </p>
+          )}
+          {downloadList?.map(download => renderItem(download))}
         </div>
       </div>
 

@@ -27,6 +27,7 @@
   padding-bottom: 30px;
 }
 .cv-page .boxed-content {
+  max-width: 1440px;
   width: calc(100% - clamp(32px, 5vw, 80px));
   box-sizing: border-box;
 }
@@ -119,12 +120,12 @@
   gap: 13px;
   color: var(--cv-muted);
 }
-.cv-shell .cv-rail nav a[aria-current] {
+.cv-shell .cv-rail nav a:is([aria-current], .cv-current) {
   background: var(--cv-selected);
   color: var(--main-font);
   font-weight: 660;
 }
-.cv-shell .cv-rail nav a[aria-current] svg {
+.cv-shell .cv-rail nav a:is([aria-current], .cv-current) svg {
   color: var(--accent-font-dark);
 }
 .cv-rail h2,
@@ -180,9 +181,6 @@ body:has(.cv-drawer[open]) {
   overflow: hidden;
 }
 
-.cv-page .boxed-content:is(.cv-library, .cv-downloads) {
-  max-width: 1440px;
-}
 .cv-heading,
 .cv-actions,
 .cv-window,
@@ -677,4 +675,240 @@ body:has(.cv-drawer[open]) {
   .cv-page .grid-7 {
     --cv-columns: 7;
   }
+}
+
+/* Shared page rhythm. Leave native player controls and log output alone. */
+.cv-page
+  .boxed-content
+  :is(h1, h2, h3, h4, a, p, button, input, select, textarea, label, summary, th, td):not(
+    .videojs-player-skin *,
+    .cv-job-events *
+  ) {
+  font-family: var(--cv-font);
+}
+.cv-page .boxed-content h1 {
+  color: var(--main-font);
+  font-size: clamp(24px, 2.5vw, 32px);
+  letter-spacing: -0.04em;
+  overflow-wrap: anywhere;
+}
+.cv-page .boxed-content .title-bar {
+  padding-top: 26px;
+}
+.cv-page .main-content > .boxed-content {
+  max-width: 1440px;
+}
+.cv-page .boxed-content .boxed-content {
+  width: 100%;
+}
+.cv-add-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  background: var(--highlight-bg);
+  padding: 18px;
+  gap: 18px;
+  border: 1px solid var(--cv-edge);
+  border-radius: 12px;
+  margin-bottom: 16px;
+}
+.cv-add-form > div {
+  display: grid;
+  gap: 10px;
+  flex: 1 1 300px;
+  min-width: 0;
+}
+.cv-add-form textarea {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 80px;
+  resize: vertical;
+}
+.cv-add-form button {
+  justify-self: start;
+}
+.cv-shell .cv-rail nav button.cv-activity-button {
+  width: 100%;
+}
+@media (max-width: 900px) {
+  .cv-shell .cv-rail nav :is(a, button) {
+    padding-inline: 7px;
+    font-size: 13px;
+  }
+}
+
+.cv-add-form textarea,
+.cv-browse-tools select {
+  color: var(--main-font);
+  background: var(--main-bg);
+  border: 1px solid var(--cv-edge);
+  padding: 10px 12px;
+  border-radius: var(--cv-radius);
+  font-size: 14px;
+}
+.cv-add-form textarea::placeholder {
+  color: var(--cv-muted);
+}
+.cv-add-form button {
+  min-height: 38px;
+  border-radius: var(--cv-radius);
+  padding: 8px 16px;
+  font-size: 14px;
+}
+.cv-browse-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: space-between;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--cv-edge);
+  margin-bottom: 16px;
+}
+.cv-browse-tools select {
+  background: var(--highlight-bg);
+}
+.cv-browse-tools .cv-modes {
+  max-width: 100%;
+  box-sizing: border-box;
+  flex-wrap: wrap;
+}
+@media (max-height: 800px) {
+  .cv-shell .cv-rail nav :is(a, button) {
+    min-height: 36px;
+    padding-block: 6px;
+  }
+  .cv-rail h2 {
+    margin-top: 14px;
+  }
+}
+
+.cv-sidebar-order,
+.cv-oauth-help {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cv-sidebar-order summary,
+.cv-oauth-help summary {
+  cursor: pointer;
+  color: var(--accent-font-light);
+  padding-block: 8px;
+}
+.cv-sidebar-order fieldset {
+  min-width: 0;
+  max-width: 26rem;
+  margin: 8px 0;
+  padding: 8px;
+  border: 1px solid var(--cv-edge);
+  border-radius: var(--cv-radius);
+}
+.cv-sidebar-order fieldset div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-block: 3px;
+}
+.cv-sidebar-order fieldset span {
+  flex: 1;
+}
+.cv-sidebar-order fieldset button {
+  margin: 0;
+  min-width: 36px;
+  min-height: 36px;
+  border-radius: var(--cv-radius);
+}
+.cv-sidebar-order button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.cv-oauth-help ol {
+  padding-inline-start: 1.3em;
+  list-style: decimal;
+}
+.cv-oauth-help li {
+  line-height: 1.5;
+  margin-block: 8px;
+  list-style: decimal;
+}
+.cv-oauth-help code {
+  user-select: all;
+}
+
+.cv-continue .video-item {
+  position: relative;
+}
+.cv-shell .cv-library button.cv-dismiss {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  color: white;
+  background: #0b0c16dc;
+  border: 1px solid #ffffff66;
+  border-radius: 50%;
+}
+.cv-dismiss svg,
+.cv-history-open svg {
+  width: 19px;
+  height: 19px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .cv-library :is(.cv-feature, .video-item):not(:hover):not(:focus-within) .cv-dismiss {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+.cv-dismiss-error {
+  position: absolute;
+  top: 56px;
+  right: 10px;
+  background: #201927;
+  color: white;
+  padding: 6px;
+  z-index: 3;
+}
+.cv-history-open,
+.cv-history-actions,
+.cv-history li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.cv-history-open {
+  border-radius: 8px;
+  padding: 9px 12px;
+}
+dialog.cv-confirm.cv-history {
+  width: min(90vw, 760px);
+  max-height: 80dvh;
+  overflow: auto;
+}
+.cv-confirm.cv-history ul {
+  max-height: none;
+  padding: 0;
+  margin: 12px 0;
+}
+.cv-history li {
+  padding: 14px 0;
+  border-top: 1px solid currentColor;
+  border-color: color-mix(in srgb, currentColor 18%, transparent);
+}
+.cv-history li > div:first-child {
+  flex: 1 1 240px;
+  overflow-wrap: anywhere;
+}
+.cv-history small {
+  display: block;
+  margin-top: 4px;
+  opacity: 0.8;
+}
+.cv-history-actions a {
+  padding: 6px 8px;
+  text-decoration: underline;
 }

@@ -149,7 +149,7 @@ export function QueueSnapshot({
         </>
       )}
       {admin && (
-        <Link to={Routes.SettingsDashboard + '?report=history'}>
+        <Link to={Routes.Overview + '?report=history'}>
           View recorded results <VaultIcon name="next" />
         </Link>
       )}

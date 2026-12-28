@@ -2,6 +2,7 @@ import APIClient from '../../functions/APIClient';
 
 export type CookieStateType = {
   cookie_enabled: boolean;
+  locked?: boolean;
   status?: boolean;
   validated?: number;
   validated_str?: string;

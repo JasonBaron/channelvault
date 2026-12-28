@@ -2,7 +2,7 @@ name: Publish ChannelVault to GHCR
 
 on:
   push:
-    branches: [develop, codex/sidebar-layouts, codex/phase1-playback, codex/phase2-previews, codex/gpu-compatibility, codex/feature-flags, codex/channel-rotation, codex/youtube-verification]
+    branches: [main, develop, codex/sidebar-layouts, codex/phase1-playback, codex/phase2-previews, codex/gpu-compatibility, codex/feature-flags, codex/channel-rotation, codex/youtube-verification]
 
 permissions:
   contents: read
@@ -64,6 +64,11 @@ jobs:
         run: |
           set -euo pipefail
           case "$GITHUB_REF" in
+            refs/heads/main)
+              channel=main
+              prefix=cv
+              scope=channelvault-main
+              ;;
             refs/heads/develop)
               channel=develop
               prefix=cv
@@ -118,13 +123,6 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      - name: Sign in to GitHub Container Registry
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
       - name: Build the versioned image
         id: image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -132,11 +130,11 @@ jobs:
           context: .
           platforms: linux/amd64
           no-cache-filters: tubearchivist
-          push: true
+          load: true
+          push: false
           build-args: |
             CHANNELVAULT_BUILD=${{ steps.version.outputs.build }}
-          tags: |
-            ${{ env.IMAGE }}:${{ steps.version.outputs.build }}
+          tags: channelvault-scan:local
           labels: |
             org.opencontainers.image.title=ChannelVault
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
@@ -179,21 +177,22 @@ jobs:
           fi
 
       - name: Scan the versioned image with Trivy
+        id: scan
         env:
-          DIGEST: ${{ steps.image.outputs.digest }}
           # aquasec/trivy:0.76.2
           TRIVY: aquasec/trivy@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
         shell: bash
         run: |
           set -euo pipefail
-          docker pull --platform linux/amd64 "$IMAGE@$DIGEST"
-          docker tag "$IMAGE@$DIGEST" channelvault-scan:local
-          docker save -o "$RUNNER_TEMP/image.tar" channelvault-scan:local
+          image_id=$(docker image inspect channelvault-scan:local --format '{{.Id}}')
+          [[ "$image_id" =~ ^sha256:[a-f0-9]{64}$ ]]
+          docker save --platform linux/amd64 -o "$RUNNER_TEMP/image.tar" "$image_id"
           docker run --rm --platform linux/amd64 \
             --mount "type=bind,src=$RUNNER_TEMP/image.tar,dst=/image.tar,readonly" \
             "$TRIVY" image --input /image.tar --scanners vuln --no-progress \
             --timeout 10m --format json > "$RUNNER_TEMP/report.json"
           report="$RUNNER_TEMP/report.json"
+          config_id=$(python3 .github/verify_scan.py)
           jq -e 'any(.Results[]; .Class == "os-pkgs") and
             any(.Results[]; .Type == "python-pkg")' "$report" >/dev/null
           jq -r '.Results[].Vulnerabilities[]? |
@@ -201,10 +200,13 @@ jobs:
             [.Severity, .VulnerabilityID, .PkgName, .InstalledVersion, (.FixedVersion // "no fix listed")] | @tsv' "$report"
           args=()
           if [[ -s "$RUNNER_TEMP/previous/report.json" ]]; then
-            args+=(--previous "$RUNNER_TEMP/previous/report.json")
+            args+=(--previous)
           fi
-          python3 .github/scan_summary.py "$report" --image channelvault-scan:local \
-            --summary "$GITHUB_STEP_SUMMARY" "${args[@]}"
+          python3 .github/scan_summary.py --image "$image_id" \
+            --summary "${args[@]}" < "$report"
+
+          echo "id=$image_id" >> "$GITHUB_OUTPUT"
+          echo "config=$config_id" >> "$GITHUB_OUTPUT"
 
       - name: Preserve the original Trivy report
         if: ${{ !cancelled() && steps.image.outcome == 'success' }}
@@ -216,14 +218,55 @@ jobs:
           overwrite: true
           retention-days: 30
 
+      - name: Sign in to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push the scanned versioned image
+        id: publish
+        env:
+          SCAN_ID: ${{ steps.scan.outputs.id }}
+          CONFIG_ID: ${{ steps.scan.outputs.config }}
+          BUILD_ID: ${{ steps.version.outputs.build }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$SCAN_ID" =~ ^sha256:[a-f0-9]{64}$ ]]
+          docker tag "$SCAN_ID" "$IMAGE:$BUILD_ID"
+          docker push --platform linux/amd64 "$IMAGE:$BUILD_ID"
+          digest=$(docker buildx imagetools inspect "$IMAGE:$BUILD_ID" --format '{{.Manifest.Digest}}')
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          docker buildx imagetools inspect "$IMAGE@$digest" --raw |
+            jq -e --arg id "$CONFIG_ID" '.config.digest == $id' >/dev/null
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare the digest-pinned installer
+        if: github.ref == 'refs/heads/main'
+        env:
+          DIGEST: ${{ steps.publish.outputs.digest }}
+        run: bash tools/package-release.sh "$DIGEST" "$RUNNER_TEMP/channelvault-kit"
+
+      - name: Save installer for release review
+        if: github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: installer-${{ steps.version.outputs.build }}
+          path: |
+            ${{ runner.temp }}/channelvault-kit/channelvault-install.tar.gz
+            ${{ runner.temp }}/channelvault-kit/SHA256SUMS
+          if-no-files-found: error
+
       - name: Promote the scanned digest to the selected channel
         env:
           CHANNEL: ${{ steps.version.outputs.channel }}
-          DIGEST: ${{ steps.image.outputs.digest }}
+          DIGEST: ${{ steps.publish.outputs.digest }}
         run: |
           set -euo pipefail
           case "$GITHUB_REF:$CHANNEL" in
-            refs/heads/develop:develop|refs/heads/codex/sidebar-layouts:sidebar) ;;
+            refs/heads/main:main|refs/heads/develop:develop|refs/heads/codex/sidebar-layouts:sidebar) ;;
             refs/heads/codex/phase1-playback:phase1) ;;
             refs/heads/codex/phase2-previews:phase2) ;;
             refs/heads/codex/gpu-compatibility:gpu) ;;
@@ -240,7 +283,7 @@ jobs:
         env:
           BUILD_ID: ${{ steps.version.outputs.build }}
           CHANNEL: ${{ steps.version.outputs.channel }}
-          DIGEST: ${{ steps.image.outputs.digest }}
+          DIGEST: ${{ steps.publish.outputs.digest }}
         run: |
           {
             echo "### ChannelVault $BUILD_ID"

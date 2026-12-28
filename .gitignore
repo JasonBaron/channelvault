@@ -29,8 +29,13 @@ node_modules
 .ruff_cache/
 .coverage
 htmlcov/
+/coverage.xml
+/frontend/lcov.info
 
 # Local logs and macOS metadata
 *.log
 .DS_Store
 **/.channelvault-signing-key
+**/.channelvault-credentials/
+**/secrets/
+/channelvault-install/

@@ -1,5 +1,6 @@
 """all task API views"""
 
+import redis
 from common.serializers import (
     AsyncTaskResponseSerializer,
     ErrorResponseSerializer,
@@ -7,6 +8,7 @@ from common.serializers import (
 from common.views_base import AdminOnly, ApiBaseView
 from django.shortcuts import get_object_or_404
 from drf_spectacular.utils import OpenApiResponse, extend_schema
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from task.models import CustomPeriodicTask
 from task.serializers import (
@@ -20,9 +22,29 @@ from task.serializers import (
 )
 from task.src.config_schedule import CrontabValidator, ScheduleBuilder
 from task.src.download_window import validate_window
+from task.src.job_log import recent, record_id
 from task.src.notify import Notifications, get_all_notifications
 from task.src.task_config import TASK_CONFIG
 from task.src.task_manager import TaskCommand, TaskManager
+
+
+class JobLogView(ApiBaseView):
+    """Read recent worker milestones without exposing task payloads."""
+
+    permission_classes = [IsAuthenticated, AdminOnly]
+
+    @extend_schema(responses=dict)
+    def get(self, request):
+        """Summaries and optional selected run."""
+        try:
+            return Response(
+                recent(request.query_params.get("job")),
+                headers={"Cache-Control": "no-store"},
+            )
+        except redis.RedisError:
+            return Response(
+                {"error": "History temporarily unavailable"}, status=503
+            )
 
 
 class TaskListView(ApiBaseView):
@@ -164,6 +186,7 @@ class TaskIDView(ApiBaseView):
                 return Response(error.data, status=400)
 
             TaskCommand().stop(task_id)
+            record_id(task_id, task_result.get("name"), command)
         if command == "kill":
             if not task_conf.get("api_stop"):
                 error = ErrorResponseSerializer(

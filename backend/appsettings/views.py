@@ -26,7 +26,6 @@ from common.serializers import (
 )
 from common.src.ta_redis import RedisArchivist
 from common.views_base import AdminOnly, AdminWriteOnly, ApiBaseView
-from django.conf import settings
 from download.src.yt_dlp_base import CookieHandler
 from drf_spectacular.utils import OpenApiResponse, extend_schema
 from requests import RequestException
@@ -231,7 +230,7 @@ class CookieView(ApiBaseView):
         """validate cookie"""
         # pylint: disable=unused-argument
         config = AppConfig().config
-        _ = CookieHandler(config).validate()
+        CookieHandler(config).validate(force=True)
         validation = self._get_cookie_validation()
         serializer = CookieValidationSerializer(validation)
 
@@ -250,6 +249,8 @@ class CookieView(ApiBaseView):
         """handle put request"""
         # pylint: disable=unused-argument
 
+        if CookieHandler.locked():
+            return Response({"error": "Managed by deployment."}, status=409)
         serializer = CookieUpdateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         validated_data = serializer.validated_data
@@ -261,18 +262,13 @@ class CookieView(ApiBaseView):
             error = ErrorResponseSerializer({"error": message})
             return Response(error.data, status=400)
 
-        if settings.DEBUG:
-            print(f"[cookie] preview:\n\n{cookie[:300]}")
-
         config = AppConfig().config
         handler = CookieHandler(config)
-        handler.set_cookie(cookie)
-        validated = handler.validate()
+        validated = handler.validate(candidate=cookie)
         if not validated:
             message = "[cookie]: import failed, not valid"
             print(message)
             error = ErrorResponseSerializer({"error": message})
-            handler.revoke()
             return Response(error.data, status=400)
 
         validation = self._get_cookie_validation()
@@ -287,6 +283,8 @@ class CookieView(ApiBaseView):
     )
     def delete(self, request):
         """delete the cookie"""
+        if CookieHandler.locked():
+            return Response({"error": "Managed by deployment."}, status=409)
         config = AppConfig().config
         handler = CookieHandler(config)
         handler.revoke()
@@ -297,7 +295,11 @@ class CookieView(ApiBaseView):
         """get current cookie validation"""
         config = AppConfig().config
         validation = RedisArchivist().get_message_dict("cookie:valid")
-        is_enabled = {"cookie_enabled": config["downloads"]["cookie_import"]}
+        is_enabled = {
+            "cookie_enabled": CookieHandler.locked()
+            or config["downloads"]["cookie_import"],
+            "locked": CookieHandler.locked(),
+        }
         validation.update(is_enabled)
 
         return validation

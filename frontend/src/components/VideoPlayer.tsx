@@ -10,6 +10,11 @@ import {
   useRef,
   useState,
 } from 'react';
+import type { Playback } from '../functions/playlistPlayback';
+import { usePlaylistResume } from './usePlaylistResume';
+import { useListen } from './useListen';
+import useIsAdmin from '../functions/useIsAdmin';
+import VaultIcon from './VaultIcon';
 import PlaybackSurface from './PlaybackSurface';
 import formatTime from '../functions/formatTime';
 import { useSearchParams } from 'react-router-dom';
@@ -63,6 +68,8 @@ const handleTimeUpdate =
   (
     youtubeId: string,
     watched: boolean,
+    checkpoint: { current: number },
+    playlistId?: string,
     sponsorBlock?: SponsorBlockType,
     setSponsorSegmentSkipped?: Dispatch<SetStateAction<SponsorSegmentsSkippedType>>,
     onWatchStateChanged?: (status: boolean) => void,
@@ -92,13 +99,14 @@ const handleTimeUpdate =
       });
     }
 
-    if (currentTime < 10 && currentTime === Number(videoTag.currentTarget.duration)) return;
-    if (Number((currentTime % 10).toFixed(1)) <= 0.2) {
-      // Check progress every 10 seconds or else progress is checked a few times a second
+    const media = videoTag.currentTarget;
+    if (!media.paused && !media.ended && Math.abs(currentTime - checkpoint.current) >= 10) {
+      checkpoint.current = currentTime;
       const videoProgressResponse = await updateVideoProgressById({
         youtubeId,
         currentProgress: currentTime,
-      });
+        playlistId,
+      }).catch(() => undefined);
 
       const { data: videoProgressResponseData } = videoProgressResponse ?? {};
 
@@ -108,7 +116,43 @@ const handleTimeUpdate =
     }
   };
 
+// A new play event takes ownership from other players in this tab or another tab.
+let currentPlayer: HTMLVideoElement | undefined;
+const playbackChannel =
+  typeof BroadcastChannel === 'function'
+    ? new BroadcastChannel('channelvault.playback')
+    : undefined;
+playbackChannel?.addEventListener('message', () => currentPlayer?.pause());
+
+function claimPlayback(element: HTMLVideoElement) {
+  if (!element.isConnected) {
+    element.pause();
+    return;
+  }
+  if (element.paused) return;
+  if (currentPlayer !== element) currentPlayer?.pause();
+  currentPlayer = element;
+  playbackChannel?.postMessage('playing');
+}
+
+// React can reattach a ref during the same commit. Only stop detached media.
+function pauseIfRemoved(element: HTMLVideoElement) {
+  queueMicrotask(() => {
+    if (element.isConnected) return;
+    if (currentPlayer === element) currentPlayer = undefined;
+    // Cancel pending autoplay and network activity as well as playing audio.
+    element.autoplay = false;
+    element.pause();
+    element.removeAttribute('src');
+    element.querySelectorAll('source').forEach(source => source.removeAttribute('src'));
+    element.load();
+  });
+}
+
 type VideoPlayerProps = {
+  queue?: Playback;
+  audioSource?: string;
+  changeMode?: (time: number, paused: boolean) => void;
   video: VideoResponseType;
   sponsorBlock?: SponsorBlockType;
   embed?: boolean;
@@ -120,6 +164,9 @@ type VideoPlayerProps = {
 };
 
 const VideoPlayer = ({
+  queue,
+  audioSource,
+  changeMode,
   video,
   sponsorBlock,
   embed,
@@ -130,7 +177,17 @@ const VideoPlayer = ({
   setSeekToTimestamp,
 }: VideoPlayerProps) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const admin = useIsAdmin();
+  const listen = useListen(videoRef, video.youtube_id, video.media_url);
+  const audioFile =
+    video.streams?.some(s => s.type === 'audio') && !video.streams.some(s => s.type === 'video');
+  const canListen =
+    !embed &&
+    admin &&
+    !audioFile &&
+    (!video.streams?.length || video.streams.some(s => s.type === 'audio'));
   const [ready, setReady] = useState(false);
+  const resumeFailed = usePlaylistResume(videoRef, ready, queue);
   const [preferences] = useState(() => {
     const volume = Number(localStorage.getItem('playerVolume') ?? 1);
     const rate = Number(localStorage.getItem('playerSpeed') || 1);
@@ -139,26 +196,6 @@ const VideoPlayer = ({
       rate: VIDEO_PLAYBACK_SPEEDS.includes(rate) ? rate : 1,
     };
   });
-
-  // A cached source may already have metadata when Suspense commits the player.
-  const attachPlayer = useCallback(
-    (element: HTMLVideoElement | null) => {
-      videoRef.current = element;
-      if (!element) return;
-      element.volume = preferences.volume;
-      const onReady = () => {
-        element.playbackRate = preferences.rate;
-        setReady(true);
-      };
-      if (element.readyState >= HTMLMediaElement.HAVE_METADATA) onReady();
-      else element.addEventListener('loadedmetadata', onReady, { once: true });
-      return () => {
-        element.removeEventListener('loadedmetadata', onReady);
-        videoRef.current = null;
-      };
-    },
-    [preferences],
-  );
 
   const [searchParams] = useSearchParams();
   const searchParamVideoProgress = searchParams.get('t');
@@ -174,18 +211,69 @@ const VideoPlayer = ({
   const [infoDialogContent, setInfoDialogContent] = useState('');
   const [isTheaterMode, setIsTheaterMode] = useState(false);
 
+  const checkpoint = useRef(0);
   const videoId = video.youtube_id;
   const videoUrl = video.media_url;
+  const playlistId = queue?.id;
+  useEffect(() => {
+    const media = videoRef.current;
+    if (!media || !ready) return;
+    const saveOnExit = () => {
+      const seconds = media.currentTime;
+      if (media.ended || media.paused || seconds <= 5 || !Number.isFinite(seconds)) return;
+      if (seconds === checkpoint.current) return;
+      checkpoint.current = seconds;
+      void updateVideoProgressById({
+        youtubeId: videoId,
+        currentProgress: seconds,
+        playlistId,
+      }).catch(() => undefined);
+    };
+    window.addEventListener('pagehide', saveOnExit);
+    return () => {
+      window.removeEventListener('pagehide', saveOnExit);
+      saveOnExit();
+    };
+  }, [ready, videoId, playlistId]);
   const videoThumbUrl = video.vid_thumb_url;
   const watched = video.player.watched;
-  const duration = video.player.duration;
   const videoSubtitles = video.subtitles;
 
   let videoSrcProgress = Number(video.player?.position) > 0 ? Number(video.player?.position) : '';
 
+  if (queue?.offset !== undefined) videoSrcProgress = queue.offset;
+
   if (searchParamVideoProgress !== null) {
     videoSrcProgress = searchParamVideoProgress;
   }
+
+  // A suspended render can start an autoplaying <source> before React commits
+  // the video. Bind media only once the player can receive playback events.
+  const initialSource = `${audioSource ?? getApiUrl() + videoUrl}#t=${videoSrcProgress}`;
+  const attachPlayer = useCallback(
+    (element: HTMLVideoElement | null) => {
+      const previous = videoRef.current;
+      videoRef.current = element;
+      // Some player wrappers detach refs with null instead of calling cleanup.
+      if (previous && previous !== element) pauseIfRemoved(previous);
+      if (!element) return;
+      element.volume = preferences.volume;
+      // Reattaching a ref must not overwrite a live audio-only switch or seek.
+      if (!element.hasAttribute('src')) element.src = initialSource;
+      const onReady = () => {
+        element.playbackRate = preferences.rate;
+        setReady(true);
+      };
+      if (element.readyState >= HTMLMediaElement.HAVE_METADATA) onReady();
+      else element.addEventListener('loadedmetadata', onReady, { once: true });
+      return () => {
+        element.removeEventListener('loadedmetadata', onReady);
+        pauseIfRemoved(element);
+        if (videoRef.current === element) videoRef.current = null;
+      };
+    },
+    [initialSource, preferences],
+  );
 
   const infoDialog = (content: string) => {
     setInfoDialogContent(content);
@@ -374,14 +462,17 @@ const VideoPlayer = ({
       setSponsorSegmentSkipped?: Dispatch<SetStateAction<SponsorSegmentsSkippedType>>,
     ) =>
     async (videoTag: VideoTag) => {
-      const currentTime = Number(videoTag.currentTarget.currentTime);
+      const element = videoTag.currentTarget;
+      const currentTime = Number(element.currentTime);
 
       const videoProgressResponse = await updateVideoProgressById({
         youtubeId,
+        playlistId: queue?.id,
+        ended: true,
         currentProgress: currentTime,
-      });
+      }).catch(() => undefined);
 
-      const { data: videoProgressResponseData } = videoProgressResponse;
+      const videoProgressResponseData = videoProgressResponse?.data;
 
       if (videoProgressResponseData?.watched && watched !== videoProgressResponseData.watched) {
         onWatchStateChanged?.(true);
@@ -397,22 +488,26 @@ const VideoPlayer = ({
         return segments;
       });
 
-      onVideoEnd?.();
+      // A slow progress write must not reopen a player we already left.
+      if (element.isConnected && element === videoRef.current && element.ended) onVideoEnd?.();
     };
 
   return (
     <>
       <div
         id="player"
+        data-listening={!!audioSource || listen.active || audioFile}
         className={embed ? '' : `player-wrapper ${isTheaterMode ? 'theater-mode' : ''}`}
       >
         <div className={embed ? '' : `video-main ${isTheaterMode ? 'theater-mode' : ''}`}>
           <PlaybackSurface
             chapters={video.chapters}
-            preview={video.preview_url ? getApiUrl() + video.preview_url : undefined}
+            preview={
+              !audioSource && video.preview_url ? getApiUrl() + video.preview_url : undefined
+            }
             ref={attachPlayer}
             key={`${getApiUrl()}${videoUrl}`}
-            poster={`${getApiUrl()}${videoThumbUrl}`}
+            poster={audioSource ? undefined : `${getApiUrl()}${videoThumbUrl}`}
             onVolumeChange={(videoTag: VideoTag) => {
               localStorage.setItem('playerVolume', videoTag.currentTarget.volume.toString());
             }}
@@ -421,66 +516,93 @@ const VideoPlayer = ({
               if (index !== -1) setPlaybackSpeedIndex(index);
               localStorage.setItem('playerSpeed', currentTarget.playbackRate.toString());
             }}
-            onTimeUpdate={handleTimeUpdate(
-              videoId,
-              watched,
-              sponsorBlock,
-              setSkippedSegments,
-              onWatchStateChanged,
-            )}
+            onTimeUpdate={event =>
+              handleTimeUpdate(
+                videoId,
+                watched,
+                checkpoint,
+                queue?.id,
+                sponsorBlock,
+                setSkippedSegments,
+                onWatchStateChanged,
+              )(event)
+            }
+            onPlay={event => claimPlayback(event.currentTarget)}
             onPause={async (videoTag: VideoTag) => {
               const currentTime = Number(videoTag.currentTarget.currentTime);
 
-              if (currentTime < 10 || currentTime > duration * 0.95) return;
+              if (currentTime <= 5 || videoTag.currentTarget.ended) return;
 
               await updateVideoProgressById({
                 youtubeId: videoId,
+                playlistId: queue?.id,
                 currentProgress: currentTime,
-              });
+              }).catch(() => undefined);
             }}
             onEnded={handleVideoEnd(videoId, watched)}
-            autoPlay={autoplay}
+            autoPlay={autoplay && !listen.switched}
             width="100%"
             playsInline
             id="video-item"
             muted={isMuted}
             crossOrigin="use-credentials"
           >
-            <source
-              src={`${getApiUrl()}${videoUrl}#t=${videoSrcProgress}`}
-              type="video/mp4"
-              id="video-source"
-            />
-            {videoSubtitles && <Subtitles subtitles={videoSubtitles} />}
+            {!audioSource && videoSubtitles && <Subtitles subtitles={videoSubtitles} />}
           </PlaybackSurface>
-          {!!video.chapters?.length && !isTheaterMode && (
+          {(canListen || !!video.chapters?.length) && !isTheaterMode && (
             <div className="cv-chapters">
-              <select
-                aria-label="Jump to chapter"
-                disabled={!ready}
-                value=""
-                onChange={event => {
-                  const player = videoRef.current;
-                  if (!player || !event.target.value) return;
-                  player.currentTime = Number(event.target.value);
-                  if (player.paused)
-                    void player.play().catch(() => infoDialog('Press play to continue'));
-                }}
-              >
-                <option value="" disabled>
-                  Jump to chapter ({video.chapters.length})
-                </option>
-                {video.chapters.map(({ startTime, text }, index) => (
-                  <option key={startTime} value={startTime}>
-                    {formatTime(startTime)} · {text || `Chapter ${index + 1}`}
+              {canListen && (
+                <button
+                  type="button"
+                  className="cv-listen"
+                  aria-pressed={!!audioSource || listen.active}
+                  title="Play the first audio track only, up to 256 MiB"
+                  onClick={() => {
+                    const player = videoRef.current;
+                    if (changeMode && player) changeMode(player.currentTime, player.paused);
+                    else void listen.toggle();
+                  }}
+                  disabled={!ready || listen.busy}
+                >
+                  <VaultIcon name="audio" />
+                  {listen.busy
+                    ? 'Preparing…'
+                    : audioSource || listen.active
+                      ? 'Back to video'
+                      : 'Listen'}
+                </button>
+              )}
+              {!!video.chapters?.length && (
+                <select
+                  name="chapter"
+                  aria-label="Jump to chapter"
+                  disabled={!ready}
+                  value=""
+                  onChange={event => {
+                    const player = videoRef.current;
+                    if (!player || !event.target.value) return;
+                    player.currentTime = Number(event.target.value);
+                    if (player.paused)
+                      void player.play().catch(() => infoDialog('Press play to continue'));
+                  }}
+                >
+                  <option value="" disabled>
+                    Jump to chapter ({video.chapters.length})
                   </option>
-                ))}
-              </select>
+                  {video.chapters.map(({ startTime, text }, index) => (
+                    <option key={startTime} value={startTime}>
+                      {formatTime(startTime)} · {text || `Chapter ${index + 1}`}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {listen.message && <small role="status">{listen.message}</small>}
             </div>
           )}
         </div>
       </div>
 
+      {resumeFailed && <p role="alert">Couldn’t save your playlist position.</p>}
       <dialog className="video-modal" open={showHelpDialog}>
         <div className="video-modal-text">
           <table className="video-modal-table">
@@ -554,25 +676,9 @@ const VideoPlayer = ({
         {sponsorBlock?.is_enabled && (
           <>
             {sponsorBlock.segments.length == 0 && (
-              <h4>
-                This video doesn't have any sponsor segments added. To add a segment go to{' '}
-                <u>
-                  <a
-                    href={`https://www.youtube.com/watch?v=${videoId}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    this video on YouTube
-                  </a>
-                </u>{' '}
-                and add a segment using the{' '}
-                <u>
-                  <a href="https://sponsor.ajay.app/" target="_blank" rel="noopener noreferrer">
-                    SponsorBlock
-                  </a>
-                </u>{' '}
-                extension.
-              </h4>
+              <p>
+                No SponsorBlock timestamps available. Playback continues without automatic skips.
+              </p>
             )}
             {sponsorBlock.has_unlocked && (
               <h4>

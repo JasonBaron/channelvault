@@ -1,0 +1,74 @@
+.cv-shell .cv-rail nav button.cv-activity-button,
+.cv-shell .cv-mobile button.cv-activity-button {
+  position: relative;
+  min-width: 0;
+  gap: 9px;
+}
+.cv-activity-button b {
+  font: 600 12px/1.4 var(--cv-font);
+  margin-left: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.cv-activity-button[data-state='busy'] :is(svg, b) {
+  color: var(--accent-font-dark);
+}
+.cv-activity-button[data-state='error'] :is(svg, b) {
+  color: var(--highlight-error-light);
+}
+.cv-shell[data-collapsed='true'] > aside nav button.cv-activity-button b {
+  display: none;
+}
+.cv-shell[data-collapsed='true'] > aside .cv-activity-button:not([data-state='idle'])::after {
+  position: absolute;
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  top: 6px;
+  right: 8px;
+  background: var(--accent-font-dark);
+}
+.cv-mobile .cv-activity-button {
+  margin-left: auto;
+  max-width: 32%;
+}
+.cv-mobile .cv-activity-button span {
+  display: none;
+}
+.cv-activity-dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(620px, 94vw);
+  max-height: 85dvh;
+  box-sizing: border-box;
+  border: 1px solid var(--cv-edge);
+  background: var(--main-bg);
+  color: var(--main-font);
+  border-radius: 14px;
+  padding: 18px;
+  overflow: auto;
+}
+.cv-activity-dialog::backdrop {
+  background: #050712ae;
+}
+.cv-activity-dialog .cv-heading {
+  margin: 0 0 14px;
+}
+.cv-activity-dialog .cv-heading h2 {
+  padding: 0;
+  margin: 0;
+  color: var(--main-font);
+}
+.cv-activity-dialog .cv-live:last-child {
+  margin-bottom: 0;
+}
+body:has(.cv-activity-dialog[open]) {
+  overflow: hidden;
+}
+.cv-task-link {
+  margin-bottom: 12px;
+}
