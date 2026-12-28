@@ -1,7 +1,7 @@
 // Run after npm run build. Only local build files and synthetic media are served.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readdirSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
 import { chromium } from 'playwright-core';
@@ -66,30 +66,39 @@ const files = new Map(
       return [file.slice(resolve('dist').length), file];
     }),
 );
-const clip = execFileSync('ffmpeg', [
-  '-hide_banner',
-  '-loglevel',
-  'error',
-  '-f',
-  'lavfi',
-  '-i',
-  'color=c=blue:s=160x90:r=5',
-  '-f',
-  'lavfi',
-  '-i',
-  'anullsrc=r=44100:cl=mono',
-  '-t',
-  '30',
-  '-c:v',
-  'libx264',
-  '-c:a',
-  'aac',
-  '-movflags',
-  'frag_keyframe+empty_moov',
-  '-f',
-  'mp4',
-  'pipe:1',
-]);
+// Only use system or Homebrew installations, independent of the runner's PATH.
+const ffmpeg = ['/usr/bin/ffmpeg', '/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg'].find(
+  existsSync,
+);
+assert.ok(ffmpeg, 'Install FFmpeg with the system package manager or Homebrew');
+const clip = execFileSync(
+  ffmpeg,
+  [
+    '-hide_banner',
+    '-loglevel',
+    'error',
+    '-f',
+    'lavfi',
+    '-i',
+    'color=c=blue:s=160x90:r=5',
+    '-f',
+    'lavfi',
+    '-i',
+    'anullsrc=r=44100:cl=mono',
+    '-t',
+    '30',
+    '-c:v',
+    'libx264',
+    '-c:a',
+    'aac',
+    '-movflags',
+    'frag_keyframe+empty_moov',
+    '-f',
+    'mp4',
+    'pipe:1',
+  ],
+  { env: { PATH: '/usr/bin:/bin' } },
+);
 
 function respond(route) {
   const url = new URL(route.request().url());
