@@ -1,6 +1,8 @@
 """Admission checks shared by discovery, queue writers and transfers."""
 
 import fcntl
+import os
+import stat
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
@@ -8,7 +10,7 @@ from channel.models import VideoExclusion
 from channel.src import policies
 from common.src.env_settings import EnvironmentSettings
 from common.src.es_connect import ElasticWrap
-from common.src.file_paths import media_id
+from common.src.file_paths import child_path, media_id
 from django.db import transaction
 from requests.exceptions import RequestException
 
@@ -57,9 +59,20 @@ def limits():
 def lock(name, wait=True):
     # Workers share the persistent cache. The OS releases locks on exit,
     # even if a worker dies in the middle of a long download.
-    directory = Path(EnvironmentSettings.CACHE_DIR) / "channel-locks"
-    directory.mkdir(exist_ok=True)
-    with (directory / media_id(name)).open("a") as handle:
+    filename = os.path.basename(media_id(name))
+    directory = child_path(EnvironmentSettings.CACHE_DIR, "channel-locks")
+    directory.mkdir(mode=0o700, exist_ok=True)
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    parent = os.open(directory, flags)
+    try:
+        flags = os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK
+        fd = os.open(filename, flags, 0o600, dir_fd=parent)
+    finally:
+        os.close(parent)
+    with os.fdopen(fd, "r+b") as handle:
+        info = os.fstat(handle.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise ValueError("Expected a regular lock file with one link")
         try:
             fcntl.flock(handle, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
         except BlockingIOError:

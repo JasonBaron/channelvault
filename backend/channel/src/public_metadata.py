@@ -150,7 +150,7 @@ def fetch_header(cid):
         ).fetch_text("https://www.youtube.com/channel/" + cid)
         return parse_header(text, cid) if text else {}
     except (ValueError, OSError, RecursionError):
-        LOG.warning("Could not read public channel header for %s", cid)
+        LOG.warning("Could not read public channel header")
         return {}
 
 
@@ -235,7 +235,7 @@ def save(snapshot):
                 if os.path.exists(tmp.name):
                     os.unlink(tmp.name)
     except (OSError, ValueError):
-        LOG.warning("Channel observation unavailable for %s", snapshot["id"])
+        LOG.warning("Could not save channel observation")
 
 
 def annotate(doc):

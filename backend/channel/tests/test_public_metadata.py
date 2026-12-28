@@ -228,3 +228,15 @@ def test_review_subscription_returns_job_without_starting_a_scan():
         delay.return_value.id = "trial"
         assert ChannelApiListView.as_view()(request).data["task_id"] == "trial"
         delay.assert_called_once_with(CID, expected_type="channel")
+
+
+def test_observation_warnings_do_not_include_request_data():
+    with patch.object(meta, "LOG") as log, patch.object(
+        meta, "YtWrap", side_effect=OSError
+    ):
+        assert meta.fetch_header(CID) == {}
+        log.warning.assert_called_once_with(
+            "Could not read public channel header"
+        )
+        meta.save({"id": "invalid"})
+        log.warning.assert_called_with("Could not save channel observation")

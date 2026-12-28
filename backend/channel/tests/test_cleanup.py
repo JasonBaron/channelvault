@@ -175,3 +175,33 @@ def test_pending_replacement_and_invalid_queue():
         assert not list(api.pending([VID]))
         with pytest.raises(api.IndexFailure):
             list(api.pending([OTHER]))
+
+
+def test_lock_keeps_existing_filename(tmp_path, monkeypatch):
+    monkeypatch.setattr(EnvironmentSettings, "CACHE_DIR", str(tmp_path))
+    name = "comments-" + CID
+    with admission.lock(name) as acquired:
+        assert acquired
+        assert (tmp_path / "channel-locks" / name).is_file()
+        with admission.lock(name, wait=False) as other:
+            assert not other
+
+
+@pytest.mark.parametrize("case", ["directory", "file", "hardlink", "invalid"])
+def test_lock_rejects_ambiguous_paths(tmp_path, monkeypatch, case):
+    monkeypatch.setattr(EnvironmentSettings, "CACHE_DIR", str(tmp_path))
+    directory = tmp_path / "channel-locks"
+    target = tmp_path / "other"
+    target.write_bytes(b"unchanged")
+    if case == "directory":
+        directory.symlink_to(tmp_path, target_is_directory=True)
+    else:
+        directory.mkdir()
+        if case == "file":
+            (directory / "queue").symlink_to(target)
+        elif case == "hardlink":
+            (directory / "queue").hardlink_to(target)
+    with pytest.raises((OSError, ValueError)):
+        with admission.lock("bad/name" if case == "invalid" else "queue"):
+            pytest.fail("Unexpected lock acquisition")
+    assert target.read_bytes() == b"unchanged"
