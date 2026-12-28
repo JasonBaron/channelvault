@@ -1,6 +1,9 @@
 """tests for helper functions"""
 
+from unittest.mock import ANY, patch
+
 import pytest
+import requests
 from common.src.helper import (
     date_parser,
     get_duration_str,
@@ -102,16 +105,29 @@ def test_get_mapping():
     assert all(isinstance(i, dict) for i in index_config)
 
 
-def test_is_shorts():
-    """is shorts id"""
-    youtube_id = "YG3-Pw3rixU"
-    assert is_shorts(youtube_id)
+@pytest.mark.parametrize(
+    "status, expected",
+    [(200, True), (303, False), (404, False), (429, False)],
+)
+def test_is_shorts(status, expected):
+    """Exercise the response contract without contacting YouTube."""
+    with patch("common.src.helper.requests.head") as head:
+        head.return_value.status_code = status
+        assert is_shorts("example1234") is expected
+    head.assert_called_once_with(
+        "https://www.youtube.com/shorts/example1234",
+        cookies={"SOCS": "CAI"},
+        headers=ANY,
+        timeout=10,
+    )
 
 
-def test_is_not_shorts():
-    """is not shorts id"""
-    youtube_id = "Ogr9kbypSNg"
-    assert is_shorts(youtube_id) is False
+def test_is_shorts_timeout():
+    """Keep the regular video fallback when the provider is unreachable."""
+    with patch(
+        "common.src.helper.requests.head", side_effect=requests.Timeout
+    ):
+        assert is_shorts("example1234") is False
 
 
 def test_get_duration_str():
