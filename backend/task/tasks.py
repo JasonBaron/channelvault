@@ -9,7 +9,6 @@ Functionality:
 from appsettings.src.backup import ElasticBackup
 from appsettings.src.config import ReleaseVersion
 from appsettings.src.filesystem import Scanner
-from appsettings.src.index_setup import ElasticIndexWrap
 from appsettings.src.manual import ImportFolderScanner
 from appsettings.src.reindex import Reindex, ReindexManual, ReindexPopulate
 from celery import Task, shared_task
@@ -444,11 +443,8 @@ def run_restore_backup(self, filename):
 
     manager.init(self)
 
-    def reset_index():
-        self.send_progress(["Reset your Index"])
-        ElasticIndexWrap().reset()
-
-    ElasticBackup(task=self).restore(filename, reset=reset_index)
+    self.send_progress(["Staging backup for validation"])
+    ElasticBackup(task=self).restore(filename)
     print("index restore finished")
 
     return f"backup restore completed: {filename}"
@@ -470,7 +466,12 @@ def rescan_filesystem(self, ignore_error, prefer_local):
     )
     handler.scan()
     handler.apply()
-    thumbnail_check.delay()
+    if not handler.missing:
+        thumbnail_check.delay()
+    return (
+        f"Scan finished. Found {len(handler.to_index)} new videos. "
+        f"Kept {len(handler.missing)} missing entries."
+    )
 
 
 @shared_task(bind=True, name="thumbnail_check", base=BaseTask)

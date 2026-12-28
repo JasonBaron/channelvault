@@ -10,6 +10,7 @@ import re
 import string
 import subprocess
 from datetime import datetime, timezone
+from pathlib import Path
 from time import sleep
 from typing import Any
 from urllib.parse import urlparse
@@ -179,7 +180,10 @@ def clear_dl_cache(cache_dir: str, resume_id: str | None = None) -> int:
 
 def get_mapping() -> dict:
     """read index_mapping.json and get expected mapping and settings"""
-    with open("appsettings/index_mapping.json", "r", encoding="utf-8") as f:
+    schema = (
+        Path(__file__).resolve().parents[2] / "appsettings/index_mapping.json"
+    )
+    with schema.open("r", encoding="utf-8") as f:
         index_config: dict = json.load(f).get("index_config")
 
     return index_config

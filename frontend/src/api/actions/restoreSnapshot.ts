@@ -1,7 +1,7 @@
 import APIClient from '../../functions/APIClient';
 
 const restoreSnapshot = async (snapshotId: string) => {
-  return APIClient(`/api/appsettings/snapshot/${snapshotId}/`, {
+  return APIClient<{ accepted: boolean }>(`/api/appsettings/snapshot/${snapshotId}/`, {
     method: 'POST',
   });
 };

@@ -321,3 +321,92 @@ test('live stats poll only while expanded and recover after counter resets', asy
   assert.equal(step, 6);
   await collectCoverage(page);
 });
+
+test('maintenance requires confirmation and reports only verified outcomes', async t => {
+  const browser = await chromium.launch({ channel: 'chrome' });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(7000);
+  const actions = [];
+  const backups = '/api/appsettings/backup/';
+  const scan = '/api/appsettings/rescan-filesystem/';
+  const snapshots = '/api/appsettings/snapshot/';
+  const filename = 'ta_backup-20261228.zip';
+  let status = 400;
+  await page.route('**/*', route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path === '/api/user/account/')
+      return route.fulfill({ json: { id: 1, is_staff: true, groups: [] } });
+    if (path === '/api/appsettings/config/')
+      return route.fulfill({ json: { ...api.get(path), application: { enable_snapshot: true } } });
+    if (path === '/api/channel/policies/')
+      return route.fulfill({ status: 503, json: { error: 'Unavailable' } });
+    if (path === backups) return route.fulfill({ json: [{ filename }] });
+    if (path === scan && request.method() === 'GET')
+      return route.fulfill({ json: { new: 2, missing: 50 } });
+    if (path === snapshots)
+      return route.fulfill({
+        json: {
+          snapshots: [
+            { state: 'FAILED', id: 'bad' },
+            { state: 'SUCCESS', id: 'saved' },
+          ],
+        },
+      });
+    if (
+      [snapshots + 'saved/', backups + filename + '/', scan].includes(path) &&
+      request.method() === 'POST'
+    ) {
+      actions.push(path);
+      return route.fulfill({
+        status,
+        json: status === 400 ? { error: 'rejected' } : { accepted: true, task_id: 'task' },
+      });
+    }
+    return respond(route);
+  });
+  const dialogs = [];
+  let accept = false;
+  page.on('dialog', async dialog => {
+    dialogs.push(dialog.message());
+    if (accept) await dialog.accept();
+    else await dialog.dismiss();
+  });
+  await page.goto(origin + '/settings/actions/');
+  const restore = page.getByRole('button', { name: 'Restore', exact: true });
+  const rescan = page.getByRole('button', { name: 'Rescan filesystem' });
+  await restore.click();
+  assert.ok(dialogs[0].includes(filename));
+  const preview = page.waitForEvent('dialog');
+  await rescan.click();
+  await preview;
+  assert.match(dialogs[1], /2 new videos and 50 missing/);
+  assert.deepEqual(actions, []);
+  accept = true;
+  const failure = page.waitForEvent('dialog', d => d.type() === 'alert');
+  await restore.click();
+  assert.match((await failure).message(), /Could not confirm/);
+  status = 200;
+  await restore.click();
+  await page.getByText(/Restore queued/).waitFor();
+  await rescan.click();
+  await page.getByText(/Scan queued/).waitFor();
+  assert.deepEqual(actions, [backups + filename + '/', backups + filename + '/', scan]);
+  await collectCoverage(page);
+  await page.goto(origin + '/settings/application/');
+  await page.locator('#snapshots summary').click();
+  assert.ok(await restore.first().isDisabled());
+  status = 400;
+  accept = false;
+  await restore.last().click();
+  assert.equal(actions.length, 3);
+  accept = true;
+  await restore.last().click();
+  await page.getByText(/Restore could not be confirmed/).waitFor();
+  status = 200;
+  await restore.last().click();
+  await page.getByText(/Snapshot restored/).waitFor();
+  assert.deepEqual(actions.slice(3), [snapshots + 'saved/', snapshots + 'saved/']);
+  await collectCoverage(page);
+});

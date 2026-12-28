@@ -1,7 +1,7 @@
 import APIClient from '../../functions/APIClient';
 
 const restoreBackup = async (fileName: string) => {
-  return APIClient(`/api/appsettings/backup/${fileName}/`, {
+  return APIClient<{ task_id: string }>(`/api/appsettings/backup/${fileName}/`, {
     method: 'POST',
   });
 };
