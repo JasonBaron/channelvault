@@ -61,6 +61,8 @@ def test_generation_isolation(scheduled):
             return args[-1]
         if args[0] == "run" and "-d" in args:
             return args[args.index("--name") + 1]
+        if args[:2] == ("exec", "-i") and "curl" in args:
+            return '{"status":"yellow","timed_out":false}'
         if args[0] == "inspect":
             return "0"
         if args[0] == "exec" and args[-1].endswith("/ready/"):
@@ -134,3 +136,34 @@ def test_killed_container_fails_drain():
     ):
         driver.remove("app", check_exit=True)
     assert driver.containers["app"] == "disposable"
+
+
+def test_baseline_waits_for_security_index():
+    driver = drill.Drill()
+    driver.containers["es"] = "baseline-store"
+    with (
+        patch.object(
+            drill,
+            "docker",
+            side_effect=[
+                "",
+                '{"timed_out":true,"status":"red"}',
+                '{"timed_out":false,"status":"yellow"}',
+            ],
+        ) as run,
+        patch.object(drill.time, "sleep") as pause,
+    ):
+        driver.wait_for_baseline_store()
+    assert pause.call_count == 2
+    assert run.call_count == 3
+    assert driver.env["ELASTIC_PASSWORD"] not in str(run.call_args.args)
+
+
+def test_baseline_store_timeout():
+    driver = drill.Drill()
+    driver.containers["es"] = "baseline-store"
+    with (
+        patch.object(drill.time, "monotonic", side_effect=[0, 121]),
+        pytest.raises(RuntimeError, match="Baseline store"),
+    ):
+        driver.wait_for_baseline_store()

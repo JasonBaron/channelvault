@@ -122,7 +122,36 @@ class Drill:
             ES,
         )
 
+    def wait_for_baseline_store(self):
+        """The immutable rollback image cannot retry a recovering auth index."""
+        deadline = time.monotonic() + 120
+        while time.monotonic() < deadline:
+            raw = docker(
+                "exec",
+                "-i",
+                self.containers["es"],
+                "curl",
+                "-fsS",
+                "--max-time",
+                "6",
+                "--config",
+                "-",
+                "http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=4s",
+                data='user = "elastic:' + self.env["ELASTIC_PASSWORD"] + '"\n',
+                check=False,
+            )
+            if raw:
+                health = json.loads(raw)
+                if health.get("timed_out") is False and health.get(
+                    "status"
+                ) in ("yellow", "green"):
+                    return
+            time.sleep(2)
+        raise RuntimeError("Baseline store did not recover within 120 seconds")
+
     def start(self, generation, image, worker=False):
+        if generation == "baseline":
+            self.wait_for_baseline_store()
         self.run(
             "app",
             "--platform",
