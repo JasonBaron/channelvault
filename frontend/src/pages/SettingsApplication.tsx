@@ -820,13 +820,14 @@ const SettingsApplication = () => {
                   <p>
                     Automatically create daily deduplicated snapshots of the index, stored in
                     Elasticsearch. Restoring a snapshot replaces the active catalog after
-                    validation. Disabling snapshots deletes existing snapshots.
+                    validation. Turning off the schedule keeps existing snapshots. Turn it back on
+                    to browse or restore them.
                   </p>
                 </div>
               )}
               <div className="settings-box-wrapper">
                 <div>
-                  <p>Enable Index Snapshot</p>
+                  <p>Schedule daily index snapshots</p>
                 </div>
                 <ToggleConfig
                   name="application.enable_snapshot"

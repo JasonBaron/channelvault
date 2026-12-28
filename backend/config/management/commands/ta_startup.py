@@ -22,10 +22,12 @@ from django.core.management.base import BaseCommand, CommandError
 from django.utils import dateformat
 from django_celery_beat.models import CrontabSchedule, PeriodicTasks
 from download.src.download_now import DownloadRun
+from playlist.src import discovery
 from task.models import CustomPeriodicTask
 from task.src.config_schedule import ScheduleBuilder
+from task.src.job_log import interrupt_discoveries
 from task.src.task_manager import TaskManager
-from task.tasks import download_pending, version_check
+from task.tasks import download_pending, index_channel_playlists, version_check
 from video.src.index import YoutubeVideo
 
 TOPIC = """
@@ -46,8 +48,13 @@ class Command(BaseCommand):
         self._make_folders()
         self._clear_redis_keys()
         recovered = DownloadRun.prepare_restart()
+        scans = discovery.prepare_restart()
         self._clear_tasks()
-        self._clear_dl_cache(recovered["active"] if recovered else None)
+        self._clear_dl_cache(
+            (recovered.get("interrupted") or recovered["active"])
+            if recovered
+            else None
+        )
         self._version_check()
         self._index_setup()
         self._init_app_config()
@@ -69,10 +76,13 @@ class Command(BaseCommand):
 
         if recovered:
             self._resume_downloads(recovered)
+        for channel, job in scans.items():
+            index_channel_playlists.apply_async(args=[channel], task_id=job)
 
     def _resume_downloads(self, recovered):
         """The worker starts after index setup, migration and cache cleanup."""
         kwargs = {"single_id": recovered["active"], "recovered": True}
+        kwargs.update(recovered.get("scope", {}))
         options = {}
         if retry := recovered.get("retry"):
             kwargs["resume"] = retry["key"]
@@ -82,6 +92,11 @@ class Command(BaseCommand):
         download_pending.apply_async(
             kwargs=kwargs, task_id=recovered["job"], **options
         )
+        if "scope" in recovered:
+            self.stdout.write(
+                "[DOWNLOAD] Restored queue with original filters."
+            )
+            return
         count = 1 + len(recovered["waiting"])
         self.stdout.write(
             f"[DOWNLOAD] Restored {count} Download now request(s)."
@@ -167,6 +182,7 @@ class Command(BaseCommand):
         """clear tasks and messages"""
         self.stdout.write("[3] clear task leftovers")
         TaskManager().fail_pending()
+        interrupt_discoveries()
         redis_con = RedisArchivist()
         to_delete = redis_con.list_keys("message:")
         if to_delete:
