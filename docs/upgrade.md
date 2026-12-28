@@ -45,3 +45,7 @@ Optional metadata embedding needs free space for a second copy of each MP4 being
 ### Startup reports a missing live alias
 
 If a catalog name such as `ta_video` is missing but versioned indexes remain, startup stops before creating blank indexes. Keep writers stopped. Verify the Elasticsearch cluster and mounts, then check the retained versions against the last known good counts, sample IDs and backup. An interrupted copy can be incomplete and version numbers do not imply creation order. Restore a verified backup in isolation if you cannot establish which generation is complete. Once the correct alias has been recovered, restart and repeat the checks above.
+
+### Pausing scheduled snapshots
+
+Turning off **Settings > Application > Schedule daily index snapshots** stops the automatic policy and keeps saved snapshots on disk. Turn the schedule back on to browse them in Settings. Normal retention applies again when the policy resumes. Older builds with the **Enable Index Snapshot** label delete saved snapshots when disabled. Keep that setting on until you have upgraded.
