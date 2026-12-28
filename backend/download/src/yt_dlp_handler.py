@@ -7,16 +7,16 @@ functionality:
 """
 
 import os
-import shutil
 from datetime import datetime
 from time import monotonic
 
 from appsettings.src.config import AppConfig
 from channel.src import admission, policies
 from channel.src.index import YoutubeChannel
+from common.src.archive import archive_file
 from common.src.env_settings import EnvironmentSettings
 from common.src.es_connect import ElasticWrap, IndexPaginate
-from common.src.file_paths import video_path
+from common.src.file_paths import child_path, indexed_video, video_path
 from common.src.helper import (
     get_channel_overwrites,
     get_playlists,
@@ -63,6 +63,7 @@ class VideoDownloader(DownloaderBase):
     immediate = None
     interrupted_id = None
     recovering = False
+    resume_candidate = None
 
     def __init__(self, task=False):
         super().__init__(task)
@@ -125,6 +126,12 @@ class VideoDownloader(DownloaderBase):
         if self.immediate:
             if video := self.immediate.take(video_data["youtube_id"]):
                 return 0, self.run_followup(video), 0
+        if self.resume_candidate == video_data["youtube_id"]:
+            self.resume_candidate = None
+            if self._already_archived(video_data):
+                self._delete_from_pending(video_data["youtube_id"])
+                record(self.task, "saved", item=video_data["youtube_id"])
+                return 1, 0, 0
         result = self._download(video_data, observed)
         if result is None:
             return 0, 0, 0
@@ -180,6 +187,8 @@ class VideoDownloader(DownloaderBase):
         if not path.is_file():
             return False
         result, status = ElasticWrap(f"ta_video/_doc/{vid}").get()
+        if status not in (200, 404):
+            raise RuntimeError("Unable to verify the archived video")
         video = result.get("_source", {})
         return (
             status == 200
@@ -330,6 +339,14 @@ class VideoDownloader(DownloaderBase):
         self.rotating = order["enabled"]
         state = scheduled.read()
         self.order_revision = state["revision"]
+        if self.resume_candidate:
+            # Preserve the partial transfer only if it is still eligible.
+            match = channel_order.pick(
+                query, [{"ids": {"values": [self.resume_candidate]}}], []
+            )
+            if match:
+                return match
+            self.resume_candidate = None
         return scheduled.next_item(query, order, state)
 
     def _progress_hook(self, response):
@@ -458,18 +475,10 @@ class VideoDownloader(DownloaderBase):
 
     def move_to_archive(self, vid_dict):
         """move downloaded video from cache to archive"""
-        # make folder
-        folder = os.path.join(
-            self.MEDIA_DIR, vid_dict["channel"]["channel_id"]
-        )
-        if not os.path.exists(folder):
-            os.makedirs(folder)
-
-        # move media file
-        media_file = vid_dict["youtube_id"] + ".mp4"
-        old_path = os.path.join(self.CACHE_DIR, "download", media_file)
-        new_path = os.path.join(self.MEDIA_DIR, vid_dict["media_url"])
-        shutil.move(old_path, new_path, copy_function=shutil.copyfile)
+        video_id = vid_dict["youtube_id"]
+        target = indexed_video(self.MEDIA_DIR, vid_dict, video_id)
+        source = child_path(self.CACHE_DIR, "download", target.name)
+        archive_file(source, target)
 
     @staticmethod
     def _delete_from_pending(youtube_id):

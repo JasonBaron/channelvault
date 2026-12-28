@@ -24,7 +24,7 @@ from drf_spectacular.utils import (
     extend_schema,
 )
 from rest_framework.response import Response
-from task.tasks import index_channel_playlists, subscribe_to
+from task.tasks import request_discovery, subscribe_to
 
 
 class ChannelApiListView(ApiBaseView):
@@ -169,8 +169,8 @@ class ChannelApiView(ApiBaseView):
                 return Response(
                     {"error": "Run playlist discovery separately."}, status=400
                 )
-            job = index_channel_playlists.delay(channel_id)
-            return Response({"task_id": job.id}, status=202)
+            job = request_discovery(channel_id)
+            return Response({"task_id": job}, status=202)
 
         subscribed = validated_data.get("channel_subscribed")
         if subscribed is not None:
@@ -182,7 +182,7 @@ class ChannelApiView(ApiBaseView):
         if overwrites:
             channel_overwrites(channel_id, overwrites)
             if overwrites.get("index_playlists"):
-                index_channel_playlists.delay(channel_id)
+                request_discovery(channel_id)
 
         return Response(serializer.data, status=200)
 

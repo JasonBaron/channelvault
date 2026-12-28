@@ -16,6 +16,7 @@ from common.src.helper import rand_sleep
 from common.src.index_generic import YouTubeItem
 from download.src.thumbnails import ThumbManager
 from download.src.yt_dlp_base import YtWrap
+from playlist.src import discovery
 from video.src.constants import VideoTypeEnum
 
 
@@ -233,24 +234,27 @@ class YoutubeChannel(YouTubeItem):
 
         ChannelDelete(json_data=self.json_data).delete()
 
-    def index_channel_playlists(self):
-        """add all playlists of channel to index"""
-        print(f"{self.youtube_id}: index all playlists")
+    def index_channel_playlists(self, state):
+        """Persist the ordered IDs once, then advance after each playlist."""
         self.get_from_es()
-        channel_name = self.json_data["channel_name"]
-        self.task.send_progress([f"Finding playlists for {channel_name}"])
-        self.get_all_playlists()
-        if not self.all_playlists:
-            print(f"{self.youtube_id}: no playlists found.")
+        if not self.json_data:
             return
+        job = self.task.request.id
+        ids = state.get("ids")
+        if ids is None:
+            name = self.json_data["channel_name"]
+            self.task.send_progress([f"Finding playlists for {name}"])
+            self.get_all_playlists()
+            ids = list(dict.fromkeys(p[0] for p in self.all_playlists))
+            discovery.checkpoint(self.youtube_id, job, ids=ids)
 
-        total = len(self.all_playlists)
-        for idx, playlist in enumerate(self.all_playlists):
-            if self.task:
-                self._notify_single_playlist(idx, total)
-
-            self._index_single_playlist(playlist)
-            print("add playlist: " + playlist[1])
+        for idx in range(state["next"], len(ids)):
+            if self.task.is_stopped():
+                self.task.request.cv_stopped = True
+                return
+            self._notify_single_playlist(idx, len(ids))
+            self._index_single_playlist(ids[idx])
+            discovery.checkpoint(self.youtube_id, job, next=idx + 1)
             rand_sleep(self.config)
 
     def get_all_playlists(self):
@@ -278,12 +282,12 @@ class YoutubeChannel(YouTubeItem):
         # The current playlist has not been checked yet.
         self.task.send_progress(message, progress=idx / total)
 
-    def _index_single_playlist(self, playlist):
+    def _index_single_playlist(self, playlist_id):
         """add single playlist if needed"""
         from playlist.src.index import YoutubePlaylist
 
         try:
-            playlist = YoutubePlaylist(playlist[0])
+            playlist = YoutubePlaylist(playlist_id)
             playlist.update_playlist()
         except ValueError as err:
             message = [

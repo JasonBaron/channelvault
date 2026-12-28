@@ -40,7 +40,7 @@ def test_no_saved_members(background):
 def test_manual_discovery_uses_full_catalog():
     channel = object.__new__(YoutubeChannel)
     with patch("playlist.src.index.YoutubePlaylist") as playlist:
-        channel._index_single_playlist(("PLsample", "Testing"))
+        channel._index_single_playlist("PLsample")
         playlist.return_value.update_playlist.assert_called_once_with()
 
 
@@ -58,11 +58,11 @@ def test_discover_without_changing_settings(admin):
 
     with (
         patch.object(ChannelApiView, "get_document", load),
-        patch("channel.views.index_channel_playlists.delay") as launch,
+        patch("channel.views.request_discovery") as launch,
         patch("channel.views.channel_overwrites") as edit,
         patch("channel.views.YoutubeChannel") as channel,
     ):
-        launch.return_value.id = "demo"
+        launch.return_value = "demo"
         response = ChannelApiView.as_view()(req, channel_id=CID)
         edit.assert_not_called()
         channel.assert_not_called()
