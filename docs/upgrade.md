@@ -4,6 +4,18 @@ Keep the existing Compose project, services, mounts, networks and credentials. C
 
 **Coming from Tube Archivist or an older trial?** Test the exact starting version on an isolated restore first. Do not assume a direct migration works from every release. Keep the running Redis and Elasticsearch versions. Plan database upgrades separately.
 
+## Shutdown and readiness
+
+For an existing Compose or Portainer stack, add `stop_grace_period: 75s` to the **app service**, alongside `image` and `restart`. Keep its current service name, networks and volumes. For a manual stop use `docker stop -t 75 <app-container>`. The first redeploy still stops the previous image using its previous timeout.
+
+Once startup completes, the supervisor sends TERM to the scheduler, web server and Celery worker parent on shutdown. It allows 45 seconds for current work, then requests a cold worker stop. After another 10 seconds it kills remaining parents. A forced shutdown returns a failure status. Long jobs may still need restart recovery. Avoid interrupting migrations and restores.
+
+- `/api/health/` checks web liveness and remains available on earlier images.
+- `/api/ready/` returns HTTP 200 when the database, Redis, video catalog, cache, media directory, worker and scheduler pass. HTTP 503 identifies failed checks with false values. Allow 30 seconds for heartbeats. This does not verify library contents or individual files.
+- Use readiness for traffic routing or deployment verification. Restarting the app repeatedly during a store outage can interrupt unrelated work.
+
+On startup the app checks locked staging records in the cache. It can reclaim interrupted archive copies, metadata edits, converted imports, audio exports and trial clips. It skips active records, mismatched identities and unexpected contents. Older unregistered files need manual review. Download resume files follow [queue recovery](channel-order.md#restarting-during-a-download) separately.
+
 ## 1. Make recovery possible
 
 - Pause schedules and let active tasks finish. Record the build ID, current image digest and image ID, service names, mount sources and volume names. Save the Compose files, environment, passwords and external keys securely.

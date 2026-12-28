@@ -24,7 +24,7 @@ _FOLDERS = {
 
 @contextmanager
 def track(path, kind):
-    """Hold the receipt lock through publication and normal cleanup."""
+    """Keep a locked record until the producer finishes with the stage."""
     path = Path(path)
     info = path.lstat()
     with NamedTemporaryFile(

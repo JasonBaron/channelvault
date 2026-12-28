@@ -185,3 +185,28 @@ def test_untrusted_receipts(paths, case):
     receipt.write_text("{" if case == "malformed" else json.dumps(data))
     assert staging.sweep() == 0
     assert path.exists() and receipt.exists()
+
+
+@pytest.mark.parametrize(
+    "kind", ["embed", "archive", "import", "audio", "cut"]
+)
+def test_reap_only_known_names(paths, kind):
+    cache = paths / "cache"
+    (cache / "import").mkdir()
+    source = cache / "import" / "keep.mp4"
+    source.write_bytes(b"keep")
+    if kind in ("embed", "archive"):
+        path = paths / "media" / "channel" / f".cv-{kind}-abcdefgh.part"
+        path.touch()
+    else:
+        parent = cache / "import" if kind == "import" else cache
+        path = parent / f".cv-{kind}-abcdefgh"
+        path.mkdir()
+        for name in staging._FOLDERS[kind]:
+            (path / name).write_bytes(b"partial")
+    info = path.lstat()
+    receipt = cache / ".cv-stage-abcdefgh.json"
+    receipt.write_text(json.dumps([kind, str(path), info.st_dev, info.st_ino]))
+    assert staging.sweep() == 1
+    assert not receipt.exists() and not path.exists()
+    assert source.read_bytes() == b"keep"

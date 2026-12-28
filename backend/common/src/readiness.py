@@ -24,7 +24,8 @@ def recent(role):
     directory = os.getenv("CV_RUNTIME_DIR")
     if not directory or (Path(directory) / "draining").exists():
         return False
-    age = time.time() - (Path(directory) / role).stat().st_mtime
+    timestamp = (Path(directory) / role).stat().st_mtime
+    age = time.time() - timestamp
     return 0 <= age < 30
 
 

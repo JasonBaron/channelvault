@@ -100,3 +100,68 @@ def test_partial_launch_drains(tmp_path):
             }
         )
     assert sup.children["worker"].poll() is not None
+
+
+def test_real_celery_job_finishes_during_shutdown(tmp_path, monkeypatch):
+    """Use a local memory broker so this test cannot consume a real queue."""
+    child = """
+import os,time
+from pathlib import Path
+from celery import Celery
+from celery.signals import worker_ready
+
+root=Path(os.environ["CV_RUNTIME_DIR"])
+app=Celery("drain_test",broker="memory://")
+
+@app.task(name="test_job",ignore_result=True)
+def job():
+    (root/"started").touch()
+    for _ in range(120):
+        if (root/"draining").exists():
+            time.sleep(0.3)
+            (root/"finished").touch()
+            return
+        time.sleep(0.05)
+    raise RuntimeError("No shutdown notice")
+
+@worker_ready.connect
+def ready(**kwargs):
+    job.delay()
+
+"""
+    (tmp_path / "drain_test.py").write_text(child)
+    monkeypatch.chdir(tmp_path)
+    command = [
+        sys.executable,
+        "-m",
+        "celery",
+        "-A",
+        "drain_test:app",
+        "worker",
+        "--pool=prefork",
+        "--concurrency=1",
+        "--without-gossip",
+        "--without-mingle",
+        "--loglevel=WARNING",
+    ]
+    monkeypatch.delenv("CELERY_BROKER_URL", raising=False)
+    monkeypatch.delenv("CELERY_BROKER_WRITE_URL", raising=False)
+    monkeypatch.delenv("CELERY_BROKER_READ_URL", raising=False)
+    monkeypatch.delenv("CELERY_RESULT_BACKEND", raising=False)
+    monkeypatch.setattr(svc, "WARM_SECONDS", 12)
+    sup = svc.Supervisor(tmp_path)
+
+    def wait_for_job(_):
+        deadline = time.monotonic() + 15
+        while not (tmp_path / "started").exists():
+            assert (
+                time.monotonic() < deadline
+                and sup.children["worker"].poll() is None
+            )
+            time.sleep(0.1)
+        sup.stop()
+        return 0
+
+    monkeypatch.setattr(sup, "monitor", wait_for_job)
+    assert sup.run({"worker": command}) == 0
+    assert (tmp_path / "finished").exists()

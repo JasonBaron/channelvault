@@ -6,7 +6,8 @@ import os
 import shutil
 import stat
 from pathlib import Path
-from tempfile import NamedTemporaryFile
+
+from common.src.staging import stage_file
 
 
 def identity(path):
@@ -52,11 +53,7 @@ def archive_file(source, destination):
         if exc.errno != errno.EXDEV:
             raise
 
-    with NamedTemporaryFile(
-        dir=target.parent, prefix=".cv-archive-", suffix=".part", delete=False
-    ) as handle:
-        staged = Path(handle.name)
-    try:
+    with stage_file(target.parent, "archive") as staged:
         _copy_verified(source, staged, original)
         if _destination(target) != previous:
             raise ValueError("Archive destination changed during copy")
@@ -70,8 +67,6 @@ def archive_file(source, destination):
         if identity(source) != original:
             raise ValueError("Archive source changed after publication")
         source.unlink()
-    finally:
-        staged.unlink(missing_ok=True)
 
 
 def _copy_verified(source, staged, original):

@@ -23,12 +23,13 @@ Expect `Release drill passed` and exit status zero. Keep both digests, revisions
 2. Stop all services. Clone the disposable volumes with the originals mounted read-only. Start the candidate against the copies and check migrations, SQLite integrity, catalog content, playback position, keys and media hashes. The cold volume copy simulates upgrading the same storage on the same Elasticsearch version. Use [snapshots for recovery](upgrade.md) in a real installation.
 3. Reject a missing snapshot. Deliberately change the records before each ZIP and snapshot restore. Verify an empty media mount cannot clear the index.
 4. Exit a real index rebuild just before alias publication. Kill the app, restart, check reads and writes, retry the rebuild and verify content.
-5. Start a solo Celery worker with two manual requests. Use the app startup command and queue, real yt-dlp transfers and a loopback server. Stall after partial bytes hit disk, kill the worker and start another. Check the exact HTTP resume offset, request order, file hashes and drained queues. Start the regular app again and recheck.
-6. Restart the baseline against its untouched generation. Confirm the original data and keys. This avoids downgrading a migrated database.
+5. Leave a tracked staging file behind during the interruption. Verify that startup removes it and preserves the original hash. Pause Redis and Elasticsearch separately. Require HTTP 503 from readiness, continued liveness and recovery after each store resumes. Check the regular candidate exits cleanly within 75 seconds.
+6. Start a solo Celery worker with two manual requests. Use the app startup command and queue, real yt-dlp transfers and a loopback server. Stall after partial bytes hit disk, kill the worker and start another. Check the exact HTTP resume offset, request order, file hashes and drained queues. Start the regular app again and recheck.
+7. Restart the baseline against its untouched generation. Confirm the original data and keys. This avoids downgrading a migrated database.
 
 ## Remaining release checks
 
 - Run against the exact final digest. Verify the packaged installer separately.
 - Use one real provider on an isolated test stack. The fixture supplies metadata and skips online comments. It cannot validate provider credentials, expiring URLs or segmented streams.
-- With background recovery included, restart during a scheduled transfer and channel playlist discovery. Verify exclusions, order, a closed download window and no repeated completed work. Check graceful shutdown separately from hard kills.
+- With background recovery included, restart during a scheduled transfer and channel playlist discovery. Verify exclusions, order, a closed download window and no repeated completed work. Check a long-running real job separately from the synthetic interruption.
 - Check restored playback and credentials on representative data before claiming a large-library recovery test. The synthetic exercise does not access a personal library.
