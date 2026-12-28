@@ -81,17 +81,27 @@ class DownloadRun:
                 waiting.insert(0, active)
             retry = state.get("retry")
             current.clear()
-            if stopped or not waiting:
+            # Older leases lack the selection policy. Never widen them to
+            # the whole queue. Retain only their explicit requests.
+            scheduled = "scope" in state
+            if stopped or (not scheduled and not waiting):
                 return None
-            first, *remaining = dict.fromkeys(waiting)
+            pending = list(dict.fromkeys(waiting))
             current.update(
                 job=job if retry else str(uuid4()),
-                active=first,
-                manual=True,
-                waiting=remaining,
+                active=None if scheduled else pending.pop(0),
+                manual=not scheduled,
+                waiting=pending,
                 reserved=True,
                 recovered=True,
             )
+            if scheduled:
+                current["scope"] = state["scope"]
+                current["interrupted"] = (
+                    active
+                    if active and not manual
+                    else state.get("interrupted")
+                )
             if retry:
                 current["retry"] = retry
             return current.copy()
@@ -123,31 +133,44 @@ class DownloadRun:
         self.job, status = self._update(enqueue)
         return status
 
-    def start(self, video, followups, resume=None):
-        """Only the reserved task can start a new manual run."""
+    def start(
+        self, video, followups, resume=None, *, scope=None, recovered=False
+    ):
+        """A recovered delivery must consume its own reservation once."""
 
         def claim(state):
+            if recovered and (
+                not state.get("recovered") or state.get("scope") != scope
+            ):
+                return False
             if state:
-                if state["job"] != self.job or not state.get("reserved"):
+                if not self._claim(state, video, resume):
                     return False
-                if state.get("retry", {}).get("key") != resume:
-                    return False
-                if state.get("manual") and state["active"] != video:
-                    if resume and not video and not state.get("recovered"):
-                        state["waiting"].insert(0, state["active"])
-                    else:
-                        return False
-                state.pop("reserved")
-                state.pop("retry", None)
             elif video and not resume:
                 # A stale broker delivery must not reopen a completed run.
                 return False
             else:
                 state.update(job=self.job, waiting=followups or [])
+            if scope is not None:
+                state["scope"] = scope
+            self.interrupted = state.get("interrupted")
             state.update(active=video, manual=bool(video))
             return True
 
         return self._update(claim)
+
+    def _claim(self, state, video, resume):
+        if state["job"] != self.job or not state.get("reserved"):
+            return False
+        if state.get("retry", {}).get("key") != resume:
+            return False
+        if state.get("manual") and state["active"] != video:
+            if not resume or video or "scope" not in state:
+                return False
+            state["waiting"].insert(0, state["active"])
+        state.pop("reserved")
+        state.pop("retry", None)
+        return True
 
     def edit_group(self, ids, action, snapshot=None, visible=None):
         """Move a waiting selection atomically, preserving request order."""
@@ -223,8 +246,11 @@ class DownloadRun:
                 return state["active"]
             if close:
                 state.clear()
-            else:
+            elif candidate is not None:
+                state.pop("interrupted", None)
                 state.update(active=candidate, manual=False)
+            else:
+                state.update(active=None, manual=False)
             return None
 
         return self._update(select)
@@ -238,7 +264,7 @@ class DownloadRun:
             waiting = list(state["waiting"])
             if interrupted:
                 state.update(active=interrupted, manual=True)
-            if state["manual"] or waiting:
+            if state["manual"] or waiting or "scope" in state:
                 state.update(retry={"key": key, "due": due}, reserved=True)
             else:
                 state.clear()

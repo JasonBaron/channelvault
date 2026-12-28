@@ -108,4 +108,6 @@ class TaskCommand:
     def kill(self, task_id):
         """send kill signal to task_id"""
         print(f"[task][{task_id}]: received KILL signal.")
+        # Persist intent even if the container exits before task_revoked.
+        TaskRedis().set_command(task_id, "KILL")
         celery_app.control.revoke(task_id, terminate=True)
