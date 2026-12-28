@@ -82,6 +82,7 @@ const SettingsApplication = () => {
   // Snapshots
   const [enableSnapshots, setEnableSnapshots] = useState(false);
   const [isSnapshotQueued, setIsSnapshotQueued] = useState(false);
+  const [snapshotResult, setSnapshotResult] = useState('');
   const [restoringSnapshot, setRestoringSnapshot] = useState(false);
 
   const fetchData = async () => {
@@ -818,8 +819,8 @@ const SettingsApplication = () => {
                 <div className="help-text">
                   <p>
                     Automatically create daily deduplicated snapshots of the index, stored in
-                    Elasticsearch. Restoring from snapshot replaced your current index with the
-                    index from the snapshot. Disabling snapshots deletes existing snapshots.
+                    Elasticsearch. Restoring a snapshot replaces the active catalog after
+                    validation. Disabling snapshots deletes existing snapshots.
                   </p>
                 </div>
               )}
@@ -858,16 +859,39 @@ const SettingsApplication = () => {
                           )}
                         </p>
                         <br />
-                        {restoringSnapshot && <p>Snapshot restore started</p>}
+                        <p role="status">
+                          {restoringSnapshot
+                            ? 'Restoring and validating snapshot…'
+                            : snapshotResult}
+                        </p>
                         {!restoringSnapshot && snapshots.snapshots && (
                           <>
                             {snapshots.snapshots?.slice(0, visibleSnapshotCount).map(snapshot => (
                               <p key={snapshot.id}>
                                 <Button
                                   label="Restore"
+                                  disabled={snapshot.state !== 'SUCCESS'}
                                   onClick={async () => {
+                                    if (
+                                      !window.confirm(
+                                        `Replace all catalog indexes with snapshot ${snapshot.id}? Later changes will no longer be visible. Stop other jobs first.`,
+                                      )
+                                    )
+                                      return;
                                     setRestoringSnapshot(true);
-                                    await restoreSnapshot(snapshot.id);
+                                    try {
+                                      const result = await restoreSnapshot(snapshot.id);
+                                      if (!result.data?.accepted) throw new Error();
+                                      setSnapshotResult(
+                                        'Snapshot restored. Reload to see the restored catalog.',
+                                      );
+                                    } catch {
+                                      setSnapshotResult(
+                                        'Restore could not be confirmed. Check the catalog and server logs before retrying.',
+                                      );
+                                    } finally {
+                                      setRestoringSnapshot(false);
+                                    }
                                   }}
                                 />{' '}
                                 Snapshot created on:{' '}

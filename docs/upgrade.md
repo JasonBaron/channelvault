@@ -31,3 +31,13 @@ Check the footer build ID, `/api/health/`, sign-in, saved counts, search, playba
 ## If something fails
 
 Stop the application and keep the failing data for diagnosis. Check the project name and mounts first if a library looks empty. Never run `docker compose down -v` as a repair step. Return to the previous image only if its schema and credential formats are compatible. Otherwise restore the matching backup and keys to separate storage with the previous image, verify the restored library, then switch back. An older image cannot decrypt newly protected entries.
+
+## Catalog maintenance
+
+Use **Settings > Actions > Rescan filesystem** to preview new and missing videos. The job checks again before importing. Rescans keep missing records and skip ambiguous duplicate IDs, moved IDs and symlinks. If the counts look wrong, check the mount. Removing an entry is a separate, deliberate action.
+
+For a restore, stop other writers first. Changes made after the backup can disappear from the active catalog. ZIP restore replaces only indexes represented by records in the file. Check **Jobs** for completion. Snapshot restore requires a successful snapshot containing every application index. If the browser times out, check the catalog and server logs before retrying.
+
+Allow space for the live indexes, staged replacements and a safety copy of any original unversioned index. A migration briefly blocks writes while copying. Logs identify retained generations by physical index name. Failed attempts can also leave staging indexes. Verify the active aliases, counts, search results and an independent backup before considering cleanup. Never delete indexes by wildcard. These operations cover Elasticsearch only. Keep matching media, cache, keys and Redis backups.
+
+Optional metadata embedding needs free space for a second copy of each MP4 being processed. A killed process may leave a hidden `.cv-embed-*.part` file beside the original. Check that no job is using it before removing it.

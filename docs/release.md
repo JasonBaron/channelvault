@@ -4,7 +4,11 @@
 
 ## 1. Pick one revision
 
-A Phase 3 push runs an isolated Linux AMD64 build, a Trivy scan and a clean Compose startup check. The runner checks pending migrations, replaces the app container and verifies that both keys survive. This job does not publish the trial image.
+Start changes from current `develop` and target PRs there. For extra testing, cut an optional RC branch from the reviewed development revision. Promote the tested `develop` or RC through an owner-merged PR to `main`. Only a verified `main` build is the public install target. After verifying the published artifacts, merge `main` back into `develop` through a PR using a merge commit. Check that the release commit is an ancestor of `develop` before starting new work.
+
+Run `bash tools/check-catalog.sh` with the development Python environment and Docker available. It exercises catalog restore, failed cutover, migration, alias rollback and write-block recovery on a disposable node. CI includes this exercise in Python coverage.
+
+**Before announcing the alpha**, record a populated-library upgrade, restore, rollback and interruption of an active download against the same published digest. Use a disposable copy. Check the catalog, media, watch progress and pending jobs after each step. Record shutdown behavior and confirm dependency readiness separately. The current health endpoint only confirms that the web process answers.
 
 Review the changes against `main`. Check the [workflows](../.github/workflows), sample configuration and documentation for private paths and credentials. After review and merge, use the [main publish run](https://github.com/JasonBaron/channelvault/actions/workflows/channelvault-ghcr.yml) for the exact merge commit. Record its commit, build ID, Linux AMD64 image ID and full registry digest. A green image job alone does not establish that other workflows passed.
 
@@ -12,7 +16,7 @@ Download the `installer-<build ID>` artifact from that run and extract the Actio
 
 ### Security snapshot
 
-Reference build [`2f9f63f46b09`](https://github.com/JasonBaron/channelvault/commit/2f9f63f46b091946890b929bb770ce9765c3ab06) was reviewed on December 28, 2026 (UTC). This snapshot applies only to that revision. [PR #2](https://github.com/JasonBaron/channelvault/pull/2) tracks the current candidate.
+Reference build [`2f9f63f46b09`](https://github.com/JasonBaron/channelvault/commit/2f9f63f46b091946890b929bb770ce9765c3ab06) was reviewed on December 28, 2026 (UTC). This snapshot applies only to that revision. [PR #2](https://github.com/JasonBaron/channelvault/pull/2) has merged. The subsequent review of `476377a1` reported a failed self-hosted gate with 12 new violations and 53.3% new-code coverage against 80%. Recheck the candidate with matching coverage before release.
 
 | Check | Result and scope | Remaining work |
 | --- | --- | --- |

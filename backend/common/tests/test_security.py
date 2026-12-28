@@ -206,13 +206,13 @@ def backups(tmp_path, monkeypatch):
     ],
 )
 def test_reject_bad_backup_before_reset(backups, member, data):
-    reset = Mock()
     filename = "ta_backup-20251201.zip"
     with ZipFile(backups._archive_path(filename), "w") as archive:
         archive.writestr(member, data)
-    with pytest.raises(ValueError):
-        backups.restore(filename, reset)
-    reset.assert_not_called()
+    with patch("appsettings.src.backup.CatalogReplacement") as change:
+        with pytest.raises(ValueError):
+            backups.restore(filename)
+        change.assert_not_called()
     assert backups.delete_file("../" + filename) is False
 
 
@@ -225,11 +225,22 @@ def test_backup_roundtrip_without_extracting(backups):
     [archive] = directory.iterdir()
     [item] = backups.get_all_backup_files()
     assert item["filename"] == archive.name
-    reset = Mock()
-    with patch.object(ElasticWrap, "post", return_value=({}, 200)) as post:
-        backups.restore(archive.name, reset)
-        reset.assert_called_once()
-        post.assert_called_once_with(data=writer._build_bulk(), ndjson=True)
+    result = {"errors": False, "items": [{"create": {"status": 201}}]}
+    with (
+        patch("appsettings.src.backup.CatalogReplacement") as replacement,
+        patch("appsettings.src.backup.ElasticIndex"),
+        patch.object(ElasticWrap, "post", return_value=(result, 200)) as post,
+    ):
+        change = (
+            replacement.return_value.exclusive.return_value.__enter__.return_value
+        )
+        change.targets = {"ta_video": "ta_video_v123"}
+        change.version = 123
+        backups.restore(archive.name)
+        change.publish.assert_called_once_with({"ta_video": 1})
+        payload = post.call_args.kwargs["data"]
+        assert '"create": {"_index": "ta_video_v123", "_id": "abc"}' in payload
+        assert '{"title": "Test"}' in payload
     assert list(directory.iterdir()) == [archive]
     assert backups.delete_file(archive.name)
     assert not archive.exists()

@@ -9,8 +9,11 @@ import json
 import os
 import re
 import zipfile
+from collections import Counter
 from datetime import datetime
 
+from appsettings.src.cutover import CatalogReplacement, checked
+from appsettings.src.index_setup import ElasticIndex
 from common.src.env_settings import EnvironmentSettings
 from common.src.es_connect import ElasticWrap, IndexPaginate
 from common.src.file_paths import child_path
@@ -21,9 +24,8 @@ from task.src.job_log import record
 MEMBER = re.compile(r"es_[A-Za-z0-9_-]+\.json")
 
 
-def _validate_bulk(stream, allowed):
-    """Read through the CRC and check action/document pairs before reset."""
-    count = 0
+def _records(stream, allowed):
+    """Read through the CRC and check action/document pairs before staging."""
     for raw in stream:
         if not raw.strip():
             continue
@@ -38,8 +40,23 @@ def _validate_bulk(stream, allowed):
             json.loads(source.decode("utf-8")), dict
         ):
             raise ValueError("Expected backup document")
-        count += 1
-    return count
+        identifier = meta.get("_id")
+        if not isinstance(identifier, str) or not identifier:
+            raise ValueError("Backup record has no document identifier")
+        yield meta["_index"], identifier, source.decode("utf-8").strip()
+
+
+def _write_batch(batch):
+    data = "\n".join(batch) + "\n"
+    result = checked(
+        ElasticWrap("_bulk").post(data=data, ndjson=True, print_error=False)
+    )
+    if (
+        result.get("errors") is not False
+        or len(result["items"]) != len(batch) // 2
+        or any(item["create"]["status"] != 201 for item in result["items"])
+    ):
+        raise ValueError("Backup restore failed")
 
 
 class ElasticBackup:
@@ -196,9 +213,11 @@ class ElasticBackup:
 
         return data
 
-    def restore(self, filename, reset=None):
-        """Validate archive members before resetting. Never extract to disk."""
-        allowed = {"ta_" + item["index_name"] for item in self.index_config}
+    def restore(self, filename):
+        """Validate before staging. Older backups can omit empty indexes."""
+        mappings = {
+            "ta_" + item["index_name"]: item for item in self.index_config
+        }
         with zipfile.ZipFile(self._archive_path(filename)) as archive:
             names = sorted(archive.namelist())
             if (
@@ -207,24 +226,42 @@ class ElasticBackup:
                 or not all(MEMBER.fullmatch(name) for name in names)
             ):
                 raise ValueError("Invalid backup contents")
-            records = 0
+            totals = Counter()
             for name in names:
                 with archive.open(name) as stream:
-                    records += _validate_bulk(stream, allowed)
-            if not records:
-                raise ValueError("Backup contains no records")
-            if reset:
-                reset()
-            for idx, name in enumerate(names):
-                if self.task:
-                    self._notify_restore(idx, name, len(names))
-                data = archive.read(name).decode("utf-8")
-                if data.strip():
-                    result, status = ElasticWrap("_bulk").post(
-                        data=data, ndjson=True
+                    totals.update(
+                        index for index, _, _ in _records(stream, mappings)
                     )
-                    if status != 200 or result.get("errors"):
-                        raise ValueError("Backup restore failed")
+            if not totals:
+                raise ValueError("Backup contains no records")
+            with CatalogReplacement(totals).exclusive() as change:
+                for name in totals:
+                    item = mappings[name]
+                    index = ElasticIndex(
+                        item["index_name"],
+                        item["expected_map"],
+                        item["expected_set"],
+                    )
+                    index.create_blank(change.version)
+                for idx, name in enumerate(names):
+                    if self.task:
+                        self._notify_restore(idx, name, len(names))
+                    with archive.open(name) as stream:
+                        self._stage_bulk(stream, change.targets)
+                change.publish(totals)
+
+    @staticmethod
+    def _stage_bulk(stream, targets):
+        # Construct the action ourselves. Never execute supplied bulk options.
+        batch = []
+        for index, identifier, source in _records(stream, targets):
+            action = {"create": {"_index": targets[index], "_id": identifier}}
+            batch.extend([json.dumps(action), source])
+            if len(batch) >= 1000:
+                _write_batch(batch)
+                batch.clear()
+        if batch:
+            _write_batch(batch)
 
     def _notify_restore(self, idx, json_f, total_files):
         """notify restore progress"""

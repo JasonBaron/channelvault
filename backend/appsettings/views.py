@@ -18,6 +18,7 @@ from appsettings.serializers import (
 )
 from appsettings.src.backup import ElasticBackup
 from appsettings.src.config import AppConfig
+from appsettings.src.filesystem import Scanner
 from appsettings.src.snapshot import ElasticSnapshot
 from appsettings.src.speed_test import SpeedTestFailure, measure_download
 from common.serializers import (
@@ -342,10 +343,19 @@ class SnapshotApiListView(ApiBaseView):
 
 class RescanFileSystem(ApiBaseView):
     """resolves to /api/appsettings/rescan-filesystem/
+    GET: preview counts
     POST: start new rescan filesystem task
     """
 
     permission_classes = [AdminOnly]
+
+    @staticmethod
+    @extend_schema(responses={200: dict})
+    def get(request):
+        """Read only. Workers always scan again before importing."""
+        scanner = Scanner()
+        scanner.scan()
+        return Response(scanner.summary())
 
     @staticmethod
     @extend_schema(
@@ -434,7 +444,11 @@ class SnapshotApiView(ApiBaseView):
     def post(request, snapshot_id):
         """restore snapshot"""
         # pylint: disable=unused-argument
-        response = ElasticSnapshot().restore_all(snapshot_id)
+        try:
+            response = ElasticSnapshot().restore_all(snapshot_id)
+        except (ValueError, RequestException, KeyError, OSError):
+            logging.getLogger(__name__).exception("Snapshot restore failed")
+            response = False
         if not response:
             error = ErrorResponseSerializer(
                 {"error": "failed to restore snapshot"}

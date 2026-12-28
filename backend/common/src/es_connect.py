@@ -48,7 +48,8 @@ _INDEX = r"ta_[a-z0-9_]+"
 _ROUTES = (
     r"ta_config/_update/notify\?if_seq_no=[0-9]+&if_primary_term=[0-9]+",
     rf"{_INDEX}(?:,{_INDEX})*/_(?:search/?|pit\?keep_alive=[1-9][0-9]*m)",
-    rf"{_INDEX}(?:/_(?:alias|count|mapping|refresh))?",
+    rf"{_INDEX}(?:/_(?:alias|count|mapping|refresh|block/write|settings))?",
+    rf"{_INDEX}/_clone/{_INDEX}\?wait_for_active_shards=1",
     rf"{_INDEX}/_(?:doc|update)/[A-Za-z0-9_-]+/?(?:\?refresh=true)?",
     (
         rf"{_INDEX}/_(?:update|delete)_by_query"
@@ -58,7 +59,8 @@ _ROUTES = (
     r"ta_video/_update_by_query\?pipeline=watch_[A-Za-z0-9_-]+"
     r"(?:&refresh=true)?",
     r"_ingest/pipeline/watch_[A-Za-z0-9_-]+",
-    r"_snapshot/ta_snapshot/[A-Za-z0-9_-][A-Za-z0-9_.-]*(?:/_restore)?",
+    r"_snapshot/ta_snapshot/[A-Za-z0-9_-][A-Za-z0-9_.-]*"
+    r"(?:/_restore(?:\?wait_for_completion=true)?)?",
 )
 
 
@@ -152,7 +154,7 @@ class ElasticWrap:
 
     def put(
         self,
-        data: bool | dict = False,
+        data: bool | dict | None = False,
         refresh: bool = False,
     ) -> tuple[dict, Any]:
         """put data to es"""

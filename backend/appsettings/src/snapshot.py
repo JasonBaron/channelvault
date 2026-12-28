@@ -3,10 +3,12 @@ functionality:
 - handle snapshots in ES
 """
 
+import re
 from datetime import datetime
-from time import sleep
+from time import monotonic, sleep
 from zoneinfo import ZoneInfo
 
+from appsettings.src.cutover import CatalogReplacement, checked, count
 from common.src.env_settings import EnvironmentSettings
 from common.src.es_connect import ElasticWrap
 from common.src.helper import get_mapping
@@ -173,7 +175,9 @@ class ElasticSnapshot:
         if statuscode == 200:
             print(f"snapshot: executing now: {response}")
 
-        if wait and "snapshot_name" in response:
+        if wait:
+            if statuscode != 200 or not response.get("snapshot_name"):
+                raise ValueError("Pre-migration snapshot did not start")
             self._wait_for_snapshot(response["snapshot_name"])
 
         return response
@@ -182,25 +186,24 @@ class ElasticSnapshot:
         """return after snapshot_name completes"""
         path = f"_snapshot/{self.REPO}/{snapshot_name}"
 
-        while True:
-            # wait for task to be created
-            sleep(1)
-            _, statuscode = ElasticWrap(path).get()
-            if statuscode == 200:
-                break
-
-        while True:
-            # wait for snapshot success
-            response, statuscode = ElasticWrap(path).get()
-            snapshot_state = response["snapshots"][0]["state"]
-            if snapshot_state == "SUCCESS":
-                break
-
-            print(f"snapshot: {snapshot_name} in state {snapshot_state}")
-            print("snapshot: wait to complete")
+        deadline = monotonic() + 1800
+        while monotonic() < deadline:
+            response, status = ElasticWrap(path).get(print_error=False)
+            if status != 404:
+                rows = checked((response, status))["snapshots"]
+                if rows:
+                    if (
+                        len(rows) != 1
+                        or rows[0].get("snapshot") != snapshot_name
+                    ):
+                        raise ValueError("Unexpected snapshot identity")
+                    state = rows[0]["state"]
+                    if state == "SUCCESS" and not rows[0].get("failures"):
+                        return
+                    if state != "IN_PROGRESS":
+                        raise ValueError(f"Snapshot did not succeed ({state})")
             sleep(5)
-
-        print(f"snapshot: completed - {response}")
+        raise TimeoutError("Snapshot still incomplete after 30 minutes")
 
     def get_snapshot_stats(self):
         """get snapshot info for frontend"""
@@ -282,26 +285,44 @@ class ElasticSnapshot:
         return converted_str
 
     def restore_all(self, snapshot_name):
-        """restore snapshot by name"""
-        restore = ElasticWrap(
-            f"_snapshot/{self.REPO}/{snapshot_name}/_restore"
-        )
-        for index in self.all_indices:
-            response, status_code = ElasticWrap(index).get()
-            if status_code == 404:
-                continue
-
-            index_alias = list(response.keys())[0]
-            _, _ = ElasticWrap(index_alias).delete()
-
-        data = {"indices": "*,-.*"}
-        response, statuscode = restore.post(data=data)
-        if statuscode == 200:
-            print(f"snapshot: executing now: {response}")
-            return response
-
-        print(f"snapshot: failed to restore, {statuscode} {response}")
-        return False
+        """Restore only complete application snapshots into fresh indexes."""
+        path = f"_snapshot/{self.REPO}/{snapshot_name}"
+        restore = ElasticWrap(f"{path}/_restore?wait_for_completion=true")
+        rows = checked(ElasticWrap(path).get())["snapshots"]
+        if len(rows) != 1 or rows[0].get("snapshot") != snapshot_name:
+            raise ValueError("Unexpected snapshot identity")
+        snapshot = rows[0]
+        if snapshot.get("state") != "SUCCESS" or snapshot.get("failures"):
+            raise ValueError("Snapshot is incomplete")
+        indexes = snapshot["indices"]
+        names = [re.sub(r"_v[0-9]+$", "", i) for i in indexes]
+        if sorted(names) != sorted(self.all_indices):
+            raise ValueError("Snapshot must contain exactly one of each index")
+        with CatalogReplacement(names).exclusive() as change:
+            data = {
+                "indices": indexes,
+                "include_global_state": False,
+                "include_aliases": False,
+                "partial": False,
+                "rename_pattern": "^(ta_[a-z]+)(?:_v[0-9]+)?$",
+                "rename_replacement": f"$1_v{change.version}",
+                "index_settings": {"index.blocks.write": False},
+            }
+            result = checked(restore.post(data=data))["snapshot"]
+            shards = result["shards"]
+            if (
+                set(result["indices"]) != set(change.targets.values())
+                or shards["failed"]
+                or not shards["total"]
+                or shards["successful"] != shards["total"]
+            ):
+                raise ValueError("Snapshot restore incomplete")
+            # ES snapshots expose shard totals, not per-index document counts.
+            totals = {
+                name: count(target) for name, target in change.targets.items()
+            }
+            change.publish(totals)
+        return {"accepted": True}
 
     def delete_single_snapshot(self, snapshot_id):
         """delete single snapshot from index"""
