@@ -21,16 +21,18 @@ def exercise():
     from common.src.es_connect import ElasticWrap
 
     base = EnvironmentSettings.ES_URL
-    assert base.startswith("http://127.0.0.1:")
-    root = requests.get(base, timeout=10).json()
+    assert base.startswith("https://127.0.0.1:")
+    client = requests.Session()
+    client.auth = (EnvironmentSettings.ES_USER, EnvironmentSettings.ES_PASS)
+    root = client.get(base, timeout=10).json()
     assert root["cluster_name"] == os.environ["CV_TEST_CLUSTER"]
     assert (
-        requests.get(base + "/_cat/indices?format=json", timeout=10).json()
+        client.get(base + "/_cat/indices/ta_*?format=json", timeout=10).json()
         == []
     )
 
     def put(path, data):
-        res = requests.put(base + "/" + path, json=data, timeout=60)
+        res = client.put(base + "/" + path, json=data, timeout=60)
         res.raise_for_status()
         return res.json()
 
