@@ -272,3 +272,52 @@ test('admins can adjust retention, opt in, export totals and clear counters', as
   assert.ok(samples.every(s => Object.keys(s).every(k => ['event', 'ms'].includes(k))));
   await collectCoverage(page);
 });
+
+test('live stats poll only while expanded and recover after counter resets', async t => {
+  const browser = await chromium.launch({ channel: 'chrome' });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(6000);
+  let step = 0;
+  await page.route('**/*', route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/api/user/account/')
+      return route.fulfill({ json: { id: 1, is_staff: true, groups: [] } });
+    if (path !== '/api/stats/performance/live/') return respond(route);
+    step++;
+    if (step === 4) return route.fulfill({ status: 503, json: { error: 'Unavailable' } });
+    const n = step === 3 ? 0 : step;
+    return route.fulfill({
+      json: {
+        playing: step === 1 ? null : 2,
+        seconds: step * 5,
+        sent: n * 1000000,
+        memory: 1073741824,
+        limit: step === 1 ? null : 2147483648,
+        cpu_us: n * 2000000,
+      },
+    });
+  });
+  await page.clock.install();
+  await page.goto(origin + '/overview/');
+  const panel = page.locator('.cv-live');
+  await panel.locator('summary').click();
+  await panel.getByText('Enable Player performance', { exact: false }).waitFor();
+  assert.equal(step, 1);
+  for (const label of [
+    '40.0%',
+    'Unavailable',
+    'Live stats unavailable. Retrying…',
+    'Measuring…',
+    '1.60 Mbps',
+  ]) {
+    await page.clock.fastForward(5000);
+    await panel.getByText(label, { exact: true }).first().waitFor();
+  }
+  await panel.getByText('Limit 2.0 GiB').waitFor();
+  await panel.locator('summary').click();
+  await panel.locator('.cv-live-readings').waitFor({ state: 'detached' });
+  await page.clock.fastForward(10000);
+  assert.equal(step, 6);
+  await collectCoverage(page);
+});

@@ -14,9 +14,18 @@ from redis.retry import Retry
 from rest_framework.parsers import JSONParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
+from stats.src.live import snapshot
 
 PREFIX = Env.REDIS_NAME_SPACE + "performance:v1:"
 FLAGS = PREFIX + "enabled"
+LIVE = PREFIX + "live:"
+# Count pulses without storing tab, user or video identifiers.
+PULSE = """
+if redis.call('HGET', KEYS[1], 'player') ~= '1' then return 0 end
+redis.call('INCR', KEYS[2])
+redis.call('EXPIRE', KEYS[2], 20)
+return 1
+"""
 HOURS = (1, 6, 12, 24, 72, 168, 336, 720)
 GROUPS = ("api", "browser", "player")
 TIMINGS = {"api", "page_load", "first_byte", "startup"}
@@ -70,6 +79,19 @@ def retain(hours):
     pipe.execute()
 
 
+def pulse_keys():
+    slot = int(time.time()) // 10
+    return (LIVE + str(slot), LIVE + str(slot - 1))
+
+
+def record_pulse():
+    try:
+        client().eval(PULSE, 2, FLAGS, pulse_keys()[0])
+    except UNAVAILABLE:
+        return unavailable()
+    return Response(status=204)
+
+
 def configure(data):
     if not isinstance(data, dict):
         return False
@@ -84,7 +106,13 @@ def configure(data):
         and data["group"] in GROUPS
         and isinstance(data["enabled"], bool)
     ):
-        client().hset(FLAGS, data["group"], int(data["enabled"]))
+        if data == {"group": "player", "enabled": False}:
+            pipe = client().pipeline()
+            pipe.hset(FLAGS, "player", 0)
+            pipe.delete(*pulse_keys())
+            pipe.execute()
+        else:
+            client().hset(FLAGS, data["group"], int(data["enabled"]))
         return True
     return False
 
@@ -139,6 +167,24 @@ def unavailable():
     return Response({"error": "Metrics unavailable."}, status=503)
 
 
+class LiveView(ApiBaseView):
+    """Compute deltas in the admin browser. No server metrics history."""
+
+    permission_classes = [IsAuthenticated, AdminOnly]
+
+    @extend_schema(responses={200: dict})
+    def get(self, request):
+        try:
+            pipe = client().pipeline()
+            pipe.hget(FLAGS, "player")
+            pipe.get(pulse_keys()[1])
+            enabled, pulses = pipe.execute()
+            playing = int(pulses or 0) if enabled == "1" else None
+        except UNAVAILABLE:
+            return unavailable()
+        return reply({**snapshot(), "playing": playing})
+
+
 class PerformanceView(ApiBaseView):
     """Only administrators can read, enable or clear diagnostics."""
 
@@ -169,7 +215,7 @@ class PerformanceView(ApiBaseView):
     @extend_schema(responses={200: dict})
     def delete(self, request):
         try:
-            client().delete(*buckets(max(HOURS)))
+            client().delete(*buckets(max(HOURS)), *pulse_keys())
         except UNAVAILABLE:
             return unavailable()
         return self.get(request)
@@ -196,6 +242,8 @@ class SampleView(ApiBaseView):
         data = request.data
         if not isinstance(data, dict):
             return Response(status=400)
+        if data == {"event": "playing"}:
+            return record_pulse()
         event = data.get("event")
         if not isinstance(event, str) or event not in EVENTS:
             return Response(status=400)

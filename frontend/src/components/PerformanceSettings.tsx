@@ -88,6 +88,7 @@ export default function PerformanceSettings() {
     <details
       className="info-box-item cv-performance"
       id="performance"
+      open={window.location.hash === '#performance' || undefined}
       onToggle={e => {
         if (e.currentTarget.open && !busy) void load('GET');
       }}
@@ -157,7 +158,8 @@ export default function PerformanceSettings() {
       )}
       <small>
         API time ends when the server prepares the response. Browser timings cover full page loads.
-        Overlaps count potentially audible players in the same tab.
+        Overlaps count potentially audible players in the same tab. Player performance also enables
+        anonymous playback counts on Overview.
       </small>
       <label>
         <input

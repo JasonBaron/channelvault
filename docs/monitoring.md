@@ -27,3 +27,9 @@ Settings and counters use the existing Redis instance. Backups can retain earlie
 The default file contains the format, retention window and aggregate numeric counts and duration sums in milliseconds. Unchecking anonymization adds the build identifier and export timestamp. A small sample can still reveal activity. Neither mode includes raw logs, video identifiers, titles, names, URLs, IP addresses, headers, tokens, screenshots or session recordings. Nothing is uploaded automatically. Existing server and proxy access logs are separate.
 
 For a suspected security issue use the [private reporting process](../SECURITY.md).
+
+## See current playback and server load
+
+As an administrator, expand **Overview → Live server stats**. The panel reads Linux container counters every five seconds while visible. CPU uses 100% per core. Memory includes cache. Outbound traffic includes all non-loopback app traffic, so expect bursts as players fill their buffers. CPU and traffic need two readings. Missing cgroup v2 metrics appear as unavailable. The five-minute charts live only in the open panel and stay out of exports.
+
+With **Player performance** enabled, each tab with playing media sends one anonymous pulse every ten seconds. **Playing now** estimates active tabs from the last completed ten-second window. Allow up to 20 seconds after starting or stopping. Timing jitter, mobile background throttling and buffering can affect counts. Redis drops pulses within 20 seconds. No viewer, media or tab identifier is sent in the payload. Plex sessions remain separate.

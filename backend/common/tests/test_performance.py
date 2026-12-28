@@ -16,6 +16,7 @@ from django.http import HttpResponse
 from redis.exceptions import RedisError
 from rest_framework.test import APIRequestFactory, force_authenticate
 from stats import performance as perf
+from stats.src import live
 
 
 @pytest.fixture
@@ -31,7 +32,7 @@ def store():
         yield fake
 
 
-def call(method="get", data=None, *, sample=False, admin=True):
+def call(method="get", data=None, *, sample=False, admin=True, view=None):
     factory = APIRequestFactory()
     request = getattr(factory, method)("/", data, format="json")
     user = SimpleNamespace(
@@ -39,7 +40,7 @@ def call(method="get", data=None, *, sample=False, admin=True):
     )
     user.groups.filter.return_value.exists.return_value = False
     force_authenticate(request, user=user)
-    view = perf.SampleView if sample else perf.PerformanceView
+    view = view or (perf.SampleView if sample else perf.PerformanceView)
     return view.as_view()(request)
 
 
@@ -65,7 +66,9 @@ def test_settings_and_privacy(store):
         assert view.as_view()(APIRequestFactory().get("/")).status_code == 403
     store.delete.assert_not_called()
     assert call("delete").status_code == 200
-    store.delete.assert_called_once_with(*perf.buckets(720))
+    store.delete.assert_called_once_with(
+        *perf.buckets(720), *perf.pulse_keys()
+    )
     assert perf.FLAGS not in store.delete.call_args.args
 
 
@@ -73,7 +76,10 @@ def test_settings_and_privacy(store):
 def test_save_switch(store, enabled):
     data = {"group": "player", "enabled": enabled}
     assert call("patch", data).status_code == 200
-    store.hset.assert_called_once_with(perf.FLAGS, "player", int(enabled))
+    target = store if enabled else store.pipeline.return_value
+    target.hset.assert_called_once_with(perf.FLAGS, "player", int(enabled))
+    if not enabled:
+        target.delete.assert_called_once_with(*perf.pulse_keys())
 
 
 @pytest.mark.parametrize("hours", perf.HOURS)
@@ -187,3 +193,48 @@ def test_middleware_counts_only_authenticated_api_traffic(store):
         handler(request)
     assert store.eval.call_count == 1
     assert "private" not in str(store.eval.call_args)
+
+
+def test_live_counters(store):
+    assert call(admin=False, view=perf.LiveView).status_code == 403
+    assert (
+        call("post", {"event": "playing", "id": 5}, sample=True).status_code
+        == 400
+    )
+    with patch.object(perf.time, "time", return_value=120):
+        pulse = call("post", {"event": "playing"}, sample=True, admin=False)
+        assert pulse.status_code == 204
+        store.eval.assert_called_once_with(
+            perf.PULSE, 2, perf.FLAGS, perf.LIVE + "12"
+        )
+        pipe = store.pipeline.return_value
+        pipe.execute.return_value = ("1", "3")
+        response = call(view=perf.LiveView)
+        assert response.data["playing"] == 3
+        assert "no-store" in response["Cache-Control"]
+        pipe.get.assert_called_once_with(perf.LIVE + "11")
+        pipe.execute.return_value = ("0", "3")
+        assert call(view=perf.LiveView).data["playing"] is None
+        pipe.execute.side_effect = RedisError
+        assert call(view=perf.LiveView).status_code == 503
+        store.eval.side_effect = RedisError
+        assert (
+            call("post", {"event": "playing"}, sample=True).status_code == 503
+        )
+
+
+def test_live_linux_stats():
+    text = "head\nhead\nlo: 9 0 0 0 0 0 0 0 9\neth0: 8 0 0 0 0 0 0 0 123"
+    with patch.object(live.Path, "read_text") as read:
+        read.side_effect = ["usage_usec 1234\nuser_usec 20", "42", "max", text]
+        result = live.snapshot()
+        assert result["cpu_us"] == 1234
+        assert result["sent"] == 123
+        assert result["memory"] == 42
+        assert result["limit"] is None
+        read.side_effect = OSError
+        result = live.snapshot()
+        assert result["seconds"] > 0
+        assert result["sent"] is None
+        assert result["cpu_us"] is None
+        assert result["memory"] is None

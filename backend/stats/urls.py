@@ -8,6 +8,11 @@ from stats.takeout_view import TakeoutInventoryView
 
 urlpatterns = [
     path(
+        "performance/live/",
+        performance.LiveView.as_view(),
+        name="api-performance-live",
+    ),
+    path(
         "performance/",
         performance.PerformanceView.as_view(),
         name="api-performance",

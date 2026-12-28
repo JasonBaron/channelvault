@@ -1,3 +1,4 @@
+import LiveStats from '../components/LiveStats';
 import MediaAudit from '../components/MediaAudit';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -116,6 +117,7 @@ function Overview() {
             </button>
           </div>
         </div>
+        {admin && <LiveStats />}
         {!data ? (
           <p role="status">Loading library statistics…</p>
         ) : (

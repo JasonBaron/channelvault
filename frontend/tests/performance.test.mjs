@@ -95,3 +95,33 @@ test('disabled observers do nothing and stopping detaches listeners', t => {
   doc.dispatchEvent(new Event('error'));
   assert.deepEqual(events, [{ event: 'script_error' }, { event: 'media_error' }]);
 });
+
+test('each playing tab emits one anonymous pulse per interval and stops on opt out', t => {
+  const old = globalThis.document;
+  const media = { paused: true, ended: false, readyState: 4 };
+  t.after(() => {
+    if (old) globalThis.document = old;
+    else delete globalThis.document;
+  });
+  globalThis.document = Object.assign(new EventTarget(), {
+    querySelectorAll: () => [media, media],
+  });
+  let tick;
+  t.mock.method(globalThis, 'setInterval', (fn, ms) => {
+    tick = fn;
+    assert.equal(ms, 10000);
+    return 123;
+  });
+  const stop = t.mock.method(globalThis, 'clearInterval', () => {});
+  const ctrl = new AbortController();
+  const events = [];
+  observe({ browser: false, player: true }, event => events.push(event), ctrl.signal);
+  tick();
+  media.paused = false;
+  tick();
+  media.ended = true;
+  tick();
+  ctrl.abort();
+  assert.deepEqual(events, [{ event: 'playing' }]);
+  assert.equal(stop.mock.calls[0].arguments[0], 123);
+});

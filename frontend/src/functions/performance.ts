@@ -101,6 +101,13 @@ export function observe(enabled: Switches, send: (sample: Sample) => void, signa
     window.addEventListener('error', () => send({ event: 'script_error' }), { signal });
   }
   if (!enabled.player) return;
+  const timer = setInterval(() => {
+    const media = document.querySelectorAll<HTMLMediaElement>('audio, video');
+    if (Array.from(media).some(item => !item.paused && !item.ended && item.readyState >= 3)) {
+      send({ event: 'playing' });
+    }
+  }, 10000);
+  signal.addEventListener('abort', () => clearInterval(timer), { once: true });
   const track = playerTracker(send);
   const handle = (event: Event) => {
     if (!(event.target instanceof HTMLMediaElement)) return;

@@ -33,6 +33,10 @@ Check [GitHub Releases](https://github.com/JasonBaron/channelvault/releases) for
 
 After setup, [save one video](docs/getting-started.md) before adding subscriptions. Already running ChannelVault or Tube Archivist? Read the [upgrade and recovery steps](docs/upgrade.md) before changing anything.
 
+## Security checks
+
+On December 28, 2026 (UTC), both SonarQube checks passed for [`8c83ada9`](https://github.com/JasonBaron/channelvault/commit/8c83ada9b4dd5080ca300b6e9d8c708db2ba6199). [Trivy](https://github.com/JasonBaron/channelvault/actions/runs/52219274328) found **0 Critical and 70 High package matches across 22 CVEs** in that Linux AMD64 test image. See the [review and remaining risks](docs/release.md#security-snapshot) and [current checks](https://github.com/JasonBaron/channelvault/actions).
+
 ## Feedback and support
 
 Ask questions in [r/ChannelVault](https://www.reddit.com/r/ChannelVault/), [report a bug](https://github.com/JasonBaron/channelvault/issues/new/choose) or [contribute](CONTRIBUTING.md). Report security issues [privately](SECURITY.md).

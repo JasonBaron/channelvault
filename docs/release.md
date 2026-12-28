@@ -10,6 +10,26 @@ Review the changes against `main`. Check the [workflows](../.github/workflows), 
 
 Download the `installer-<build ID>` artifact from that run and extract the Actions ZIP into a clean directory. Verify `sha256sum -c SHA256SUMS`. Check that `tar -xOf channelvault-install.tar.gz channelvault-install/.env.example` shows the same digest. Test those files unchanged with the [install](install.md) and [upgrade](upgrade.md) guides. If a fix changes the candidate, repeat the checks against the replacement.
 
+### Security snapshot
+
+Reference build [`8c83ada9b4dd`](https://github.com/JasonBaron/channelvault/commit/8c83ada9b4dd5080ca300b6e9d8c708db2ba6199) was reviewed on December 28, 2026 (UTC). This snapshot applies only to that revision. [PR #2](https://github.com/JasonBaron/channelvault/pull/2) tracks the current candidate.
+
+| Check | Result and scope | Remaining work |
+| --- | --- | --- |
+| [SonarQube Cloud](https://sonarcloud.io/dashboard?id=JasonBaron_channelvault&pullRequest=2) | PR gate passed. No High or Blocker findings in the PR analysis. | Recheck changed code at the release commit. |
+| Self-hosted SonarQube | Full Phase 3 scan passed with no new violations. No High or Blocker findings. Two Low security findings remain. Coverage was 94.6% on new code and 47.5% overall. | Review container startup privileges and the HTTP fallback. Confirm both coverage reports match the release commit. |
+| [Trivy](https://github.com/JasonBaron/channelvault/actions/runs/52219274328) | Linux AMD64 image had 0 Critical and 70 High package matches across 22 CVEs. | Track 69 Debian matches across 21 CVEs with no listed fix. CI found no affected setuptools module in either Python environment for the other match. Keep the raw finding. |
+| CodeQL | No new alerts on the PR. | Check the final commit again. |
+
+A passing gate can coexist with open findings. No listed fix does not establish safety. See [report interpretation](#reading-the-security-report) for the separate Pillow alerts and image checks.
+
+Before publishing each candidate, record the following in the PR and release notes.
+
+- [ ] Match both Sonar revisions and the CI image label to the release commit. Link the runs and record the image ID, digest and review date.
+- [ ] Record both gates, open security findings by severity, new violations and coverage. Investigate High and Blocker findings before approval.
+- [ ] Record Trivy Critical and High package counts, unique CVEs, changes since the previous scan, fix availability and the disposition of each High. Stop for incomplete scans or unresolved Critical findings.
+- [ ] Refresh the README snapshot and evidence above for the published image. Keep private scanner URLs and credentials out of public reports.
+
 ### Verify the quality report
 
 Compare the analyzed revision with the candidate SHA. The Python and lint workflows upload `backend-coverage` (Cobertura XML) and `frontend-coverage` (LCOV). Import both from successful runs for the same commit. Verify that file paths resolve and review the actual gate conditions. The lint workflow also runs headless Chrome against the production frontend with synthetic media. To repeat locally, install Chrome and FFmpeg, then run `cd frontend && npm ci && npm run build && node --test tests/browser/playback.mjs`. This checks native and enhanced controls on reload, selection, close and two tabs. Test real media through the reverse proxy separately.
