@@ -12,16 +12,16 @@ Download the `installer-<build ID>` artifact from that run and extract the Actio
 
 ### Security snapshot
 
-Reference build [`8c83ada9b4dd`](https://github.com/JasonBaron/channelvault/commit/8c83ada9b4dd5080ca300b6e9d8c708db2ba6199) was reviewed on December 28, 2026 (UTC). This snapshot applies only to that revision. [PR #2](https://github.com/JasonBaron/channelvault/pull/2) tracks the current candidate.
+Reference build [`2f9f63f46b09`](https://github.com/JasonBaron/channelvault/commit/2f9f63f46b091946890b929bb770ce9765c3ab06) was reviewed on December 28, 2026 (UTC). This snapshot applies only to that revision. [PR #2](https://github.com/JasonBaron/channelvault/pull/2) tracks the current candidate.
 
 | Check | Result and scope | Remaining work |
 | --- | --- | --- |
 | [SonarQube Cloud](https://sonarcloud.io/dashboard?id=JasonBaron_channelvault&pullRequest=2) | PR gate passed. No High or Blocker findings in the PR analysis. | Recheck changed code at the release commit. |
-| Self-hosted SonarQube | Full Phase 3 scan passed with no new violations. No High or Blocker findings. Two Low security findings remain. Coverage was 94.6% on new code and 47.5% overall. | Review container startup privileges and the HTTP fallback. Confirm both coverage reports match the release commit. |
-| [Trivy](https://github.com/JasonBaron/channelvault/actions/runs/52219274328) | Linux AMD64 image had 0 Critical and 70 High package matches across 22 CVEs. | Track 69 Debian matches across 21 CVEs with no listed fix. CI found no affected setuptools module in either Python environment for the other match. Keep the raw finding. |
+| Self-hosted SonarQube | Full Phase 3 scan passed with no new violations. No High or Blocker findings. Two Low security findings remain. Coverage was 95.3% on new code and 48.8% overall. | Review container startup privileges and the HTTP fallback. Confirm both coverage reports match the release commit. |
+| [Trivy](https://github.com/JasonBaron/channelvault/actions/runs/52220991850) | Linux AMD64 image had 0 Critical and 70 High package matches across 22 CVEs. | Track 69 Debian matches across 21 CVEs with no listed fix. CI found no affected setuptools module in either Python environment for the other match. Keep the raw finding. |
 | CodeQL | No new alerts on the PR. | Check the final commit again. |
 
-A passing gate can coexist with open findings. No listed fix does not establish safety. See [report interpretation](#reading-the-security-report) for the separate Pillow alerts and image checks.
+A passing gate can coexist with open findings. Review each affected package even when the scanner lists no fix. See [report interpretation](#reading-the-security-report) for the separate Pillow alerts and image checks.
 
 Before publishing each candidate, record the following in the PR and release notes.
 
