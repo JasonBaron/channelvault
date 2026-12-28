@@ -1,0 +1,104 @@
+"""Safety boundaries for the Docker release exercise."""
+
+import json
+from unittest.mock import call, patch
+
+import pytest
+
+from tools import release_drill as drill
+
+
+@pytest.mark.parametrize(
+    "ref",
+    ["--help", "latest", drill.APP + "a" * 63, drill.APP + "b" * 64 + ":tag"],
+)
+def test_only_pinned_channelvault_images(ref):
+    with patch.object(drill, "docker") as run, pytest.raises(ValueError):
+        drill.verify(ref)
+    run.assert_not_called()
+
+
+def test_verify_source_revision():
+    labels = {"org.opencontainers.image.revision": "b" * 40}
+    response = json.dumps([{"Config": {"Labels": labels}}])
+    with patch.object(drill, "docker", return_value=response):
+        drill.verify(drill.APP + "c" * 64, "b" * 40)
+        with pytest.raises(ValueError, match="differs"):
+            drill.verify(drill.APP + "c" * 64, "a" * 40)
+
+
+def test_cleanup_after_kill_failure(monkeypatch):
+    driver = drill.Drill()
+
+    def fail(*_):
+        driver.containers["app"] = "app-id"
+        driver.volumes["candidate", "cache"] = "test-cache"
+        raise RuntimeError("worker stalled")
+
+    monkeypatch.setattr(driver, "exercise", fail)
+    with patch.object(
+        drill, "docker", side_effect=["network-id", "", "", "", ""]
+    ) as run:
+        with pytest.raises(RuntimeError, match="worker stalled"):
+            driver.run_all("old", "new")
+    assert run.call_args_list == [
+        call("network", "create", "--internal", driver.name),
+        call("rm", "-f", "app-id", check=False),
+        call("volume", "rm", "test-cache", check=False),
+        call("network", "rm", "network-id", check=False),
+        call("volume", "ls", "-q", "--filter", "name=" + driver.name),
+    ]
+
+
+@pytest.mark.parametrize("scheduled", [False, True])
+def test_generation_isolation(scheduled):
+    driver = drill.Drill(scheduled=scheduled)
+    commands = []
+
+    def capture(*args, **kwargs):
+        commands.append(args)
+        if args[:2] == ("volume", "create"):
+            return args[-1]
+        if args[0] == "run" and "-d" in args:
+            return args[args.index("--name") + 1]
+        if args[0] == "exec" and args[-2] == "cat":
+            return "131072"
+        return ""
+
+    with (
+        patch.object(drill, "docker", side_effect=capture),
+        patch.object(driver, "wait"),
+        patch.object(driver, "fixture") as fixture,
+    ):
+        driver.run_all("old", "new")
+    launches = [cmd for cmd in commands if cmd[0] == "run"]
+    assert len([cmd for cmd in commands if cmd[0] == "kill"]) == 2
+    for command in launches:
+        assert "-p" not in command and "--privileged" not in command
+        assert command[command.index("--network") + 1] in ("none", driver.name)
+        mounts = [
+            command[i + 1] for i, arg in enumerate(command) if arg == "-v"
+        ]
+        assert mounts and all(m.startswith(driver.name + "-") for m in mounts)
+        if "new" in command:
+            mode = "scheduled" if scheduled else "manual"
+            assert "CV_DRILL_QUEUE=" + mode in command
+            assert all("-candidate-" in m for m in mounts)
+        if "old" in command:
+            assert all("-baseline-" in m for m in mounts)
+        if "cp" in command:
+            assert "-baseline-" in mounts[0] and mounts[0].endswith(":/src:ro")
+            assert "-candidate-" in mounts[1]
+    assert fixture.call_args_list == [
+        call(action)
+        for action in (
+            "seed",
+            "upgrade",
+            "restore",
+            "interrupt_migration",
+            "migration_recovery",
+            "verify_downloads",
+            "verify_downloads",
+            "rollback",
+        )
+    ]
