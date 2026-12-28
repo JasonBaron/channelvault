@@ -177,9 +177,11 @@ def test_pending_replacement_and_invalid_queue():
             list(api.pending([OTHER]))
 
 
-def test_lock_keeps_existing_filename(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    "name", ["queue", "comments-" + CID, "transfer-UC_Aa9"]
+)
+def test_lock_keeps_existing_filename(tmp_path, monkeypatch, name):
     monkeypatch.setattr(EnvironmentSettings, "CACHE_DIR", str(tmp_path))
-    name = "comments-" + CID
     with admission.lock(name) as acquired:
         assert acquired
         assert (tmp_path / "channel-locks" / name).is_file()

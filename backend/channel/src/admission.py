@@ -5,6 +5,7 @@ import os
 import stat
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
+from string import ascii_letters, digits
 
 from channel.models import VideoExclusion
 from channel.src import policies
@@ -17,6 +18,11 @@ from requests.exceptions import RequestException
 EXCLUDED = "Deleted · Do not download again"
 FULL = "Saved-video limit reached"
 UNAVAILABLE = "Could not verify the saved-video limit"
+
+
+# Construct lock names from a fixed alphabet. Preserve case and punctuation
+# so workers running different versions contend for the same lock.
+_LOCK_CHARS = {char: char for char in ascii_letters + digits + "_-"}
 
 
 def exclusions():
@@ -59,7 +65,7 @@ def limits():
 def lock(name, wait=True):
     # Workers share the persistent cache. The OS releases locks on exit,
     # even if a worker dies in the middle of a long download.
-    filename = os.path.basename(media_id(name))
+    filename = "".join(_LOCK_CHARS[char] for char in media_id(name))
     directory = child_path(EnvironmentSettings.CACHE_DIR, "channel-locks")
     directory.mkdir(mode=0o700, exist_ok=True)
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
