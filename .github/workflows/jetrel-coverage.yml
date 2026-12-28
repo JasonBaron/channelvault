@@ -28,12 +28,21 @@ jobs:
         run: |
           python -m pip install -r requirements.txt -r ../requirements-dev.txt
           python -m pip install pytest pytest-django pytest-cov
-          python -m pytest --cov=. --cov-report=xml:coverage.xml
+          cd "$GITHUB_WORKSPACE"
+          export PYTHONPATH="$PWD/backend${PYTHONPATH:+:$PYTHONPATH}"
+          python -m pytest backend --cov=backend --cov-report=xml:backend/coverage.xml
+          cd backend
           python - <<'PY'
           from pathlib import Path
           import xml.etree.ElementTree as E
           p=E.parse('coverage.xml')
-          for el in p.findall('.//source'):el.text='/src/'+str(Path.cwd().relative_to(Path(__import__('os').environ['GITHUB_WORKSPACE'])))
+          for el in p.findall('.//source'):el.text='/src/backend'
+          for el in p.findall('.//class'):
+              f=el.attrib['filename']
+              if f.startswith('backend/') and not Path(f).is_file():f=f[8:]
+              if Path(f).is_absolute():f=str(Path(f).relative_to(Path.cwd()))
+              assert '..' not in Path(f).parts and Path(f).is_file(), f
+              el.set('filename',f)
           p.write('coverage.xml')
           PY
       -
