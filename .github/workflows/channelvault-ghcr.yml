@@ -298,7 +298,11 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   recovery:
-    name: Upgrade, restore, interrupt and roll back
+    name: Upgrade, restore, interrupt and roll back (${{ matrix.queue }})
+    strategy:
+      fail-fast: false
+      matrix:
+        queue: [manual, scheduled]
     needs: publish
     if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop'
     runs-on: ubuntu-latest
@@ -315,6 +319,11 @@ jobs:
           # Verified main 476377a1. Advance after qualifying the next release.
           BASELINE: ghcr.io/jasonbaron/channelvault@sha256:a947c98b8f22411143eb8b7ac01277cd5b3ea76c602b625057ad892f6fc1c1ff
           DIGEST: ${{ needs.publish.outputs.digest }}
+          QUEUE_MODE: ${{ matrix.queue }}
         run: |
+          args=()
+          if [[ "$QUEUE_MODE" == scheduled ]]; then
+            args+=(--scheduled)
+          fi
           python3 -u tools/release_drill.py "$BASELINE" "$IMAGE@$DIGEST" \
-            --candidate-revision "$GITHUB_SHA"
+            --candidate-revision "$GITHUB_SHA" "${args[@]}"
