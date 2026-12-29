@@ -4,7 +4,7 @@ The GHCR workflow runs this job after publishing on `develop` and `main`. A fail
 
 ## Run it locally
 
-Use a Docker engine that can run Linux AMD64 containers, Python 3.10 or newer and enough space for both images, Elasticsearch 9.5.5, Redis 7 and two small libraries. Allow at least 4 GB free inside Docker after the pulls. Check `docker context show` first. Use the complete digest references from the publish summaries. For example, to repeat the PR #17 qualification from main `476377a1` to develop `d2143a6a` run this from the repository root.
+Use a Docker engine that can run Linux AMD64 containers, Python 3.10 or newer and enough space for both images, Elasticsearch 9.5.5, Redis 7 and two small libraries. The drill checks for at least 4 GiB free on each Elasticsearch data volume after the pulls. Leave extra room for snapshots and the catalog copy. Check `docker context show` first. Use the complete digest references from the publish summaries. For example, to repeat the PR #17 qualification from main `476377a1` to develop `d2143a6a` run this from the repository root.
 
 ```bash
 python3 -u tools/release_drill.py \
@@ -25,7 +25,9 @@ Expect `Release drill passed` and exit status zero. Keep both digests, revisions
 4. Exit a real index rebuild just before alias publication. Kill the app, restart, check reads and writes, retry the rebuild and verify content.
 5. Leave a tracked staging file behind during the interruption. Verify that startup removes it and preserves the original hash. Pause Redis and Elasticsearch separately. Require HTTP 503 from readiness, continued liveness and recovery after each store resumes. Check the regular candidate exits cleanly within 75 seconds.
 6. Start a solo Celery worker with two manual requests. Use the app startup command and queue, real yt-dlp transfers and a loopback server. Stall after partial bytes hit disk, kill the worker and start another. Check the exact HTTP resume offset, request order, file hashes and drained queues. Start the regular app again and recheck.
-7. Restart the baseline against its untouched generation. Confirm the original data and keys. This avoids downgrading a migrated database.
+7. Use separate admin and viewer sessions to check private history, dismissals, ratings and playlist bookmarks. Confirm the viewer cannot delete a playlist with its videos. Have the admin remove only the playlist and check that the shared video, its file hash and the other playlist survive.
+8. Restart the candidate and recheck account isolation, saved position and media. These checks use authenticated test sessions and do not exercise login or browser controls.
+9. Restart the baseline against its untouched generation. Confirm the original data and keys. This avoids downgrading a migrated database.
 
 ## Remaining release checks
 

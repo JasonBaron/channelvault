@@ -1,4 +1,4 @@
-"""Run an isolated upgrade and recovery drill with two immutable GHCR images."""
+"""Run an isolated recovery drill with two immutable GHCR images."""
 
 import argparse
 import json
@@ -121,9 +121,29 @@ class Drill:
             "ELASTIC_PASSWORD",
             ES,
         )
+        self.check_store_space()
+
+    def check_store_space(self):
+        """Fail before a low disk watermark blocks restore shard allocation."""
+        report = docker(
+            "exec",
+            self.containers["es"],
+            "df",
+            "-Pk",
+            "/usr/share/elasticsearch/data",
+        )
+        try:
+            available_kib = int(report.splitlines()[-1].split()[-3])
+        except (ValueError, IndexError) as exc:
+            raise RuntimeError("Cannot read drill volume free space") from exc
+        if available_kib < 4 * 1024**2:
+            raise RuntimeError(
+                "Drill Elasticsearch volume needs at least 4 GiB free. "
+                f"Available: {available_kib / 1024**2:.2f} GiB"
+            )
 
     def wait_for_baseline_store(self):
-        """The immutable rollback image cannot retry a recovering auth index."""
+        """The rollback image cannot retry a recovering auth index."""
         deadline = time.monotonic() + 120
         while time.monotonic() < deadline:
             raw = docker(
@@ -136,7 +156,8 @@ class Drill:
                 "6",
                 "--config",
                 "-",
-                "http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=4s",
+                "http://localhost:9200/_cluster/health"
+                "?wait_for_status=yellow&timeout=4s",
                 data='user = "elastic:' + self.env["ELASTIC_PASSWORD"] + '"\n',
                 check=False,
             )
@@ -316,6 +337,11 @@ class Drill:
             "7",
             "http://localhost:8000/api/ready/",
         )
+        self.fixture("private_state")
+        self.fixture("playlist_removal")
+        self.remove("app", check_exit=True)
+        self.start("candidate", new)
+        self.fixture("verify_boundaries")
         self.remove("app", check_exit=True)
         self.remove("redis")
         self.remove("es")
