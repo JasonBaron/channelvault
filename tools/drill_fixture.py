@@ -93,6 +93,12 @@ def fingerprint():
 
 
 def verify(downloads=False):
+    from task.src.notify import Notifications
+
+    require(
+        Notifications(SAVED_TASK).get_urls() == [DRILL_URL],
+        "Previously sealed notification lost",
+    )
     expected = json.loads((CACHE / "expected.json").read_text())
     require(fingerprint() == expected, "Library content or keys changed")
     for name, total in (
@@ -134,6 +140,8 @@ def generate_clip():
 
 
 def seed():
+    from task.src.notify import Notifications, slot
+    from common.src.credentials import seal
     from common.src.ta_redis import RedisArchivist
     from django.contrib.auth import get_user_model
     from video.models import PlaybackHistory
@@ -176,6 +184,10 @@ def seed():
             ],
         },
     )
+    put(
+        Notifications.GET_PATH,
+        {SAVED_TASK: [seal(slot(SAVED_TASK), DRILL_URL)]},
+    )
     (CACHE / "expected.json").write_text(json.dumps(fingerprint()))
     verify()
     ElasticBackup(reason="manual").backup_all_indexes()
@@ -192,6 +204,7 @@ def seed():
 
 
 def restore():
+    from task.src.notify import Notifications
     from appsettings.src.backup import ElasticBackup
     from appsettings.src.snapshot import ElasticSnapshot
     from appsettings.src.filesystem import Scanner
@@ -212,6 +225,7 @@ def restore():
     ):
         put("ta_video/_doc/" + VIDEO, dict(video(VIDEO), title="altered"))
         put(PLAYLIST, {"playlist_id": "PLdrill", "playlist_name": "altered"})
+        put(Notifications.GET_PATH, {})
         restore_one()
         verify()
     scan = Scanner()
@@ -221,6 +235,187 @@ def restore():
     require(len(scan.missing) == 1, "Missing mount not detected")
     scan.apply()
     verify()
+
+
+# Synthetic data only. The internal network has no route to a provider.
+DRILL_COOKIE = (
+    "# Netscape HTTP Cookie File\n"
+    ".invalid\tTRUE\t/\tFALSE\t0\ta\tcv-drill-cookie\n"
+)
+DRILL_TOKEN = "cv-drill-membership"
+DRILL_URL = "json://127.0.0.1:18379/cv-drill-notify"
+DRILL_TASK = "update_subscribed"
+SAVED_TASK = "cv_drill_saved"
+
+
+def stored_credentials():
+    from common.src.ta_redis import RedisArchivist
+    from common.src.credentials import SLOTS
+    from task.src.notify import notification_document
+
+    redis = RedisArchivist()
+    values = redis.conn.mget([redis.NAME_SPACE + k for k in sorted(SLOTS)])
+    groups = notification_document()["_source"]
+    [url] = groups[DRILL_TASK]
+    [saved] = groups[SAVED_TASK]
+    return [*values, url, saved]
+
+
+def migrate_command(apply, counts=None):
+    """Check the real CLI output without copying values into drill logs."""
+    from io import StringIO
+    from django.core.management import call_command, CommandError
+
+    output = StringIO()
+    try:
+        call_command(
+            "protect_credentials", apply=apply, stdout=output, stderr=output
+        )
+    except CommandError as exc:
+        require(counts is None, "Credential conversion failed")
+        output.write(str(exc))
+    else:
+        require(counts is not None, "Invalid key accepted")
+        redis, urls = counts
+        require(
+            f"Legacy entries: {redis} in Redis, {urls} notification URLs."
+            in output.getvalue(),
+            "Unexpected migration count",
+        )
+    require(
+        not any(
+            marker in output.getvalue()
+            for marker in (
+                "cv-drill-cookie",
+                DRILL_TOKEN,
+                "cv-drill-notify",
+                "cv-secret:",
+            )
+        ),
+        "Credential appeared in migration output",
+    )
+
+
+def convert_credentials():
+    """Exercise plain legacy records in the upgraded disposable stores."""
+    from common.src.ta_redis import RedisArchivist
+    from common.src.credentials import PREFIX
+    from task.src.notify import Notifications
+
+    redis = RedisArchivist()
+    temporary = redis.NAME_SPACE + "cookie_temp"
+    redis.conn.set(redis.NAME_SPACE + "cookie", DRILL_COOKIE)
+    redis.conn.set(temporary, DRILL_COOKIE + "# temporary\n", ex=3600)
+    redis.conn.set(
+        redis.NAME_SPACE + "MB:KEY", json.dumps({"token": DRILL_TOKEN})
+    )
+    doc = es(Notifications.GET_PATH).get()[0]["_source"]
+    doc[DRILL_TASK] = [DRILL_URL]
+    put(Notifications.GET_PATH, doc)
+    before = stored_credentials()
+    expiry = redis.conn.expiretime(temporary)
+    migrate_command(False, (3, 1))
+    require(stored_credentials() == before, "Preview changed credentials")
+    migrate_command(True, (3, 1))
+    protected = stored_credentials()
+    require(
+        all(value.startswith(PREFIX) for value in protected)
+        and protected[-1] == before[-1],
+        "Legacy conversion failed or rewrote a sealed notification",
+    )
+    require(
+        expiry > 0 and redis.conn.expiretime(temporary) == expiry,
+        "Temporary cookie expiration changed",
+    )
+    migrate_command(False, (0, 0))
+    migrate_command(True, (0, 0))
+    require(stored_credentials() == protected, "Repeat rewrote credentials")
+    # Persist only a fingerprint of the encrypted records and absolute TTL.
+    (CACHE / "credential-check.json").write_text(
+        json.dumps(
+            [
+                hashlib.sha256(json.dumps(protected).encode()).hexdigest(),
+                expiry,
+            ]
+        )
+    )
+
+
+def verify_credentials():
+    """Verify persistence after replacing all three containers."""
+    from appsettings.src.membership import Membership
+    from common.src.credentials import KEY
+    from common.src.ta_redis import RedisArchivist
+    from cryptography.fernet import Fernet
+    from download.src.yt_dlp_base import CookieHandler
+    from task.src.notify import Notifications
+    from unittest.mock import patch
+
+    expected, expiry = json.loads(
+        (CACHE / "credential-check.json").read_text()
+    )
+    protected = stored_credentials()
+    redis = RedisArchivist()
+    require(
+        hashlib.sha256(json.dumps(protected).encode()).hexdigest() == expected
+        and redis.conn.expiretime(redis.NAME_SPACE + "cookie_temp") == expiry,
+        "Stored credentials or expiration changed across restart",
+    )
+    # Overrides affect only this fixture process. Never remove the actual key.
+    for override in (
+        {KEY + "_FILE": "/cache/absent-drill-key"},
+        {KEY: Fernet.generate_key().decode()},
+    ):
+        with patch.dict(os.environ, override):
+            migrate_command(False)
+            migrate_command(True)
+        require(stored_credentials() == protected, "Invalid key changed data")
+    migrate_command(False, (0, 0))
+    cookies = CookieHandler({})
+    require(
+        cookies.get().read() == DRILL_COOKIE
+        and cookies.get("cookie_temp").read() == DRILL_COOKIE + "# temporary\n"
+        and Membership.token() == DRILL_TOKEN,
+        "Integration credential unavailable after restart",
+    )
+    notifications = Notifications(DRILL_TASK)
+    require(notifications.get_urls() == [DRILL_URL], "Notification URL lost")
+    check_delivery(notifications)
+
+
+def check_delivery(notifications):
+    """Use the real Apprise client against a loopback-only receiver."""
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from threading import Thread
+
+    received = []
+
+    class Receiver(BaseHTTPRequestHandler):
+        def do_POST(self):
+            body = self.rfile.read(int(self.headers["Content-Length"]))
+            received.append((self.path, json.loads(body)))
+            self.send_response(200)
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    with HTTPServer(("127.0.0.1", 18379), Receiver) as server:
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            success, _ = notifications.test(notifications.get_urls()[0])
+        finally:
+            server.shutdown()
+            thread.join()
+    require(
+        success
+        and len(received) == 1
+        and received[0][0].rstrip("/") == "/cv-drill-notify"
+        and DRILL_TASK in received[0][1]["title"]
+        and received[0][1]["message"].strip(),
+        "Expected one local notification after restart",
+    )
 
 
 def interrupt_migration():
@@ -636,6 +831,8 @@ def main():
         "verify_stage": verify_stage,
         "upgrade": verify,
         "restore": restore,
+        "convert_credentials": convert_credentials,
+        "verify_credentials": verify_credentials,
         "interrupt_migration": interrupt_migration,
         "migration_recovery": migration_recovery,
         "worker": worker,
