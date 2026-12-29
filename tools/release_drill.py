@@ -325,12 +325,24 @@ class Drill:
         self.dependencies()
         self.remove("app", check_exit=True)
         self.start("candidate", new, worker=True)
+        if self.scheduled:
+            self.wait("test", "-f", "/cache/before-open")
+            self.fixture("open_window")
+            self.wait("test", "-f", "/cache/closed")
+            self.fixture("next_window")
         self.wait("test", "-f", "/cache/interrupt-now")
         offset = self.execute("cat", "/cache/interrupt-now")
         print("Killing worker at byte", int(offset), flush=True)
         self.remove("app", kill=True)
         self.start("candidate", new, worker=True)
         self.wait("test", "-f", "/cache/finished")
+        if self.scheduled:
+            self.fixture("start_discovery")
+            self.wait("test", "-f", "/cache/discovery-ready")
+            self.fixture("check_checkpoint")
+            self.remove("app", kill=True)
+            self.start("candidate", new, worker=True)
+            self.wait("test", "-f", "/cache/discovery-finished")
         self.fixture("verify_downloads")
         self.remove("app")
         self.start("candidate", new)
@@ -379,7 +391,7 @@ def main():
     parser.add_argument(
         "--scheduled",
         action="store_true",
-        help="Interrupt a filtered automatic queue instead of Download now",
+        help="Exercise overnight windows, transfers and playlist recovery",
     )
     args = parser.parse_args()
     verify(args.baseline)

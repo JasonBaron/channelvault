@@ -78,12 +78,25 @@ def test_generation_isolation(scheduled):
 
     with (
         patch.object(drill, "docker", side_effect=capture),
-        patch.object(driver, "wait"),
+        patch.object(driver, "wait") as wait,
         patch.object(driver, "fixture") as fixture,
     ):
         driver.run_all("old", "new")
     launches = [cmd for cmd in commands if cmd[0] == "run"]
-    assert len([cmd for cmd in commands if cmd[0] == "kill"]) == 2
+    kills = [cmd for cmd in commands if cmd[0] == "kill"]
+    assert len(kills) == (3 if scheduled else 2)
+    markers = ["interrupt-now", "finished"]
+    if scheduled:
+        markers = [
+            "before-open",
+            "closed",
+            *markers,
+            "discovery-ready",
+            "discovery-finished",
+        ]
+    assert [
+        step for step in wait.call_args_list if step.args[:2] == ("test", "-f")
+    ] == [call("test", "-f", "/cache/" + name) for name in markers]
     for key in ("redis", "es"):
         mount = driver.name + "-candidate-" + key + ":"
         assert (
@@ -121,6 +134,16 @@ def test_generation_isolation(scheduled):
             "migration_recovery",
             "verify_credentials",
             "verify_stage",
+            *(
+                (
+                    "open_window",
+                    "next_window",
+                    "start_discovery",
+                    "check_checkpoint",
+                )
+                if scheduled
+                else ()
+            ),
             "verify_downloads",
             "verify_downloads",
             "private_state",

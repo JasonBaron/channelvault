@@ -35,7 +35,7 @@ After setup, [save one video](docs/getting-started.md) before adding subscriptio
 
 ## Security checks
 
-On December 28, 2026 (UTC), both SonarQube checks passed for [`2f9f63f4`](https://github.com/JasonBaron/channelvault/commit/2f9f63f46b091946890b929bb770ce9765c3ab06). [Trivy](https://github.com/JasonBaron/channelvault/actions/runs/52220991850) found **0 Critical and 70 High package matches across 22 CVEs** in that Linux AMD64 test image. The later review of `476377a1` reported a failed self-hosted gate. See the [review and remaining risks](docs/release.md#security-snapshot) and [current checks](https://github.com/JasonBaron/channelvault/actions).
+The [December 29, 2026 review](docs/security-review.md) covers the develop image at `f6010ff4`. Trivy reported **0 Critical and 70 High package matches across 22 CVEs**. The self-hosted SonarQube gate remains unresolved. See the [release checklist](docs/release.md#security-snapshot) and [current checks](https://github.com/JasonBaron/channelvault/actions).
 
 ## Feedback and support
 

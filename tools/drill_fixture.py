@@ -103,7 +103,7 @@ def verify(downloads=False):
     require(fingerprint() == expected, "Library content or keys changed")
     for name, total in (
         ("ta_video", 3 if downloads else 1),
-        ("ta_playlist", 1),
+        ("ta_playlist", 1 + (len(LISTS) if downloads and SCHEDULED else 0)),
     ):
         require(
             es(name + "/_count").get()[0]["count"] == total, "Count mismatch"
@@ -447,16 +447,227 @@ def migration_recovery():
     verify()
 
 
+NIGHT = {"start": "23:00", "end": "07:00"}
+CLOCK = CACHE / "drill-time"
+IGNORED = "5" * 11
+EXCLUDED = "6" * 11
+MISSING = "7" * 11
+LISTS = ["PLnightC", "PLnightA", "PLnightB"]
+DISCOVERED = CACHE / "discovered"
+
+
+def use_fixture_clock():
+    """Only the disposable worker's window readers see the simulated time."""
+    from datetime import datetime
+    from types import SimpleNamespace
+    from django.utils.timezone import get_default_timezone, now
+    from download.src import history, verification
+    from task.src import download_window
+
+    clock = SimpleNamespace(
+        get_default_timezone=get_default_timezone,
+        now=now,
+        localtime=lambda *, timezone: datetime.fromisoformat(
+            CLOCK.read_text()
+        ).replace(tzinfo=timezone),
+    )
+    for module in (download_window, history, verification):
+        module.timezone = clock
+
+
+def pending(vid, auto=False, status="pending"):
+    doc = dict(
+        video(vid),
+        channel_id=CHANNEL,
+        channel_name="Local",
+        status=status,
+        auto_start=auto,
+    )
+    doc.pop("channel")
+    put("ta_download/_doc/" + vid, doc)
+
+
+def dispatch_schedule():
+    """Use the saved Beat entry, without waiting for a wall-clock trigger."""
+    from django_celery_beat.schedulers import ModelEntry
+    from task.celery import app
+    from task.models import CustomPeriodicTask
+    from task.tasks import download_pending
+
+    task = CustomPeriodicTask.objects.get(name="download_pending")
+    require(
+        task.enabled
+        and task.schedule_parsed == "0 23 *"
+        and task.task_config["window"] == NIGHT,
+        "Missing overnight schedule",
+    )
+    entry = ModelEntry(task, app=app)
+    require(entry.task == download_pending.name, "Incorrect Beat task")
+    download_pending.apply_async(args=entry.args, kwargs=entry.kwargs)
+
+
+def seed_overnight():
+    from channel.models import VideoExclusion
+    from download.src import scheduled
+    from task.src.config_schedule import ScheduleBuilder
+
+    ScheduleBuilder().update_schedule(
+        "download_pending", "0 23 *", {"window": NIGHT}
+    )
+    VideoExclusion.objects.create(
+        provider="youtube", video_id=EXCLUDED, channel_id=CHANNEL
+    )
+    pending(IGNORED, auto=True, status="ignore")
+    pending(EXCLUDED, auto=True)
+    for vid in reversed(QUEUE):
+        pending(vid, auto=True)
+    require(
+        scheduled.edit([IGNORED, EXCLUDED, *QUEUE], "top", 0),
+        "Cannot order queue",
+    )
+    CLOCK.write_text("2026-01-01T22:59")
+    dispatch_schedule()
+
+
+def open_window():
+    from download.src import scheduled
+
+    require(
+        not (CACHE / "calls").exists()
+        and scheduled.read()["first"] == [IGNORED, EXCLUDED, *QUEUE],
+        "Closed window started or reordered the queue",
+    )
+    CLOCK.write_text("2026-01-01T23:00")
+    dispatch_schedule()
+
+
+def next_window():
+    from download.src import scheduled
+    from task.tasks import download_pending
+
+    require(
+        (CACHE / "calls").read_text().splitlines() == QUEUE[:1]
+        and checksum(FOLDER / (QUEUE[0] + ".mp4"))
+        == (CACHE / "transfer.sha256").read_text()
+        and scheduled.read()["first"] == [IGNORED, EXCLUDED, QUEUE[1]]
+        and es("ta_download/_doc/" + QUEUE[1]).get()[0]["_source"][
+            "auto_start"
+        ],
+        "Closure failed to finish the active file or preserve pending work",
+    )
+    # An automatic-only run must retain its narrower scope across a kill.
+    pending(MANUAL_ONLY)
+    CLOCK.write_text("2026-01-03T00:00")
+    download_pending.apply_async(kwargs={"auto_only": True})
+
+
+def discovery_provider():
+    """Keep the channel loop, playlist indexing and checkpoints real."""
+    from channel.src import index
+    from playlist.src.index import YoutubePlaylist
+
+    def record(value):
+        with DISCOVERED.open("a") as log:
+            print(value, file=log)
+
+    def listing(self, url, *args, **kwargs):
+        require(CHANNEL + "/playlists" in url, "Unexpected provider request")
+        record("listing")
+        ids = [LISTS[0], *LISTS]
+        return {"entries": [{"id": key, "title": key} for key in ids]}, None
+
+    def metadata(self, **kwargs):
+        require(self.youtube_id in LISTS, "Unknown playlist requested")
+        record(self.youtube_id)
+        self.youtube_meta = {
+            "title": self.youtube_id,
+            "channel_id": CHANNEL,
+            "channel": "Local fixture",
+            "thumbnails": [],
+            "entries": [
+                {"id": vid, "title": vid}
+                for vid in (MISSING, EXCLUDED, IGNORED, MANUAL_ONLY)
+            ],
+        }
+
+    def after_checkpoint(config):
+        if not (CACHE / "discovery-ready").exists():
+            (CACHE / "discovery-ready").touch()
+            time.sleep(120)
+            raise RuntimeError("Driver missed the playlist interruption")
+
+    index.YtWrap.extract = listing
+    YoutubePlaylist.get_from_youtube = metadata
+    YoutubePlaylist.get_playlist_art = lambda self: None
+    index.rand_sleep = after_checkpoint
+
+
+def start_discovery():
+    from task.models import CustomPeriodicTask
+    from task.tasks import request_discovery
+
+    # Prevent the real scheduler from dispatching during the final app boot.
+    task = CustomPeriodicTask.objects.get(name="download_pending")
+    task.enabled = False
+    task.save()
+
+    put("ta_channel/_doc/" + CHANNEL, video(VIDEO)["channel"])
+    job = request_discovery(CHANNEL)
+    require(request_discovery(CHANNEL) == job, "Duplicate discovery started")
+
+
+def check_checkpoint():
+    from download.src.download_now import DownloadRun
+    from playlist.src.discovery import DISCOVERY
+
+    state = DownloadRun.snapshot(DISCOVERY)[CHANNEL]
+    require(
+        state["ids"] == LISTS
+        and state["next"] == 1
+        and DISCOVERED.read_text().splitlines() == ["listing", LISTS[0]]
+        and es("ta_playlist/_doc/" + LISTS[0]).get()[1] == 200,
+        "Discovery checkpoint does not match indexed playlists",
+    )
+
+
+def verify_discovery():
+    from download.src.download_now import DownloadRun
+    from playlist.src.discovery import DISCOVERY
+    from playlist.views import PlaylistMissingView
+
+    require(
+        not DownloadRun.snapshot(DISCOVERY)
+        and DISCOVERED.read_text().splitlines() == ["listing", *LISTS],
+        "Channel discovery repeated or skipped work",
+    )
+    expected = {
+        MISSING: "missing",
+        EXCLUDED: "excluded",
+        IGNORED: "ignored",
+        MANUAL_ONLY: "queued",
+    }
+    for key in LISTS:
+        entries = es("ta_playlist/_doc/" + key).get()[0]["_source"][
+            "playlist_entries"
+        ]
+        require(
+            [row["youtube_id"] for row in entries] == list(expected)
+            and PlaylistMissingView.availability(entries) == expected,
+            "Playlist order or member state changed",
+        )
+
+
 def verify_downloads():
     from download.src.download_now import DownloadRun
 
     verify(downloads=True)
     require(not DownloadRun.snapshot(), "Queue not drained")
     require(
-        es("ta_download/_count").get()[0]["count"] == int(SCHEDULED),
+        es("ta_download/_count").get()[0]["count"] == (3 if SCHEDULED else 0),
         "Unexpected pending count",
     )
     if SCHEDULED:
+        verify_discovery()
         pending = es("ta_download/_doc/" + MANUAL_ONLY).get()[0]["_source"]
         require(
             pending["status"] == "pending" and pending["auto_start"] is False,
@@ -531,6 +742,9 @@ def worker():
     from threading import Thread
     from celery.signals import task_failure, task_success
 
+    if SCHEDULED:
+        use_fixture_clock()
+        discovery_provider()
     server = serve()
 
     def download(self, youtube_id, channel_id):
@@ -542,6 +756,12 @@ def worker():
             print(youtube_id, file=log)
 
         def stall(progress):
+            if (
+                SCHEDULED
+                and youtube_id == QUEUE[0]
+                and progress["status"] == "downloading"
+            ):
+                CLOCK.write_text("2026-01-02T07:00")
             if (
                 youtube_id == QUEUE[1]
                 and progress["status"] == "downloading"
@@ -555,6 +775,8 @@ def worker():
                 require(
                     size < progress["total_bytes"], "Expected a partial file"
                 )
+                if SCHEDULED:
+                    CLOCK.write_text("2026-01-03T06:59")
                 (CACHE / "interrupt-now").write_text(str(size))
                 time.sleep(120)
                 raise RuntimeError("Driver missed the interruption window")
@@ -587,25 +809,13 @@ def worker():
     handler.DownloadPostProcess.get_comments = lambda *args, **kwargs: None
     call_command("ta_startup")
     if not (CACHE / "interrupt-now").exists():
-        run = DownloadRun()
-        for vid in (QUEUE + [MANUAL_ONLY] if SCHEDULED else QUEUE):
-            doc = dict(
-                video(vid),
-                channel_id=CHANNEL,
-                channel_name="Local",
-                status="pending",
-                auto_start=SCHEDULED and vid in QUEUE,
-            )
-            doc.pop("channel")
-            put("ta_download/_doc/" + vid, doc)
-            if not SCHEDULED:
-                run.request(vid)
         if SCHEDULED:
-            from download.src import scheduled
-
-            require(scheduled.edit(QUEUE, "top", 0), "Cannot order queue")
-            download_pending.apply_async(kwargs={"auto_only": True})
+            seed_overnight()
         else:
+            run = DownloadRun()
+            for vid in QUEUE:
+                pending(vid)
+                run.request(vid)
             download_pending.apply_async(
                 kwargs={"single_id": QUEUE[0]}, task_id=run.job
             )
@@ -613,7 +823,15 @@ def worker():
     @task_success.connect(weak=False)
     def finished(sender, **kwargs):
         if sender.name == "download_pending":
-            (CACHE / "finished").touch()
+            stage = "finished"
+            if SCHEDULED:
+                stage = {
+                    "22:59": "before-open",
+                    "07:00": "closed",
+                }.get(CLOCK.read_text()[-5:], "finished")
+            (CACHE / stage).touch()
+        elif sender.name == "index_playlists":
+            (CACHE / "discovery-finished").touch()
 
     @task_failure.connect(weak=False)
     def failed(**kwargs):
@@ -836,6 +1054,10 @@ def main():
         "interrupt_migration": interrupt_migration,
         "migration_recovery": migration_recovery,
         "worker": worker,
+        "open_window": open_window,
+        "next_window": next_window,
+        "start_discovery": start_discovery,
+        "check_checkpoint": check_checkpoint,
         "verify_downloads": verify_downloads,
         "private_state": private_state,
         "playlist_removal": playlist_removal,

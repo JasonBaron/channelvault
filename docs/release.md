@@ -12,7 +12,7 @@ Only the owner should use `--owner-merge` with `--apply`. This explicitly permit
 
 Run `bash tools/check-catalog.sh` with the development Python environment and Docker available. It exercises catalog restore, failed cutover, migration, alias rollback and write-block recovery on a disposable node. CI includes this exercise in Python coverage.
 
-Check the [automated recovery drill](recovery-drill.md) for the published digest. It runs after publication on both release branches. Keep the results with the release evidence.
+Check both manual and scheduled [recovery drills](recovery-drill.md) for the published digest. It runs after publication on both release branches. Keep the results with the release evidence.
 
 **Before announcing the alpha**, record a populated-library upgrade, restore, rollback and interruption of an active download against the same published digest. Use a disposable copy. Check the catalog, media, watch progress and pending jobs after each step. Record shutdown behavior and confirm dependency readiness separately. The current health endpoint only confirms that the web process answers.
 
@@ -22,16 +22,7 @@ Download the `installer-<build ID>` artifact from that run and extract the Actio
 
 ### Security snapshot
 
-Reference build [`2f9f63f46b09`](https://github.com/JasonBaron/channelvault/commit/2f9f63f46b091946890b929bb770ce9765c3ab06) was reviewed on December 28, 2026 (UTC). This snapshot applies only to that revision. [PR #2](https://github.com/JasonBaron/channelvault/pull/2) has merged. The subsequent review of `476377a1` reported a failed self-hosted gate with 12 new violations and 53.3% new-code coverage against 80%. Recheck the candidate with matching coverage before release.
-
-| Check | Result and scope | Remaining work |
-| --- | --- | --- |
-| [SonarQube Cloud](https://sonarcloud.io/dashboard?id=JasonBaron_channelvault&pullRequest=2) | PR gate passed. No High or Blocker findings in the PR analysis. | Recheck changed code at the release commit. |
-| Self-hosted SonarQube | Full Phase 3 scan passed with no new violations. No High or Blocker findings. Two Low security findings remain. Coverage was 95.3% on new code and 48.8% overall. | Review container startup privileges and the HTTP fallback. Confirm both coverage reports match the release commit. |
-| [Trivy](https://github.com/JasonBaron/channelvault/actions/runs/52220991850) | Linux AMD64 image had 0 Critical and 70 High package matches across 22 CVEs. | Track 69 Debian matches across 21 CVEs with no listed fix. CI found no affected setuptools module in either Python environment for the other match. Keep the raw finding. |
-| CodeQL | No new alerts on the PR. | Check the final commit again. |
-
-A passing gate can coexist with open findings. Review each affected package even when the scanner lists no fix. See [report interpretation](#reading-the-security-report) for the separate Pillow alerts and image checks.
+The [December 29 candidate review](security-review.md) records the exact develop image for `f6010ff4`, all 22 High advisories, the separate Pillow alerts and coverage by test suite. CodeQL and the PR cloud gate passed. Self-hosted SonarQube reported 12 new issues and 53.3% new-code coverage. Confirm the revision and resolve the failed gate before signing off. Keep the [scan interpretation](#reading-the-security-report) with the release evidence.
 
 Before publishing each candidate, record the following in the PR and release notes.
 
@@ -52,7 +43,7 @@ Review security and high reliability findings before publication. Direct Uvicorn
 2. [ ] **Protect existing libraries.** Test clean startup, upgrade from a restored trial copy and rollback with matching data. Verify migrations, key persistence, notification delivery and cookie access after restart. Preview and apply credential conversion on the copy, then verify a zero-change repeat. Exercise missing or incorrect keys without exposing values.
 3. [ ] **Validate playback on desktop and mobile.** Start two different playlists with a shared video. Pause, leave, dismiss with X, reload and resume from Watch history. Confirm the timestamp, one audio source, the correct next saved item across a gap and a clean stop at the end. Test audio-only, shuffle, Start over and Replay. Stop if selection, progress or playback is wrong.
 4. [ ] **Verify permissions and deletion boundaries.** With a second account check private history, votes, bookmarks, hidden suggestions and admin-only actions. Verify that removing a playlist leaves all videos intact. Test cleanup only on disposable media and confirm exclusions survive restart.
-5. [ ] **Exercise queue recovery.** Interrupt one disposable download, restart and complete one scheduled window. Verify priority and order, schedule limits, ignored items, retries and no duplicates. Keep sample IDs and job results with the candidate.
+5. [ ] **Exercise queue recovery.** Require both published-image drills. On a test stack confirm real scheduler timing, provider retries and an interrupted channel discovery. Check order, exclusions, ignored items and no duplicate work. Keep sample IDs and job results with the candidate.
 
 Record each result with the build ID, host, expected and observed behavior and any blocking issue. Stop for data loss, unsafe access, a failed restore or broken core playback.
 
@@ -76,7 +67,7 @@ For a suspected vulnerability, follow the [security policy](../SECURITY.md) and 
 
 [Dependabot](../.github/dependabot.yml) checks Python, frontend packages, GitHub Actions, Docker and Compose weekly on Mondays. Review the proposed changes and CI results before merging.
 
-The two alerts for [GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9) share one Pillow 13.0.0 pin. `requirements-dev.txt` includes `backend/requirements.txt`. The December 27, 2026 review recorded no patched version. Check the advisory again at release time. The review found no direct use of the affected `ImageMath` operations in ChannelVault. When a fix is available, update the backend pin and retest both environments.
+The two alerts for [GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9) share one Pillow 13.0.0 pin. `requirements-dev.txt` includes `backend/requirements.txt`. The December 29, 2026 review recorded no patched version. Check the advisory again at release time. The review found no direct use of the affected `ImageMath` operations in ChannelVault. When a fix is available, update the backend pin and retest both environments.
 
 The workflow scans the local Linux AMD64 image before pushing a versioned tag to GHCR. It verifies the published image against the scanned image ID before moving the branch tag. Review the run summary before deploying.
 
