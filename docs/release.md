@@ -81,5 +81,5 @@ The two alerts for [GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w
 The workflow scans the local Linux AMD64 image before pushing a versioned tag to GHCR. It verifies the published image against the scanned image ID before moving the branch tag. Review the run summary before deploying.
 
 - Trivy checks OS and Python packages. Missing coverage, Critical findings or a failed setuptools check block publication. High findings remain visible for review.
-- The summary compares High and Critical findings with the previous successful push on the same branch when its report is available. The raw JSON is kept as a workflow artifact for 30 days.
+- The summary compares High and Critical findings with the previous successful push on the same branch when its report is available. The review table groups matching packages by advisory, severity, ecosystem and fix. Read the distinct advisory count alongside the raw package counts. A missing fix still requires review. The raw JSON is kept as a workflow artifact for 30 days.
 - For [CVE-2025-47273](https://github.com/advisories/GHSA-5rjg-fvgr-3xxf), pip can list setuptools 70.3.0 for a bundled subset. The workflow checks both Python environments for the affected code before reporting that finding separately. The original report stays intact.

@@ -84,6 +84,15 @@ def test_generation_isolation(scheduled):
         driver.run_all("old", "new")
     launches = [cmd for cmd in commands if cmd[0] == "run"]
     assert len([cmd for cmd in commands if cmd[0] == "kill"]) == 2
+    for key in ("redis", "es"):
+        mount = driver.name + "-candidate-" + key + ":"
+        assert (
+            sum(
+                any(arg.startswith(mount) for arg in cmd) and "-d" in cmd
+                for cmd in launches
+            )
+            == 2
+        )
     for command in launches:
         assert "-p" not in command and "--privileged" not in command
         assert command[command.index("--network") + 1] in ("none", driver.name)
@@ -106,9 +115,11 @@ def test_generation_isolation(scheduled):
             "seed",
             "upgrade",
             "restore",
+            "convert_credentials",
             "abandon_stage",
             "interrupt_migration",
             "migration_recovery",
+            "verify_credentials",
             "verify_stage",
             "verify_downloads",
             "verify_downloads",
