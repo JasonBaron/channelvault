@@ -23,6 +23,7 @@ from common.src.env_settings import EnvironmentSettings as Env
 from common.src.es_connect import ElasticWrap
 from common.src.file_paths import child_path, indexed_video
 from common.src.search_processor import SearchProcess
+from common.src.staging import stage_folder
 from common.views_base import ApiBaseView
 from common.views_frontend import _serve_file
 from download.src.thumbnails import ThumbManager, thumbnail_url
@@ -218,9 +219,10 @@ def test_reject_bad_backup_before_reset(backups, member, data):
 
 def test_backup_roundtrip_without_extracting(backups):
     doc = {"_index": "ta_video_v1", "_id": "abc", "_source": {"title": "Test"}}
-    writer = BackupCallback([doc], "ta_video")
-    writer.run()
-    backups.zip_it()
+    with stage_folder(backups.BACKUP_DIR, "backup") as stage:
+        writer = BackupCallback([doc], "ta_video", stage=stage)
+        writer.run()
+        backups.zip_it(stage, {"ta_video": 1})
     directory = Path(backups.BACKUP_DIR)
     [archive] = directory.iterdir()
     [item] = backups.get_all_backup_files()
