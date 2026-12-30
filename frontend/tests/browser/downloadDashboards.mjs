@@ -506,4 +506,272 @@ export function dashboardTests({ libraryPage, origin, videos, channel }) {
     assert.ok(await button(page, 'Shuffle').isDisabled());
     await collectCoverage(page);
   });
+
+  test('archive search keeps results during a caption outage and opens the exact match on retry', async t => {
+    let offline = true;
+    const page = await open(t, '/search/?q=review', (route, url) => {
+      if (url.pathname !== '/api/search/') return;
+      if (url.searchParams.get('query') === 'full:review') {
+        if (offline) return send(route, { error: 'offline' }, 503);
+        return send(route, {
+          results: {
+            fulltext_results: [
+              {
+                ...videos[1],
+                subtitle_start: '00:00:04.200',
+                subtitle_end: '00:00:06.200',
+                subtitle_line: 'Review this part',
+                subtitle_channel: channel.channel_name,
+                subtitle_channel_id: channel.channel_id,
+                subtitle_lang: 'en',
+              },
+            ],
+          },
+        });
+      }
+      return send(route, {
+        results: {
+          video_results: Array.from({ length: 4 }, (_, i) => ({
+            ...videos[0],
+            youtube_id: String(i + 3).repeat(11),
+            title: 'Record ' + i,
+          })),
+        },
+      });
+    });
+    await page.getByText(/Caption search unavailable/).waitFor();
+    await button(page, 'Show all 4 videos').click();
+    await page.getByText('Record 3', { exact: true }).first().waitFor();
+    await button(page, 'Show fewer videos').click();
+    assert.equal(await page.getByText('Record 3', { exact: true }).count(), 0);
+    offline = false;
+    await button(page, 'Retry').click();
+    await page.getByText('Review this part').waitFor();
+    await button(page, 'Play Second at 00:00:04').click();
+    await page.waitForURL(
+      url =>
+        url.searchParams.get('videoId') === videos[1].youtube_id &&
+        url.searchParams.get('t') === '00:00:04',
+    );
+    await collectCoverage(page);
+  });
+
+  test('archive search clears incompatible filters across scopes and resets on escape', async t => {
+    const queries = [];
+    const page = await open(t, '/search/', (route, url) => {
+      if (url.pathname === '/api/search/') {
+        queries.push(Object.fromEntries(url.searchParams));
+        return send(route, { results: {} });
+      }
+    });
+    const box = page.getByLabel('Search library');
+    const scope = page.getByRole('navigation', { name: 'Search in' });
+    await box.fill('video:lab');
+    await button(page, 'Filters').click();
+    await page.getByPlaceholder('Any channel').fill('  JeTreL  ');
+    await page.getByRole('combobox', { name: 'Duration' }).selectOption('long');
+    await page.getByRole('combobox', { name: 'Sort by' }).selectOption('newest');
+    await page.getByLabel('Exact phrase').check();
+    await page.getByText(/or clear your filters/).waitFor();
+    assert.deepEqual(queries.at(-1), {
+      context: '1',
+      query: 'video:lab',
+      creator: 'JeTreL',
+      duration: 'long',
+      order: 'newest',
+      exact: '1',
+    });
+    await button(scope, 'Spoken words').click();
+    await page.getByText(/Only indexed captions/).waitFor();
+    assert.deepEqual(queries.at(-1), {
+      context: '1',
+      query: 'full:lab',
+      creator: 'JeTreL',
+      exact: '1',
+    });
+    await button(page, 'Clear filters').click();
+    await button(scope, 'Playlists').click();
+    await page.getByText(/No matches/).waitFor();
+    assert.deepEqual(queries.at(-1), { context: '1', query: 'playlist:lab' });
+    await box.press('Escape');
+    assert.equal(await box.inputValue(), '');
+    assert.equal(await button(scope, 'All').getAttribute('aria-pressed'), 'true');
+    await collectCoverage(page);
+  });
+
+  async function gap(t, preference, availability = 'missing') {
+    const calls = [];
+    const id = videos[1].youtube_id;
+    const { page } = await libraryPage(t, (route, url) => {
+      if (url.pathname === '/api/user/account/')
+        return send(route, { id: 1, is_staff: true, groups: [] });
+      if (url.pathname === '/api/playlist/PLtest/')
+        return send(route, {
+          playlist_id: 'PLtest',
+          playlist_type: 'regular',
+          playlist_channel_id: channel.channel_id,
+          playlist_name: 'Series',
+          playlist_last_refresh: '2026-12-15T00:00:00Z',
+          playlist_subscribed: false,
+          playlist_sort_order: 'top',
+          playlist_entries: videos.map((v, i) => ({
+            ...v,
+            idx: i,
+            downloaded: !i,
+            availability: i ? availability : 'saved',
+          })),
+        });
+      if (url.pathname === '/api/playlist/PLtest/missing/' + id + '/') {
+        if (route.request().method() === 'GET') return send(route, { availability: 'saved' });
+        calls.push(url.searchParams.get('mode'));
+        if (!preference && calls.length === 1) return send(route, { error: 'Busy queue' }, 409);
+        return send(route, { task_id: 'single' }, 202);
+      }
+    });
+    if (preference)
+      await page.addInitScript(
+        mode => localStorage.setItem('channelvault.missing', mode),
+        preference,
+      );
+    await page.goto(origin + '/playlist/PLtest');
+    await page.getByText('Missing videos · 1').click();
+    return { page, calls, section: page.locator('.cv-missing') };
+  }
+  test('playlist gap stays disabled by default and offers a retry for only the requested item', async t => {
+    const { page, calls, section } = await gap(t, '');
+    assert.equal(await section.locator('.cv-missing-title').innerText(), '2. Second');
+    await button(section, 'Download options · Second').click();
+    const dialog = page.getByRole('dialog');
+    await button(dialog, 'Cancel').click();
+    assert.deepEqual(calls, []);
+    await button(section, 'Download options').click();
+    await button(dialog, 'Add to queue').click();
+    await dialog.getByRole('alert').waitFor();
+    await button(dialog, 'Download now').click();
+    await section.getByText('Requested · View job').waitFor();
+    assert.deepEqual(calls, ['queue', 'now']);
+    await collectCoverage(page);
+  });
+  test('playlist gap waiting can be cancelled without issuing another download', async t => {
+    const { page, calls, section } = await gap(t, 'now', 'queued');
+    await button(section, 'Queued · Download now').click();
+    const dialog = page.getByRole('dialog');
+    assert.equal(await button(dialog, 'Add to queue').count(), 0);
+    await button(dialog, 'Cancel').click();
+    await button(section, '2. Second · Download and play').click();
+    await button(section, 'Stop waiting').click();
+    assert.equal(await button(section, 'Stop waiting').count(), 0);
+    assert.deepEqual(calls, ['now']);
+    await collectCoverage(page);
+  });
+  test('playlist gap opens the selected video once the server confirms it is saved', async t => {
+    const { page, calls, section } = await gap(t, 'now');
+    await button(section, '2. Second · Download and play').click();
+    await page.waitForURL(url => url.pathname.includes('/video/' + videos[1].youtube_id), {
+      timeout: 12000,
+    });
+    assert.deepEqual(calls, ['now']);
+    await collectCoverage(page);
+  });
+  test('playlist gap external option links only to the selected video', async t => {
+    const { page, calls, section } = await gap(t, 'youtube');
+    const link = section.getByRole('link', { name: /2. Second/ });
+    assert.equal(
+      await link.getAttribute('href'),
+      'https://www.youtube.com/watch?v=' + videos[1].youtube_id,
+    );
+    assert.deepEqual(calls, []);
+    await collectCoverage(page);
+  });
+  async function selectMatches(t, intercept) {
+    const page = await open(t, '/search/?q=video:match', (route, url, method) => {
+      if (url.pathname === '/api/search/')
+        return send(route, { results: { video_results: videos } });
+      return intercept(route, url, method);
+    });
+    await button(page, 'Select').click();
+    await page.getByLabel('Select page').check();
+    await page.getByText('2 selected', { exact: true }).waitFor();
+    return page;
+  }
+
+  test('archive search confirms deletion and stops on the first rejected item', async t => {
+    const requests = [];
+    const page = await selectMatches(t, (route, url, method) => {
+      if (method === 'DELETE') {
+        requests.push(url.pathname + url.search);
+        return requests.length === 2 ? send(route, {}, 409) : route.fulfill({ status: 204 });
+      }
+    });
+    const review = async () => {
+      await page.getByLabel('Apply action').selectOption('delete');
+      await button(page, 'Review deletion').click();
+      const dialog = page.getByRole('dialog');
+      await dialog.getByText(/First \(/).waitFor();
+      await dialog.getByText(/Second \(/).waitFor();
+      return dialog;
+    };
+    await button(await review(), 'Cancel').click();
+    assert.deepEqual(requests, []);
+    await button(await review(), 'Delete permanently').click();
+    await page
+      .getByText(/Confirmed 1 of 2 deletions/)
+      .first()
+      .waitFor();
+    assert.deepEqual(
+      requests,
+      videos.map(v => '/api/video/' + v.youtube_id + '/'),
+    );
+    await page.getByText('Videos · 2').waitFor();
+    assert.equal(await page.getByLabel('Apply action').count(), 0);
+    await collectCoverage(page);
+  });
+
+  test('archive search counts only confirmed watch changes after a partial failure', async t => {
+    const writes = [];
+    const page = await selectMatches(t, (route, url) => {
+      if (url.pathname === '/api/watched/') {
+        writes.push(route.request().postDataJSON());
+        return send(route, {}, writes.length === 2 ? 503 : 200);
+      }
+    });
+    await page.getByLabel('Apply action').selectOption('unwatched');
+    await button(page, 'Apply').click();
+    await page.getByText('Updated 1 videos.', { exact: true }).first().waitFor();
+    await page.getByText('Videos · 2').waitFor();
+    assert.equal(await page.getByLabel('Apply action').count(), 0);
+    assert.deepEqual(
+      writes,
+      videos.map(v => ({ id: v.youtube_id, is_watched: false })),
+    );
+    await collectCoverage(page);
+  });
+
+  for (const action of ['redownload', 'reindex']) {
+    test('archive search sends only selected matches for ' + action, async t => {
+      const requests = [];
+      const page = await selectMatches(t, (route, url, method) => {
+        if (method === 'POST' && ['/api/download/', '/api/refresh/'].includes(url.pathname)) {
+          requests.push([url.pathname + url.search, route.request().postDataJSON()]);
+          return send(route, { task_id: 'queued' }, 202);
+        }
+      });
+      await page.getByLabel('Select page').uncheck();
+      assert.equal(await page.getByLabel('Apply action').count(), 0);
+      await page.getByLabel('Select page').check();
+      await page.getByLabel('Apply action').selectOption(action);
+      await button(page, 'Apply').click();
+      await page.getByText('Processed 2 videos.').waitFor();
+      const ids = videos.map(v => v.youtube_id);
+      assert.deepEqual(requests, [
+        action === 'redownload'
+          ? [
+              '/api/download/?autostart=true&force=true',
+              { data: ids.map(youtube_id => ({ youtube_id, status: 'pending' })) },
+            ]
+          : ['/api/refresh/', { video: ids }],
+      ]);
+      await collectCoverage(page);
+    });
+  }
 }

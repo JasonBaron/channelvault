@@ -1,4 +1,4 @@
-# ChannelVault
+# ChannelVault by JeTreL Labs
 
 A self-hosted YouTube archive and player. Choose what to save, schedule downloads and find the part of a video you remember by searching its captions.
 

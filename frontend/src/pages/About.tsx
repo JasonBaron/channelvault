@@ -5,13 +5,13 @@ import { supportUrl } from '../jetrel-labs/support';
 const About = () => {
   return (
     <>
-      <title>ChannelVault | About</title>
+      <title>ChannelVault by JeTreL Labs | About</title>
       <div className="boxed-content">
         <div className="title-bar">
-          <h1>About ChannelVault</h1>
+          <h1>About ChannelVault by JeTreL Labs</h1>
         </div>
         <div className="about-section">
-          <h2>A self-hosted media harvester and library</h2>
+          <h2>Self-hosted video archive and player</h2>
           <p className="cv-build">Build {channelVaultBuild}</p>
           <p>
             Download YouTube videos on your schedule, browse your library and search indexed

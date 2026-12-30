@@ -854,6 +854,25 @@ test('playlist fallback starts at a timestamp and respects autoplay through the 
   await collectCoverage(page);
 });
 
+test('the archive name fits desktop and mobile with the original home and source links', async t => {
+  const { page } = await libraryPage(t);
+  await page.goto(origin + '/about/');
+  await page.getByRole('heading', { name: 'About ChannelVault by JeTreL Labs' }).waitFor();
+  assert.equal(
+    await page.getByRole('link', { name: 'ChannelVault on GitHub' }).getAttribute('href'),
+    'https://github.com/JasonBaron/channelvault',
+  );
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 820 });
+    const home = page.locator('.cv-brand:visible').first();
+    await home.waitFor();
+    assert.equal(await home.getAttribute('href'), '/');
+    assert.equal(await home.locator('small').innerText(), 'by JeTreL Labs');
+    assert.ok(await home.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  }
+  await collectCoverage(page);
+});
+
 test('login help permits a manual copy if the clipboard is unavailable', async t => {
   const { page } = await libraryPage(t, (route, url) => {
     if (url.pathname === '/api/ping/') return route.abort();
@@ -866,6 +885,7 @@ test('login help permits a manual copy if the clipboard is unavailable', async t
   });
   await page.goto(origin + '/login/');
   await page.locator('#id_username').waitFor();
+  await page.getByRole('heading', { name: 'ChannelVault by JeTreL Labs', exact: true }).waitFor();
   await page.clock.runFor(12000);
   await page.getByRole('button', { name: /TA_HOST/ }).click();
   await page.getByText(/Could not copy/).waitFor();
