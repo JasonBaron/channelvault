@@ -12,7 +12,7 @@ Only the owner should use `--owner-merge` with `--apply`. This explicitly permit
 
 Run `bash tools/check-catalog.sh` with the development Python environment and Docker available. It exercises catalog restore, failed cutover, migration, alias rollback and write-block recovery on a disposable node. CI includes this exercise in Python coverage.
 
-Check both manual and scheduled [recovery drills](recovery-drill.md) for the published digest. It runs after publication on both release branches. Keep the results with the release evidence.
+On both `develop` and `main`, the publish workflow pushes a versioned image after scanning it. A clean runner verifies the installer checksum, starts the packaged Compose stack, checks readiness, signs in and reads a media byte range. It recreates the app and checks the keys, login and media again. Both manual and scheduled [recovery drills](recovery-drill.md) run against the same digest. The branch tag moves only after all three checks pass. Keep the results with the release evidence.
 
 **Before announcing the alpha**, record a populated-library upgrade, restore, rollback and interruption of an active download against the same published digest. Use a disposable copy. Check the catalog, media, watch progress and pending jobs after each step. Record shutdown behavior and confirm dependency readiness separately. The current health endpoint only confirms that the web process answers.
 

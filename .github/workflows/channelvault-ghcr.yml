@@ -46,6 +46,8 @@ jobs:
     if: github.repository == 'JasonBaron/channelvault'
     needs: test-settings
     outputs:
+      channel: ${{ steps.version.outputs.channel }}
+      build: ${{ steps.version.outputs.build }}
       digest: ${{ steps.publish.outputs.digest }}
     permissions:
       contents: read
@@ -246,57 +248,40 @@ jobs:
             jq -e --arg id "$CONFIG_ID" '.config.digest == $id' >/dev/null
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
 
+  clean-install:
+    name: Verify a fresh install and restart
+    needs: publish
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out the pushed commit
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
       - name: Prepare the digest-pinned installer
-        if: github.ref == 'refs/heads/main'
         env:
-          DIGEST: ${{ steps.publish.outputs.digest }}
+          DIGEST: ${{ needs.publish.outputs.digest }}
         run: bash tools/package-release.sh "$DIGEST" "$RUNNER_TEMP/channelvault-kit"
 
+      - name: Verify the packaged installer and recreate the application
+        env:
+          DIGEST: ${{ needs.publish.outputs.digest }}
+        run: |
+          if (( $(sysctl -n vm.max_map_count) < 1048576 )); then
+            sudo sysctl -w vm.max_map_count=1048576
+          fi
+          bash tools/check-clean-install.sh "$RUNNER_TEMP/channelvault-kit" "$DIGEST" "$GITHUB_SHA"
+
       - name: Save installer for release review
-        if: github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: installer-${{ steps.version.outputs.build }}
+          name: installer-${{ needs.publish.outputs.build }}
           path: |
             ${{ runner.temp }}/channelvault-kit/channelvault-install.tar.gz
             ${{ runner.temp }}/channelvault-kit/SHA256SUMS
           if-no-files-found: error
-
-      - name: Promote the scanned digest to the selected channel
-        env:
-          CHANNEL: ${{ steps.version.outputs.channel }}
-          DIGEST: ${{ steps.publish.outputs.digest }}
-        run: |
-          set -euo pipefail
-          case "$GITHUB_REF:$CHANNEL" in
-            refs/heads/main:main|refs/heads/develop:develop|refs/heads/codex/sidebar-layouts:sidebar) ;;
-            refs/heads/codex/phase1-playback:phase1) ;;
-            refs/heads/codex/phase2-previews:phase2) ;;
-            refs/heads/codex/gpu-compatibility:gpu) ;;
-            refs/heads/codex/feature-flags:flags) ;;
-            refs/heads/codex/channel-rotation:rotation) ;;
-            refs/heads/codex/youtube-verification:verification) ;;
-            *) echo "::error::Unexpected image channel"; exit 1 ;;
-          esac
-          docker buildx imagetools create --prefer-index=false --tag "$IMAGE:$CHANNEL" "$IMAGE@$DIGEST"
-          published=$(docker buildx imagetools inspect "$IMAGE:$CHANNEL" --format '{{.Manifest.Digest}}')
-          test "$published" = "$DIGEST"
-
-      - name: Record the published image
-        env:
-          BUILD_ID: ${{ steps.version.outputs.build }}
-          CHANNEL: ${{ steps.version.outputs.channel }}
-          DIGEST: ${{ steps.publish.outputs.digest }}
-        run: |
-          {
-            echo "### ChannelVault $BUILD_ID"
-            echo
-            echo "Commit $GITHUB_SHA on linux/amd64"
-            echo
-            echo "    $IMAGE:$CHANNEL"
-            echo "    $IMAGE:$BUILD_ID"
-            echo "    $IMAGE@$DIGEST"
-          } >> "$GITHUB_STEP_SUMMARY"
 
   recovery:
     name: Upgrade, restore, interrupt and roll back (${{ matrix.queue }})
@@ -328,3 +313,59 @@ jobs:
           fi
           python3 -u tools/release_drill.py "$BASELINE" "$IMAGE@$DIGEST" \
             --candidate-revision "$GITHUB_SHA" "${args[@]}"
+
+  promote:
+    needs: [publish, clean-install, recovery]
+    if: >-
+      !cancelled() && needs.publish.result == 'success' &&
+      ((needs.clean-install.result == 'success' && needs.recovery.result == 'success') ||
+       (startsWith(github.ref, 'refs/heads/codex/') &&
+        needs.clean-install.result == 'skipped' && needs.recovery.result == 'skipped'))
+    permissions:
+      contents: read
+      packages: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Sign in to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Promote the scanned digest to the selected channel
+        env:
+          CHANNEL: ${{ needs.publish.outputs.channel }}
+          DIGEST: ${{ needs.publish.outputs.digest }}
+        run: |
+          set -euo pipefail
+          case "$GITHUB_REF:$CHANNEL" in
+            refs/heads/main:main|refs/heads/develop:develop|refs/heads/codex/sidebar-layouts:sidebar) ;;
+            refs/heads/codex/phase1-playback:phase1) ;;
+            refs/heads/codex/phase2-previews:phase2) ;;
+            refs/heads/codex/gpu-compatibility:gpu) ;;
+            refs/heads/codex/feature-flags:flags) ;;
+            refs/heads/codex/channel-rotation:rotation) ;;
+            refs/heads/codex/youtube-verification:verification) ;;
+            *) echo "::error::Unexpected image channel"; exit 1 ;;
+          esac
+          docker buildx imagetools create --prefer-index=false --tag "$IMAGE:$CHANNEL" "$IMAGE@$DIGEST"
+          published=$(docker buildx imagetools inspect "$IMAGE:$CHANNEL" --format '{{.Manifest.Digest}}')
+          test "$published" = "$DIGEST"
+
+      - name: Record the published image
+        env:
+          BUILD_ID: ${{ needs.publish.outputs.build }}
+          CHANNEL: ${{ needs.publish.outputs.channel }}
+          DIGEST: ${{ needs.publish.outputs.digest }}
+        run: |
+          {
+            echo "### ChannelVault $BUILD_ID"
+            echo
+            echo "Commit $GITHUB_SHA on linux/amd64"
+            echo
+            echo "    $IMAGE:$CHANNEL"
+            echo "    $IMAGE:$BUILD_ID"
+            echo "    $IMAGE@$DIGEST"
+          } >> "$GITHUB_STEP_SUMMARY"
