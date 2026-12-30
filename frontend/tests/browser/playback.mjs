@@ -7,6 +7,7 @@ import { resolve } from 'node:path';
 import { test } from 'node:test';
 import { processingTests } from './processing.mjs';
 import { dashboardTests } from './downloadDashboards.mjs';
+import { continuityTests } from './continuity.mjs';
 import { chromium } from 'playwright-core';
 
 const origin = 'https://cv.test';
@@ -1788,3 +1789,5 @@ test('theme presets save to the account and local imports require preview and co
   assert.equal(await page.evaluate(() => localStorage.getItem('channelvault.theme.1')), null);
   await collectCoverage(page);
 });
+
+continuityTests({ libraryPage, origin, videos, channel, monitor, assertPlaying });
