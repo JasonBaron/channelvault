@@ -33,7 +33,7 @@ The [release checklist](docs/release.md) explains what counts as a pass.
 - Prioritize automated tests for recovery, media deletion, playback, permissions and the user interface. Meet the 80% new-code coverage gate and work toward 95% overall where practical. Track line and branch gaps without excluding untested production paths.
 - Give household members independent watched status and clearer roles.
 - Make large histories, playlist filtering and bulk actions easier to manage.
-- Test Plex sync across more setups and improve matching and conflict handling.
+- [ ] Update managed Plex playlists after a library scan. Start with a ChannelVault push once Plex matches the files. Compare with a scanner-triggered pull across different setups. Preserve order and exclusions, flag conflicts, and skip unchanged playlists. Keep playback and ratings imports separate.
 
 ## Later ideas
 

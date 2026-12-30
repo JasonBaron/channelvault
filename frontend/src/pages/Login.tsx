@@ -154,20 +154,27 @@ const Login = () => {
               <div className="help-text left-align">
                 <p>Check these settings in your deployment.</p>
                 <ul>
-                  <li
-                    onClick={() => {
-                      navigator.clipboard.writeText(`TA_HOST=${window.location.origin}`);
-                    }}
-                  >
-                    TA_HOST={window.location.origin}
-                  </li>
-                  <li
-                    onClick={() => {
-                      navigator.clipboard.writeText('REDIS_CON=redis://archivist-redis:6379');
-                    }}
-                  >
-                    REDIS_CON=redis://archivist-redis:6379
-                  </li>
+                  {[
+                    'TA_HOST=' + window.location.origin,
+                    'REDIS_CON=redis://archivist-redis:6379',
+                  ].map(setting => (
+                    <li key={setting}>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await navigator.clipboard.writeText(setting);
+                          } catch {
+                            setErrorMessage(
+                              'Could not copy. Select the setting and copy it manually.',
+                            );
+                          }
+                        }}
+                      >
+                        {setting}
+                      </button>
+                    </li>
+                  ))}
                 </ul>
               </div>
             </div>

@@ -1,3 +1,4 @@
+import { loadFailed } from '../stores/RequestNotice';
 import { useEffect, useState } from 'react';
 import APIClient, { ApiError } from '../functions/APIClient';
 import LoadingIndicator from './LoadingIndicator';
@@ -64,7 +65,7 @@ export default function MembershipAppsettings({ show_help_text }: { show_help_te
       );
       setStatus(apiTokenResponse.data);
     };
-    fetchMembershipToken();
+    fetchMembershipToken().catch(loadFailed);
   }, []);
 
   const fetchProfile = async () => {

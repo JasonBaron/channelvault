@@ -1,6 +1,8 @@
+import { loadFailed } from '../stores/RequestNotice';
 import PlaybackActions from '../components/PlaybackActions';
 import { queueForVideo, stepPlayback, type Playback } from '../functions/playlistPlayback';
-import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import type { WatchTarget } from '../components/PlaybackHost';
+import { Link, useNavigate } from 'react-router-dom';
 import loadVideoById, { VideoResponseType } from '../api/loader/loadVideoById';
 import { Fragment, useCallback, useRef, useEffect, useState } from 'react';
 import PlaylistAudio from '../components/PlaylistAudio';
@@ -47,8 +49,11 @@ const isInPlaylist = (videoId: string, playlist: PlaylistType) => {
   });
 };
 
-type VideoParams = {
-  videoId: string;
+type VideoProps = {
+  target: WatchTarget;
+  mini: boolean;
+  close: () => void;
+  advance: (id: string, state: { playback?: Playback; playlistIdForAutoplay?: string }) => void;
 };
 
 type PlaylistNavPreviousItemType = {
@@ -96,22 +101,29 @@ export type SponsorBlockType = {
   message?: string;
 };
 
-const Video = ({ restored }: { restored?: Playback }) => {
-  const { videoId } = useParams() as VideoParams;
+const Video = ({
+  restored,
+  target,
+  mini,
+  advance,
+  close,
+}: VideoProps & { restored?: Playback }) => {
+  const {
+    videoId,
+    location: { state },
+  } = target;
   const navigate = useNavigate();
-  const { state } = useLocation();
   const queue: Playback | undefined = restored ?? state?.playback;
   const playback = queue?.ids[queue.position] === videoId ? queue : undefined;
   const [stopped, setStopped] = useState(false);
   function changeMode(time: number, paused: boolean) {
     if (!playback) return;
     const next = { ...playback, audio: !playback.audio, offset: time, paused };
-    navigate(Routes.Video(videoId), { replace: true, state: { playback: next } });
+    advance(videoId, { playback: next });
   }
   function step(direction: 1 | -1) {
     const next = playback && stepPlayback(playback, direction);
-    if (next)
-      navigate(Routes.Video(next.ids[next.position]), { replace: true, state: { playback: next } });
+    if (next) advance(next.ids[next.position], { playback: next });
   }
   const isAdmin = useIsAdmin();
   const { appSettingsConfig } = useAppSettingsStore();
@@ -176,7 +188,7 @@ const Video = ({ restored }: { restored?: Playback }) => {
 
         setRefreshVideoList(false);
       }
-    })();
+    })().catch(loadFailed);
     return () => {
       active = false;
     };
@@ -215,6 +227,52 @@ const Video = ({ restored }: { restored?: Playback }) => {
     video.streams?.some(s => s.type === 'audio') && !video.streams.some(s => s.type === 'video');
   const extract = playback?.audio && !audioFile;
 
+  // The same keyed player stays mounted even when the details disappear.
+  const player = (
+    <PlaylistAudio
+      key={[videoId, playback?.id, playback?.position, !!playback?.audio, !!extract].join(':')}
+      id={extract ? videoId : undefined}
+      video={() => changeMode(playback?.offset ?? 0, !!playback?.paused)}
+    >
+      {audioSource => (
+        <VideoPlayer
+          key={video.youtube_id}
+          startAt={new URLSearchParams(target.location.search).get('t')}
+          queue={playback}
+          audioSource={audioSource}
+          changeMode={playback ? changeMode : undefined}
+          video={video}
+          sponsorBlock={sponsorBlock}
+          autoplay={playback ? !playback.paused && !stopped : playlistAutoplay}
+          seekToTimestamp={seekToTimestamp}
+          setSeekToTimestamp={setSeekToTimestamp}
+          onWatchStateChanged={() => {
+            setRefreshVideoList(true);
+          }}
+          onVideoEnd={() => {
+            if (playback) {
+              if (!stopped) step(1);
+              return;
+            }
+            if (!playlistAutoplay) {
+              return;
+            }
+
+            const playlist = videoPlaylistNavResponseData?.find(playlist => {
+              return playlist.playlist_meta.playlist_id === playlistIdForAutoplay;
+            });
+            const nextYoutubeId = playlist?.playlist_next?.youtube_id;
+
+            if (nextYoutubeId) {
+              advance(nextYoutubeId, { playlistIdForAutoplay });
+            }
+          }}
+        />
+      )}
+    </PlaylistAudio>
+  );
+  if (mini) return player;
+
   return (
     <>
       <title>{`ChannelVault | ${video.title}`}</title>
@@ -245,46 +303,7 @@ const Video = ({ restored }: { restored?: Playback }) => {
           </div>
         </nav>
       )}
-      <PlaylistAudio
-        key={[videoId, playback?.id, playback?.position, !!playback?.audio, !!extract].join(':')}
-        id={extract ? videoId : undefined}
-        video={() => changeMode(playback?.offset ?? 0, !!playback?.paused)}
-      >
-        {audioSource => (
-          <VideoPlayer
-            key={video.youtube_id}
-            queue={playback}
-            audioSource={audioSource}
-            changeMode={playback ? changeMode : undefined}
-            video={video}
-            sponsorBlock={sponsorBlock}
-            autoplay={playback ? !playback.paused && !stopped : playlistAutoplay}
-            seekToTimestamp={seekToTimestamp}
-            setSeekToTimestamp={setSeekToTimestamp}
-            onWatchStateChanged={() => {
-              setRefreshVideoList(true);
-            }}
-            onVideoEnd={() => {
-              if (playback) {
-                if (!stopped) step(1);
-                return;
-              }
-              if (!playlistAutoplay) {
-                return;
-              }
-
-              const playlist = videoPlaylistNavResponseData?.find(playlist => {
-                return playlist.playlist_meta.playlist_id === playlistIdForAutoplay;
-              });
-              const nextYoutubeId = playlist?.playlist_next?.youtube_id;
-
-              if (nextYoutubeId) {
-                navigate(Routes.Video(nextYoutubeId), { state: { playlistIdForAutoplay } });
-              }
-            }}
-          />
-        )}
-      </PlaylistAudio>
+      {player}
 
       <div className="boxed-content">
         <section className="cv-watch" aria-labelledby="video-title">
@@ -380,6 +399,7 @@ const Video = ({ restored }: { restored?: Playback }) => {
                     try {
                       const response = await deleteVideo(videoId, excludeDeleted);
                       if (response.status !== 204) throw Error();
+                      close();
                       navigate(Routes.Channel(video.channel.channel_id));
                     } catch {
                       setDeleteError(
@@ -620,15 +640,18 @@ const Video = ({ restored }: { restored?: Playback }) => {
   );
 };
 
-export default function VideoPage() {
-  const { videoId } = useParams();
-  const { search } = useLocation();
+export default function VideoPage(props: VideoProps) {
+  const {
+    videoId,
+    location: { search },
+  } = props.target;
   const params = new URLSearchParams(search);
   const playlist = params.get('playlist');
   if (videoId && playlist && /^[a-zA-Z0-9_-]{1,200}$/.test(playlist)) {
     const seconds = Number(params.get('t'));
     return (
       <RestoreQueue
+        {...props}
         key={videoId + search}
         video={videoId}
         id={playlist}
@@ -636,10 +659,15 @@ export default function VideoPage() {
       />
     );
   }
-  return <Video key={videoId} />;
+  return <Video key={videoId} {...props} />;
 }
 
-function RestoreQueue({ video, id, offset }: { video: string; id: string; offset: number }) {
+function RestoreQueue({
+  video,
+  id,
+  offset,
+  ...props
+}: VideoProps & { video: string; id: string; offset: number }) {
   const [queue, setQueue] = useState<Playback | null>();
   useEffect(() => {
     let active = true;
@@ -659,7 +687,7 @@ function RestoreQueue({ video, id, offset }: { video: string; id: string; offset
   return (
     <>
       {!queue && <p role="status">Playlist unavailable. Playing this video on its own.</p>}
-      <Video restored={queue ?? undefined} />
+      <Video {...props} restored={queue ?? undefined} />
     </>
   );
 }

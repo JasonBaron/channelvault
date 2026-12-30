@@ -1,5 +1,13 @@
 type CreatorLink = { label: string; href: string; host: string };
 
+function storeLabel(prefix: string) {
+  const text = prefix.trimEnd();
+  let end = text.length;
+  while (end && ':-–→'.includes(text[end - 1])) end--;
+  const label = text.slice(0, end);
+  return /\b(?:store|shop|merch(?:andise)?)(?:\s*(?:here|link))?$/i.test(label.trimEnd());
+}
+
 function destination(url: URL, prefix: string) {
   const host = url.hostname.replace(/^www\./, '');
   if (host === 'youtube.com') {
@@ -15,7 +23,7 @@ function destination(url: URL, prefix: string) {
     host.endsWith('.fourthwall.com') ||
     /^(?:store|shop|merch)\./.test(host) ||
     /^\/(?:store|shop|merch)(?:\/|$)/i.test(url.pathname) ||
-    /\b(?:store|shop|merch(?:andise)?)\s*(?:here|link)?\s*[:\-–→]*\s*$/i.test(prefix)
+    storeLabel(prefix)
   )
     return 'Store';
 }
@@ -26,9 +34,10 @@ export default function creatorLinks(description?: string | null, published: str
   const links = new Map<string, CreatorLink>();
   for (const line of [...published, ...(description ?? '').split(/\r?\n/)]) {
     for (const match of line.matchAll(/(?:^|[\s(<])(https:\/\/[^\s<>"']+)/gi)) {
-      const href = match[1]
-        .replace(/[.,!]+$/, '')
-        .replace(/\)$/, s => (match[0].startsWith('(') ? '' : s));
+      let end = match[1].length;
+      while (end && '.,!'.includes(match[1][end - 1])) end--;
+      if (match[0].startsWith('(') && match[1][end - 1] === ')') end--;
+      const href = match[1].slice(0, end);
       if (href.includes('\\')) continue;
       let url: URL;
       try {

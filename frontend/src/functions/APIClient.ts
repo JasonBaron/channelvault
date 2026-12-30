@@ -60,16 +60,13 @@ const APIClient = async <T>(
     } as ApiError;
   }
 
-  if (response.status === 401) {
-    logOut();
-    window.location.href = Routes.Login;
-    throw new Error('Unauthorized: Redirecting to login.');
-  }
-
-  if (response.status === 403) {
-    logOut();
-    window.location.href = Routes.Login;
-    throw new Error('Forbidden: Access denied.');
+  if (response.status === 401 || response.status === 403) {
+    // A rejected logout must never trigger another logout request.
+    if (endpoint !== '/api/user/logout/') {
+      logOut().catch(() => console.warn('Could not confirm logout.'));
+      window.location.href = Routes.Login;
+    }
+    throw new Error('Access denied. Sign in again.');
   }
 
   // expected empty response

@@ -3,6 +3,8 @@ import { Outlet, useLoaderData, useSearchParams } from 'react-router-dom';
 import './Vault.css';
 import ActivityProvider from '../components/ActivityProvider';
 import useLocalPreference from '../functions/useLocalPreference';
+import PlaybackHost from '../components/PlaybackHost';
+import RequestNotice from '../components/RequestNotice';
 import Footer from '../components/Footer';
 import Colours from '../configuration/colours/Colours';
 import { UserConfigType } from '../api/actions/updateUserConfig';
@@ -101,17 +103,20 @@ const Base = () => {
           />
           <div className="cv-page">
             <main className="main-content">
-              <Outlet
-                context={{
-                  currentPage,
-                  setCurrentPage,
-                  cinema,
-                  setCinema,
-                  sidebar,
-                  startInLibrary,
-                  setStartInLibrary,
-                }}
-              />
+              <RequestNotice />
+              <PlaybackHost key={auth.user}>
+                <Outlet
+                  context={{
+                    currentPage,
+                    setCurrentPage,
+                    cinema,
+                    setCinema,
+                    sidebar,
+                    startInLibrary,
+                    setStartInLibrary,
+                  }}
+                />
+              </PlaybackHost>
             </main>
             <Footer />
           </div>

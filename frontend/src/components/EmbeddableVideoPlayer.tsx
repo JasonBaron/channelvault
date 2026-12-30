@@ -1,3 +1,4 @@
+import { loadFailed } from '../stores/RequestNotice';
 import { useEffect, useRef, useState } from 'react';
 import VideoPlayer from './VideoPlayer';
 import loadVideoById, { VideoResponseType } from '../api/loader/loadVideoById';
@@ -20,10 +21,13 @@ type Playlist = {
 type PlaylistList = Playlist[];
 
 type EmbeddableVideoPlayerProps = {
-  videoId: string | null;
+  videoId: string;
+  close: () => void;
+  mini: boolean;
+  startAt: string | null;
 };
 
-const EmbeddableVideoPlayer = ({ videoId }: EmbeddableVideoPlayerProps) => {
+const EmbeddableVideoPlayer = ({ videoId, close, mini, startAt }: EmbeddableVideoPlayerProps) => {
   const inlinePlayerRef = useRef<HTMLDivElement>(null);
   const { appSettingsConfig } = useAppSettingsStore();
 
@@ -43,7 +47,7 @@ const EmbeddableVideoPlayer = ({ videoId }: EmbeddableVideoPlayerProps) => {
         return;
       }
 
-      inlinePlayerRef.current?.scrollIntoView();
+      if (!mini) inlinePlayerRef.current?.scrollIntoView();
 
       if (refresh || videoId !== videoResponseData?.youtube_id) {
         const videoResponse = await loadVideoById(videoId);
@@ -81,7 +85,7 @@ const EmbeddableVideoPlayer = ({ videoId }: EmbeddableVideoPlayerProps) => {
         setVideoResponse(videoResponse);
         setRefresh(false);
       }
-    })();
+    })().catch(loadFailed);
     return () => {
       active = false;
     };
@@ -113,6 +117,7 @@ const EmbeddableVideoPlayer = ({ videoId }: EmbeddableVideoPlayerProps) => {
             key={video.youtube_id}
             video={videoResponseData}
             sponsorBlock={sponsorblock}
+            startAt={startAt}
             embed={true}
             autoplay={true}
             onWatchStateChanged={() => {
@@ -120,80 +125,83 @@ const EmbeddableVideoPlayer = ({ videoId }: EmbeddableVideoPlayerProps) => {
             }}
           />
 
-          <div className="player-title boxed-content">
-            <img
-              className="close-button"
-              src={iconClose}
-              alt="close-icon"
-              title="Close player"
-              onClick={() => {
-                setSearchParams(params => {
-                  const newParams = new URLSearchParams(params);
-                  newParams.delete('videoId');
-                  return newParams;
-                });
-                setRefresh(true);
-              }}
-            />
-
-            <WatchedCheckBox
-              id={videoId}
-              title={video.title}
-              watched={watched}
-              onDone={() => {
-                setRefresh(true);
-              }}
-            />
-
-            {cast && (
-              <GoogleCast
-                video={video}
-                setRefresh={() => {
-                  setRefresh(true);
-                }}
-                onWatchStateChanged={() => {
+          {!mini && (
+            <div className="player-title boxed-content">
+              <img
+                className="close-button"
+                src={iconClose}
+                alt="close-icon"
+                title="Close player"
+                onClick={() => {
+                  close();
+                  setSearchParams(params => {
+                    const newParams = new URLSearchParams(params);
+                    newParams.delete('videoId');
+                    return newParams;
+                  });
                   setRefresh(true);
                 }}
               />
-            )}
 
-            <div className="thumb-icon player-stats">
-              <img src={iconEye} alt="views icon" />
-              <span>{views}</span>
-              {hasLikes && (
-                <>
-                  <span>|</span>
-                  <img src={iconThumb} alt="thumbs-up" />
-                  <span>{likes}</span>
-                </>
+              <WatchedCheckBox
+                id={videoId}
+                title={video.title}
+                watched={watched}
+                onDone={() => {
+                  setRefresh(true);
+                }}
+              />
+
+              {cast && (
+                <GoogleCast
+                  video={video}
+                  setRefresh={() => {
+                    setRefresh(true);
+                  }}
+                  onWatchStateChanged={() => {
+                    setRefresh(true);
+                  }}
+                />
               )}
-              {hasDislikes && (
-                <>
-                  <span>|</span>
-                  <img className="dislike" src={iconThumb} alt="thumbs-down" />
-                  <span>{dislikes}</span>
-                </>
-              )}
+
+              <div className="thumb-icon player-stats">
+                <img src={iconEye} alt="views icon" />
+                <span>{views}</span>
+                {hasLikes && (
+                  <>
+                    <span>|</span>
+                    <img src={iconThumb} alt="thumbs-up" />
+                    <span>{likes}</span>
+                  </>
+                )}
+                {hasDislikes && (
+                  <>
+                    <span>|</span>
+                    <img className="dislike" src={iconThumb} alt="thumbs-down" />
+                    <span>{dislikes}</span>
+                  </>
+                )}
+              </div>
+
+              <div className="player-channel-playlist">
+                <h3>
+                  <Link to={Routes.Channel(channelId)}>{channelName}</Link>
+                </h3>
+
+                {playlists?.map(({ id, name }) => {
+                  return (
+                    <h5 key={id}>
+                      <Link to={Routes.Playlist(id)}>{name}</Link>
+                    </h5>
+                  );
+                })}
+              </div>
+
+              <Link to={Routes.Video(videoId)}>
+                <h2 id="video-title">{name}</h2>
+              </Link>
             </div>
-
-            <div className="player-channel-playlist">
-              <h3>
-                <Link to={Routes.Channel(channelId)}>{channelName}</Link>
-              </h3>
-
-              {playlists?.map(({ id, name }) => {
-                return (
-                  <h5 key={id}>
-                    <Link to={Routes.Playlist(id)}>{name}</Link>
-                  </h5>
-                );
-              })}
-            </div>
-
-            <Link to={Routes.Video(videoId)}>
-              <h2 id="video-title">{name}</h2>
-            </Link>
-          </div>
+          )}
         </div>
       </div>
     </>
