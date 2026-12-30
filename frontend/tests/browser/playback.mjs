@@ -7,6 +7,10 @@ import { resolve } from 'node:path';
 import { test } from 'node:test';
 import { processingTests } from './processing.mjs';
 import { dashboardTests } from './downloadDashboards.mjs';
+import { settingsTests } from './releaseSettings.mjs';
+import { libraryTests } from './releaseLibrary.mjs';
+import { playlistTests } from './releasePlaylists.mjs';
+import { videoTests } from './releasePlayback.mjs';
 import { continuityTests } from './continuity.mjs';
 import { chromium } from 'playwright-core';
 
@@ -926,8 +930,8 @@ test('an expired session redirects once even when logout is denied', async t => 
   await collectCoverage(page);
 });
 
-test('playlist audio retries, resumes at the paused position and falls back to video', async t => {
-  const audio = execFileSync(
+function audioClip() {
+  return execFileSync(
     ffmpeg,
     [
       '-loglevel',
@@ -945,6 +949,10 @@ test('playlist audio retries, resumes at the paused position and falls back to v
     ],
     { input: clip, env: { PATH: '/usr/bin:/bin' } },
   );
+}
+
+test('playlist audio retries, resumes at the paused position and falls back to video', async t => {
+  const audio = audioClip();
   let exports = 0;
   const { page } = await libraryPage(t, (route, url) => {
     if (url.pathname === '/api/user/account/')
@@ -1821,3 +1829,8 @@ test('theme presets save to the account and local imports require preview and co
 });
 
 continuityTests({ libraryPage, origin, videos, channel, monitor, assertPlaying });
+
+playlistTests({ libraryPage, origin, channel, videos, monitor, audioClip });
+videoTests({ audioClip, libraryPage, origin, videos, monitor });
+settingsTests({ libraryPage, origin });
+libraryTests({ libraryPage, origin, channel, videos });
