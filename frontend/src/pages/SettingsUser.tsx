@@ -1,6 +1,6 @@
+import ThemePicker from '../components/ThemePicker';
 import { saveFailed } from '../stores/RequestNotice';
 import updateUserConfig, {
-  ColourConstant,
   ColourVariants,
   FileSizeUnits,
   UserConfigType,
@@ -83,33 +83,7 @@ const SettingsUser = () => {
               </select>
             </div>
             <SidebarSettings {...sidebar} />
-            <div className="settings-box-wrapper">
-              <div>
-                <label htmlFor="id_stylesheet">Theme</label>
-              </div>
-              <div>
-                <select
-                  name="stylesheet"
-                  id="id_stylesheet"
-                  value={userConfig.stylesheet}
-                  onChange={event => {
-                    handleStyleSheetChange(event.target.value as ColourVariants).catch(saveFailed);
-                  }}
-                >
-                  <option value={ColourConstant.Midnight}>Midnight</option>
-                  <option value={ColourConstant.Dark}>Dark</option>
-                  <optgroup label="More themes">
-                    {Object.entries(ColourConstant)
-                      .filter(([k]) => !['Midnight', 'Dark'].includes(k))
-                      .map(([name, value]) => (
-                        <option key={value} value={value}>
-                          {name}
-                        </option>
-                      ))}
-                  </optgroup>
-                </select>
-              </div>
-            </div>
+            <ThemePicker selected={userConfig.stylesheet} save={handleStyleSheetChange} />
 
             <div className="settings-box-wrapper">
               <div>

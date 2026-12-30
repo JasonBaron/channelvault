@@ -207,6 +207,8 @@ def test_media_listing_skips_system_files():
 def test_stylesheet_fallback():
     """Accept bundled themes and reject paths outside the set."""
     assert check_stylesheet("midnight.css") == "midnight.css"
+    for theme in ("fjord.css", "ember.css", "linen.css"):
+        assert check_stylesheet(theme) == theme
     assert check_stylesheet("../theme.css") == "dark.css"
 
 

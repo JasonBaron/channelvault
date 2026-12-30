@@ -6,6 +6,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
 import { processingTests } from './processing.mjs';
+import { dashboardTests } from './downloadDashboards.mjs';
 import { chromium } from 'playwright-core';
 
 const origin = 'https://cv.test';
@@ -552,6 +553,8 @@ test('failed inline playback shows a dismissible notice without server details',
 });
 
 processingTests({ libraryPage, origin });
+
+dashboardTests({ libraryPage, origin, videos, channel });
 
 async function libraryPage(t, intercept) {
   const browser = await chromium.launch({ channel: 'chrome' });
@@ -1722,5 +1725,66 @@ test('channel inventory keeps unconfirmed downloads available for retry', async 
     data: { ids: [rows[2].id] },
   });
   assert.deepEqual(requests[0], requests[1]);
+  await collectCoverage(page);
+});
+
+test('theme presets save to the account and local imports require preview and consent', async t => {
+  let user = 1;
+  const { page, settings, update } = await libraryPage(t, (route, url) => {
+    if (url.pathname === '/api/user/account/')
+      return route.fulfill({ json: { id: user, is_staff: false, groups: [] } });
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(origin + '/settings/user/');
+  const select = page.locator('#id_stylesheet');
+  const active = async color =>
+    page.waitForFunction(
+      expected =>
+        getComputedStyle(document.documentElement)
+          .getPropertyValue('--main-bg')
+          .trim()
+          .toLowerCase() === expected,
+      color,
+    );
+  for (const [stylesheet, bg] of [
+    ['fjord.css', '#0b1821'],
+    ['ember.css', '#1d161a'],
+    ['linen.css', '#f3f0e6'],
+  ]) {
+    await update(() => select.selectOption(stylesheet), { stylesheet });
+    await active(bg);
+  }
+  const href = await page.getByRole('link', { name: 'Download template' }).getAttribute('href');
+  const template = JSON.parse(decodeURIComponent(href.split(',')[1]));
+  assert.equal(template.name, 'Linen');
+  const upload = value =>
+    page.locator('input[name=theme-file]').setInputFiles({
+      name: 'palette.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(value)),
+    });
+  await upload({ ...template, button: 'url(evil)' });
+  await page.getByText(/six-digit hex/).waitFor();
+  const theme = { ...template, background: '#f0ffff', name: 'Ice' };
+  await upload(theme);
+  await page.getByRole('button', { name: 'Cancel preview' }).click();
+  await active('#f3f0e6');
+  await upload(theme);
+  await page.getByRole('button', { name: 'Apply theme' }).click();
+  await active('#f0ffff');
+  assert.equal(settings.stylesheet, 'linen.css');
+  await page.reload();
+  await active('#f0ffff');
+  assert.equal(await select.inputValue(), 'imported');
+  user = 2;
+  await page.reload();
+  await select.waitFor();
+  await active('#f3f0e6');
+  user = 1;
+  await page.reload();
+  await active('#f0ffff');
+  await select.selectOption('linen.css');
+  await active('#f3f0e6');
+  assert.equal(await page.evaluate(() => localStorage.getItem('channelvault.theme.1')), null);
   await collectCoverage(page);
 });

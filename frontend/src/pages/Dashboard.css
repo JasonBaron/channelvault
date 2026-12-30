@@ -481,3 +481,49 @@
     margin: 4px 0;
   }
 }
+
+.overview-downloads {
+  margin-bottom: 16px;
+}
+.overview-downloads .dash-controls {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.cv-dashboard .overview-downloads button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  border: 1px solid var(--dash-track);
+  border-radius: 8px;
+  background: var(--highlight-bg);
+  color: var(--main-font);
+  font: inherit;
+  font-weight: 600;
+  padding: 10px 14px;
+}
+.cv-dashboard .overview-downloads button:is([aria-expanded='true'], [type='submit'], :hover) {
+  background: var(--button-bg);
+  color: white;
+}
+.overview-downloads form {
+  margin-top: 10px;
+  overflow-wrap: anywhere;
+}
+.overview-downloads form > :is(input, textarea) {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin: 8px 0;
+  border: 1px solid var(--dash-track);
+  border-radius: 8px;
+  background: var(--main-bg);
+  color: var(--main-font);
+  padding: 10px;
+  font: inherit;
+  resize: vertical;
+}
+.overview-downloads p {
+  color: var(--dash-dim);
+  margin: 10px 0;
+}

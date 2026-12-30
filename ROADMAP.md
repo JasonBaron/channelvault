@@ -37,6 +37,8 @@ The [release checklist](docs/release.md) explains what counts as a pass.
 
 ## Later ideas
 
+- [ ] Let playback plugins stream saved videos and ordered playlists to other platforms. Use stable media IDs, authenticated streams with seeking, and per-viewer progress. Respect exclusions and keep storage paths private.
+
 Additional media servers, local imports, podcast feeds, generated captions, recommendations and channel posts are open ideas. No release dates are set.
 
 ## What stays under your control

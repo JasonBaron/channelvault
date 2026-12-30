@@ -227,16 +227,16 @@ class IndexFromEmbed:
             if playlist_id not in expected:
                 continue
 
+            playlist_art = ThumbManager(
+                playlist_id, item_type="playlist"
+            ).playlist_art_path()
             json_data = self._process_embedded_playlist(playlist_data)
             if not json_data:
                 continue
 
-            playlist_art = os.path.join(
-                self.CACHE_DIR, "playlists", f"{playlist_id}.jpg"
-            )
             self._restore_art_item(
                 video_mutagen,
-                "----:com.tubearchivist:playlist_{plalyist_id}",
+                f"----:com.tubearchivist:playlist_{playlist_id}",
                 playlist_art,
             )
 
@@ -301,7 +301,7 @@ class IndexFromEmbed:
             return
 
         art_item = video_mutagen.get(mutagen_key)
-        if not art_item and not isinstance(art_item, list):
+        if not isinstance(art_item, list) or not art_item:
             # is not embedded
             return
 
