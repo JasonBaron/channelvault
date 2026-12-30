@@ -148,12 +148,16 @@ const SettingsApplication = () => {
     const [group, key] = configKey.split('.');
     const updatedConfig = { [group]: { [key]: configValue } } as Partial<AppSettingsConfigType>;
     const result = await updateAppsettingsConfig(updatedConfig);
+    if (result.status !== 200 || result.error) throw new Error('Settings update failed');
     if (configKey === 'downloads.pot_provider_url') {
-      if (result.status !== 200 || result.error) throw new Error();
       const check = await loadAppsettingsConfig();
       if (check.data?.downloads?.pot_provider_url !== configValue) throw new Error();
     }
     setRefresh(true);
+  };
+
+  const handleToggle = (name: string, checked: boolean) => {
+    void handleUpdateConfig(name, checked).catch(saveFailed);
   };
 
   const handleCookieAction = async (action: 'save' | 'validate' | 'revoke') => {
@@ -299,7 +303,7 @@ const SettingsApplication = () => {
                 <ToggleConfig
                   name="subscriptions.auto_start"
                   value={isAutostart}
-                  updateCallback={handleUpdateConfig}
+                  updateCallback={handleToggle}
                 />
               </div>
               <div className="settings-box-wrapper">
@@ -309,7 +313,7 @@ const SettingsApplication = () => {
                 <ToggleConfig
                   name="subscriptions.extract_flat"
                   value={isExtractFlat}
-                  updateCallback={handleUpdateConfig}
+                  updateCallback={handleToggle}
                 />
               </div>
             </details>
@@ -404,7 +408,7 @@ const SettingsApplication = () => {
                 <ToggleConfig
                   name="downloads.add_metadata"
                   value={embedMetadata}
-                  updateCallback={handleUpdateConfig}
+                  updateCallback={handleToggle}
                 />
               </div>
             </details>
@@ -470,7 +474,7 @@ const SettingsApplication = () => {
                     <ToggleConfig
                       name="downloads.subtitle_index"
                       value={indexSubtitles}
-                      updateCallback={handleUpdateConfig}
+                      updateCallback={handleToggle}
                     />
                   </div>
                 </>
@@ -772,7 +776,7 @@ const SettingsApplication = () => {
                 <ToggleConfig
                   name="downloads.integrate_ryd"
                   value={downloadDislikes}
-                  updateCallback={handleUpdateConfig}
+                  updateCallback={handleToggle}
                 />
               </div>
               <div className="settings-box-wrapper">
@@ -787,7 +791,7 @@ const SettingsApplication = () => {
                 <ToggleConfig
                   name="downloads.integrate_sponsorblock"
                   value={enableSponsorBlock}
-                  updateCallback={handleUpdateConfig}
+                  updateCallback={handleToggle}
                 />
               </div>
               <div className="settings-box-wrapper">
@@ -797,7 +801,7 @@ const SettingsApplication = () => {
                 <ToggleConfig
                   name="application.enable_cast"
                   value={enableCast}
-                  updateCallback={handleUpdateConfig}
+                  updateCallback={handleToggle}
                 />
               </div>
             </details>
@@ -823,7 +827,7 @@ const SettingsApplication = () => {
                 <ToggleConfig
                   name="application.enable_snapshot"
                   value={enableSnapshots}
-                  updateCallback={handleUpdateConfig}
+                  updateCallback={handleToggle}
                 />
               </div>
               <div className="settings-box-wrapper">

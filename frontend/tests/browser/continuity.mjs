@@ -3,7 +3,11 @@ import { test } from 'node:test';
 import { collectCoverage } from './coverage.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
-const send = (route, json) => route.fulfill({ json });
+const send = (route, json, status = 200) => route.fulfill({ json, status });
+function staff(route, url) {
+  if (url.pathname === '/api/user/account/')
+    return send(route, { id: 1, is_staff: true, groups: [] });
+}
 
 export function continuityTests({ libraryPage, origin, videos, channel, monitor, assertPlaying }) {
   const first = videos[0];
@@ -372,6 +376,9 @@ export function continuityTests({ libraryPage, origin, videos, channel, monitor,
       );
       navigation.resolve();
       await page.waitForURL(url => url.searchParams.get('error') === 'true');
+      const location = new URL(page.url());
+      assert.equal(location.searchParams.get('channel'), channel.channel_id);
+      assert.equal(location.searchParams.get('vid-type'), 'streams');
       const url = new URL((await request).url());
       assert.equal(url.searchParams.get('channel'), channel.channel_id);
       assert.equal(url.searchParams.get('vid_type'), 'streams');
@@ -396,6 +403,92 @@ export function continuityTests({ libraryPage, origin, videos, channel, monitor,
         { status: 'clear_error' },
       ],
     ]);
+    await collectCoverage(page);
+  });
+
+  test('watch history recovers from HTTP errors and malformed responses on reopen', async t => {
+    const responses = [
+      [503, { detail: 'Unavailable' }],
+      [500, { items: [], total: 0 }],
+      [200, { items: {} }],
+      [200, { items: [], total: 0 }],
+    ];
+    const { page } = await libraryPage(t, (route, url) => {
+      if (url.pathname !== '/api/video/history/') return;
+      const [status, data] = responses.shift();
+      return send(route, data, status);
+    });
+    await page.goto(origin + '/library/');
+    const dialog = page.getByRole('dialog', { name: 'Watch history' });
+    for (let i = 0; i < 3; i++) {
+      await button(page, 'Watch history').click();
+      await dialog.getByRole('alert').filter({ hasText: 'Could not load watch history' }).waitFor();
+      assert.equal(await dialog.getByRole('link').count(), 0);
+      await button(dialog, 'Close').click();
+    }
+    await button(page, 'Watch history').click();
+    await dialog.getByText('No playback history yet.').waitFor();
+    assert.deepEqual(responses, []);
+    await collectCoverage(page);
+  });
+
+  test('rejected download settings keep the edit available until a successful retry', async t => {
+    const downloads = { sleep_interval: 30, add_metadata: false };
+    const writes = [];
+    const { page } = await libraryPage(t, (route, url) => {
+      if (url.pathname === '/api/channel/policies/') return send(route, {}, 503);
+      if (url.pathname !== '/api/appsettings/config/') return staff(route, url);
+      if (route.request().method() === 'POST') {
+        const change = route.request().postDataJSON();
+        writes.push(change);
+        if (writes.length === 1) return send(route, { error: 'Try later' }, 503);
+        if (writes.length === 2) return send(route, { sleep_interval: ['Invalid'] }, 400);
+        if (writes.length === 3) return send(route, { error: 'Rejected' });
+        Object.assign(downloads, change.downloads);
+      }
+      return send(route, { downloads, subscriptions: {}, application: { enable_cast: false } });
+    });
+    await page.goto(origin + '/settings/application/');
+    await page.locator('#downloads summary').click();
+    const field = page.locator('input[name="downloads.sleep_interval"]');
+    const panel = field.locator('..');
+    await field.fill('45');
+    for (let i = 0; i < 3; i++) {
+      await button(panel, 'Update').click();
+      await panel.getByRole('alert').waitFor();
+      assert.equal(await panel.getByRole('status').count(), 0);
+      assert.equal(await field.inputValue(), '45');
+    }
+    await button(panel, 'Update').click();
+    await panel.getByText('Saved', { exact: true }).waitFor();
+    await button(panel, 'Update').waitFor({ state: 'hidden' });
+    assert.equal(await field.inputValue(), '45');
+    assert.deepEqual(writes, Array(4).fill({ downloads: { sleep_interval: 45 } }));
+    await collectCoverage(page);
+  });
+
+  test('failed toggle changes keep the confirmed value and show a save notice', async t => {
+    const writes = [];
+    const { page } = await libraryPage(t, (route, url) => {
+      if (url.pathname === '/api/channel/policies/') return send(route, {}, 503);
+      if (url.pathname !== '/api/appsettings/config/') return staff(route, url);
+      if (route.request().method() === 'POST') {
+        writes.push(route.request().postDataJSON());
+        return send(route, { detail: 'Unavailable' }, 503);
+      }
+      return send(route, {
+        downloads: { add_metadata: false },
+        subscriptions: {},
+        application: { enable_cast: false },
+      });
+    });
+    await page.goto(origin + '/settings/application/');
+    await page.locator('#metadata summary').click();
+    const toggle = page.locator('input[name="downloads.add_metadata"]');
+    await toggle.press('Space');
+    await page.getByText(/Could not confirm the settings change/).waitFor();
+    assert.equal(await toggle.isChecked(), false);
+    assert.deepEqual(writes, [{ downloads: { add_metadata: true } }]);
     await collectCoverage(page);
   });
 }
