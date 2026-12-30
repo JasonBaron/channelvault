@@ -410,3 +410,118 @@ test('maintenance requires confirmation and reports only verified outcomes', asy
   assert.deepEqual(actions.slice(3), [snapshots + 'saved/', snapshots + 'saved/']);
   await collectCoverage(page);
 });
+for (const mode of ['enhanced', 'native']) {
+  test(mode + ' mini player preserves the mounted video while browsing and expanding', async t => {
+    const browser = await chromium.launch({
+      channel: 'chrome',
+      args: ['--autoplay-policy=no-user-gesture-required'],
+    });
+    t.after(() => browser.close());
+    const page = await browser.newPage();
+    const errors = [];
+    page.on('pageerror', e => errors.push(e.message));
+    page.setDefaultTimeout(7000);
+    await page.route('**/*', respond);
+    await page.addInitScript(monitor, mode);
+    await page.goto(origin + channelPath + '?videoId=' + videos[0].youtube_id);
+    await assertPlaying(page, 0);
+    await page.evaluate(() => {
+      window.initial = document.querySelector('video');
+      window.initialTime = window.initial.currentTime;
+    });
+    await page.locator('.cv-rail a[href="/search/"]:visible').click();
+    await page.locator('.cv-mini video').waitFor();
+    await page.waitForFunction(() => window.initial.currentTime > window.initialTime + 0.15);
+    await assertPlaying(page, 0);
+    await page.setViewportSize({ width: 390, height: 844 });
+    const rect = await page.locator('.cv-mini').boundingBox();
+    assert.ok(rect.x >= 0 && rect.x + rect.width <= 390 && rect.y + rect.height <= 844);
+    await page.getByRole('link', { name: 'Expand player · First' }).click();
+    await page.locator('.cv-mini').waitFor({ state: 'detached' });
+    assert.equal(
+      await page.evaluate(() => window.initial === document.querySelector('video')),
+      true,
+    );
+    await page.goBack();
+    await page.getByRole('button', { name: 'Close mini player' }).click();
+    await page.waitForFunction(() => window.initial.paused && !window.initial.hasAttribute('src'));
+    assert.deepEqual(errors, []);
+    await collectCoverage(page);
+  });
+}
+
+test('mini player advances the playlist without navigating the page being browsed', async t => {
+  const browser = await chromium.launch({
+    channel: 'chrome',
+    args: ['--autoplay-policy=no-user-gesture-required'],
+  });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(7000);
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await page.addInitScript(monitor, 'native');
+  await page.route('**/*', route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/api/playlist/PLtest/')
+      return route.fulfill({
+        json: {
+          playlist_id: 'PLtest',
+          playlist_name: 'Series',
+          playlist_entries: videos.map(v => ({ ...v, downloaded: true, availability: 'saved' })),
+        },
+      });
+    if (path.endsWith('/similar/') || path.endsWith('/nav/') || path.endsWith('/comment/'))
+      return route.fulfill({ json: [] });
+    return respond(route);
+  });
+  await page.goto(origin + '/video/' + videos[0].youtube_id + '?playlist=PLtest');
+  await assertPlaying(page, 0);
+  await page.evaluate(() => {
+    window.initial = document.querySelector('video');
+  });
+  await page.locator('.cv-rail a[href="/search/"]:visible').click();
+  await page.locator('.cv-mini video').waitFor();
+  assert.equal(await page.evaluate(() => window.initial === document.querySelector('video')), true);
+  await page.evaluate(() => {
+    window.initial.playbackRate = 12;
+  });
+  await assertPlaying(page, 1);
+  assert.equal(new URL(page.url()).pathname, '/search/');
+  await page.evaluate(() => {
+    window.nextVideo = document.querySelector('video');
+  });
+  await page.getByRole('link', { name: 'Expand player · Second' }).click();
+  await page.getByRole('navigation', { name: 'Playlist playback' }).getByText('2 of 2').waitFor();
+  assert.equal(
+    await page.evaluate(() => window.nextVideo === document.querySelector('video')),
+    true,
+  );
+  assert.deepEqual(errors, []);
+  await collectCoverage(page);
+});
+
+test('failed inline playback shows a dismissible notice without server details', async t => {
+  const browser = await chromium.launch({ channel: 'chrome' });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(7000);
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await page.addInitScript(monitor, 'native');
+  const id = videos[0].youtube_id;
+  await page.route('**/*', route =>
+    new URL(route.request().url()).pathname === '/api/video/' + id + '/'
+      ? route.fulfill({ status: 400, json: { error: 'PRIVATE' } })
+      : respond(route),
+  );
+  await page.goto(origin + channelPath + '?videoId=' + id);
+  const notice = page.locator('.cv-request-notice');
+  await notice.waitFor();
+  assert.doesNotMatch(await page.locator('body').innerText(), /PRIVATE/);
+  await notice.getByRole('button', { name: 'Dismiss' }).click();
+  await notice.waitFor({ state: 'detached' });
+  assert.equal(await page.locator('video').count(), 0);
+  assert.deepEqual(errors, []);
+  await collectCoverage(page);
+});

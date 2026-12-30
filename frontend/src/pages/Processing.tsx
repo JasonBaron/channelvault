@@ -535,7 +535,9 @@ function Library({
           value={term}
           onChange={e => setTerm(e.target.value)}
         />
-        <button disabled={working}>{term ? 'Search' : 'Show recent'}</button>
+        <button type="submit" disabled={working}>
+          {term ? 'Search' : 'Show recent'}
+        </button>
         {data.trials_enabled && (
           <label>
             Encoder

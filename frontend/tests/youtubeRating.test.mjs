@@ -39,9 +39,9 @@ test('YouTube ratings require explicit authorization and an enabled client', asy
     return { status: result };
   };
   await loadIdentity();
-  await assert.rejects(sendRating(client, video, 'like'));
+  await assert.rejects(sendRating(client, video, 'like'), Error);
   enabled = true;
-  await assert.rejects(sendRating(client, video, 'like'));
+  await assert.rejects(sendRating(client, video, 'like'), Error);
   assert.equal(calls.length, 0);
   consent = true;
   for (const rating of ['like', 'dislike', 'none']) {
@@ -57,5 +57,5 @@ test('YouTube ratings require explicit authorization and an enabled client', asy
     assert.equal(opts.body, undefined);
   }
   result = 403;
-  await assert.rejects(sendRating(client, video, 'like'));
+  await assert.rejects(sendRating(client, video, 'like'), Error);
 });

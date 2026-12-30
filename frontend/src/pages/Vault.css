@@ -912,3 +912,13 @@ dialog.cv-confirm.cv-history {
   padding: 6px 8px;
   text-decoration: underline;
 }
+
+.cv-page .cv-request-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px;
+  background: var(--highlight-bg);
+  border-left: 3px solid var(--accent-font-dark);
+}

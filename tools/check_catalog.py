@@ -67,7 +67,7 @@ def exercise():
     snap = ElasticSnapshot()
     put(
         "_snapshot/ta_snapshot",
-        {"type": "fs", "settings": {"location": "/tmp/cv-snapshots"}},
+        {"type": "fs", "settings": {"location": "/usr/share/elasticsearch/cv-snapshots"}},
     )
 
     def save(name):

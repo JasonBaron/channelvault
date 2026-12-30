@@ -22,7 +22,7 @@ Download the `installer-<build ID>` artifact from that run and extract the Actio
 
 ### Security snapshot
 
-The [December 29 candidate review](security-review.md) records the exact develop image for `f6010ff4`, all 22 High advisories, the separate Pillow alerts and coverage by test suite. CodeQL and the PR cloud gate passed. Self-hosted SonarQube reported 12 new issues and 53.3% new-code coverage. Confirm the revision and resolve the failed gate before signing off. Keep the [scan interpretation](#reading-the-security-report) with the release evidence.
+The [December 30 candidate review](security-review.md) records the exact develop image for `a85f1226`, all 22 High advisories, the separate Pillow alerts and coverage by test suite. CodeQL and the PR cloud gate passed. Self-hosted SonarQube measured 51.8% overall coverage on develop. The initial baseline had no new-code conditions. Recheck the next revision, review the three security findings and resolve the separate failed main gate before signing off. Keep the [scan interpretation](#reading-the-security-report) with the release evidence.
 
 Before publishing each candidate, record the following in the PR and release notes.
 

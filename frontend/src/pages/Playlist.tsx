@@ -1,3 +1,4 @@
+import { loadFailed } from '../stores/RequestNotice';
 import { Fragment, useEffect, useState } from 'react';
 import { Link, useNavigate, useOutletContext, useParams, useSearchParams } from 'react-router-dom';
 import loadPlaylistById, { PlaylistResponseType } from '../api/loader/loadPlaylistById';
@@ -24,7 +25,7 @@ import Routes from '../configuration/routes/RouteList';
 import PlaylistDates from '../components/PlaylistDates';
 import updateWatchedState from '../api/actions/updateWatchedState';
 import ScrollToTopOnNavigate from '../components/ScrollToTop';
-import EmbeddableVideoPlayer from '../components/EmbeddableVideoPlayer';
+import { PlaybackRequest } from '../components/PlaybackHost';
 import formatTime from '../functions/formatTime';
 import { resumePlayback, type Playback, startPlayback } from '../functions/playlistPlayback';
 import Button from '../components/Button';
@@ -162,7 +163,7 @@ const Playlist = () => {
         if (!active) return;
         setChannelResponse(channel);
       }
-    })();
+    })().catch(loadFailed);
     return () => {
       active = false;
     };
@@ -430,7 +431,7 @@ const Playlist = () => {
         )}
       </div>
 
-      <EmbeddableVideoPlayer videoId={videoId && playable.has(videoId) ? videoId : null} />
+      <PlaybackRequest videoId={videoId && playable.has(videoId) ? videoId : null} />
 
       <div className={`boxed-content ${gridView}`}>
         <div className={`video-list ${viewStyle} ${gridViewGrid}`}>

@@ -1,3 +1,4 @@
+import { saveFailed } from '../stores/RequestNotice';
 import updateUserConfig, {
   ColourConstant,
   ColourVariants,
@@ -11,7 +12,7 @@ import SettingsNavigation from '../components/SettingsNavigation';
 
 import useIsAdmin from '../functions/useIsAdmin';
 import { useUserConfigStore } from '../stores/UserConfigStore';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { validClientId } from '../functions/youtubeRating';
 import ToggleConfig from '../components/ToggleConfig';
 
@@ -32,52 +33,30 @@ const SettingsUser = () => {
   const [player, setPlayer] = useState(() =>
     localStorage.getItem('channelvault.player') === 'native' ? 'native' : 'enhanced',
   );
-  const [styleSheet, setStyleSheet] = useState<ColourVariants>(userConfig.stylesheet);
-  const [pageSize, setPageSize] = useState<number>(userConfig.page_size);
-  const [showHelpText, setShowHelpText] = useState(userConfig.show_help_text);
-  const [selectedFileSizeUnit, setSelectedFileSizeUnit] = useState(FileSizeUnits.Binary);
+  const [draftSize, setDraftSize] = useState<number>();
+  const pageSize = draftSize ?? userConfig.page_size;
 
-  useEffect(() => {
-    (async () => {
-      setStyleSheet(userConfig.stylesheet);
-      setPageSize(userConfig.page_size);
-      setShowHelpText(userConfig.show_help_text);
-      setSelectedFileSizeUnit(userConfig.file_size_unit);
-    })();
-  }, [
-    userConfig.page_size,
-    userConfig.stylesheet,
-    userConfig.show_help_text,
-    userConfig.file_size_unit,
-  ]);
-
-  const handleStyleSheetChange = async (selectedStyleSheet: ColourVariants) => {
-    handleUserConfigUpdate({ stylesheet: selectedStyleSheet });
-    setStyleSheet(selectedStyleSheet);
-
-    // Store in local storage for pages like login, without a userConfig
-    localStorage.setItem('stylesheet', selectedStyleSheet);
+  const handleStyleSheetChange = async (stylesheet: ColourVariants) => {
+    await handleUserConfigUpdate({ stylesheet });
+    localStorage.setItem('stylesheet', stylesheet);
   };
 
-  const handlePageSizeChange = async () => {
-    handleUserConfigUpdate({ page_size: pageSize });
+  const handlePageSizeChange = () => {
+    handleUserConfigUpdate({ page_size: pageSize })
+      .then(() => setDraftSize(undefined))
+      .catch(saveFailed);
   };
 
-  const handleShowHelpTextChange = async (configKey: string, configValue: boolean) => {
-    handleUserConfigUpdate({ [configKey]: configValue });
-  };
-
-  const handleFileSizeUnitChange = async (configKey: string, configValue: string) => {
-    handleUserConfigUpdate({ [configKey]: configValue });
+  const handleShowHelpTextChange = (_name: string, show_help_text: boolean) => {
+    handleUserConfigUpdate({ show_help_text }).catch(saveFailed);
   };
 
   const handleUserConfigUpdate = async (config: Partial<UserConfigType>) => {
     const updatedUserConfig = await updateUserConfig(config);
     const { data: updatedUserConfigData } = updatedUserConfig;
 
-    if (updatedUserConfigData) {
-      setUserConfig(updatedUserConfigData);
-    }
+    if (!updatedUserConfigData) throw new Error('No updated settings');
+    setUserConfig(updatedUserConfigData);
   };
 
   return (
@@ -112,9 +91,9 @@ const SettingsUser = () => {
                 <select
                   name="stylesheet"
                   id="id_stylesheet"
-                  value={styleSheet}
+                  value={userConfig.stylesheet}
                   onChange={event => {
-                    handleStyleSheetChange(event.target.value as ColourVariants);
+                    handleStyleSheetChange(event.target.value as ColourVariants).catch(saveFailed);
                   }}
                 >
                   <option value={ColourConstant.Midnight}>Midnight</option>
@@ -286,7 +265,7 @@ const SettingsUser = () => {
                   id="id_page_size"
                   value={pageSize || 12}
                   onChange={event => {
-                    setPageSize(Number(event.target.value));
+                    setDraftSize(Number(event.target.value));
                   }}
                 />
 
@@ -294,7 +273,7 @@ const SettingsUser = () => {
                   {userConfig.page_size !== pageSize && (
                     <>
                       <button onClick={handlePageSizeChange}>Update</button>
-                      <button onClick={() => setPageSize(userConfig.page_size)}>Cancel</button>
+                      <button onClick={() => setDraftSize(undefined)}>Cancel</button>
                     </>
                   )}
                 </div>
@@ -308,7 +287,7 @@ const SettingsUser = () => {
 
               <ToggleConfig
                 name="show_help_text"
-                value={showHelpText}
+                value={userConfig.show_help_text}
                 updateCallback={handleShowHelpTextChange}
               />
             </div>
@@ -323,9 +302,11 @@ const SettingsUser = () => {
 
               <select
                 id="file-size-unit"
-                value={selectedFileSizeUnit}
+                value={userConfig.file_size_unit}
                 onChange={event => {
-                  handleFileSizeUnitChange('file_size_unit', event.currentTarget.value);
+                  handleUserConfigUpdate({
+                    file_size_unit: event.currentTarget.value as UserConfigType['file_size_unit'],
+                  }).catch(saveFailed);
                 }}
               >
                 <option value={FileSizeUnits.Metric}>SI units</option>

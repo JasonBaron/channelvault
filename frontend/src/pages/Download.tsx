@@ -1,3 +1,4 @@
+import { loadFailed, saveFailed } from '../stores/RequestNotice';
 import QueueMoves from '../components/QueueMoves';
 import useBatch from '../components/useBatch';
 import deleteDownloadById from '../api/actions/deleteDownloadById';
@@ -163,7 +164,7 @@ const Download = () => {
     setShowDeleteConfirm(false);
     setSearchParams(params);
     if (showIgnored !== (filter === 'Ignored'))
-      void handleUserConfigUpdate({ show_ignored_only: filter === 'Ignored' });
+      handleUserConfigUpdate({ show_ignored_only: filter === 'Ignored' }).catch(saveFailed);
   }
 
   const isGridView = viewStyle === ViewStylesEnum.Grid;
@@ -203,7 +204,7 @@ const Download = () => {
       }
 
       setDownloadResponse(videosResponse);
-    })();
+    })().catch(loadFailed);
     return () => {
       stale = true;
     };
@@ -225,7 +226,7 @@ const Download = () => {
       const downloadAggs = await loadDownloadAggs(showIgnored);
 
       setDownloadAggsResponse(downloadAggs);
-    })();
+    })().catch(loadFailed);
   }, [lastVideoCount, showIgnored]);
 
   useEffect(() => {
@@ -740,7 +741,7 @@ const Download = () => {
                   <img
                     src={iconAdd}
                     onClick={() => {
-                      handleUserConfigUpdate({ grid_items: gridItems + 1 });
+                      handleUserConfigUpdate({ grid_items: gridItems + 1 }).catch(saveFailed);
                     }}
                     alt="grid plus row"
                   />
@@ -749,7 +750,7 @@ const Download = () => {
                   <img
                     src={iconSubstract}
                     onClick={() => {
-                      handleUserConfigUpdate({ grid_items: gridItems - 1 });
+                      handleUserConfigUpdate({ grid_items: gridItems - 1 }).catch(saveFailed);
                     }}
                     alt="grid minus row"
                   />

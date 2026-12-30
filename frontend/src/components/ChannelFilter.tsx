@@ -60,11 +60,22 @@ export default function ChannelFilter({ source = 'playlist', revision, selected,
 
   useEffect(() => {
     if (!open) return;
+    root.current?.querySelector('input')?.focus();
+    function escape(event: KeyboardEvent) {
+      if (event.key === 'Escape' && root.current?.contains(event.target as Node)) {
+        event.preventDefault();
+        close();
+      }
+    }
     function outside(event: PointerEvent) {
       if (!root.current?.contains(event.target as Node)) setOpen(false);
     }
     document.addEventListener('pointerdown', outside);
-    return () => document.removeEventListener('pointerdown', outside);
+    document.addEventListener('keydown', escape);
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('keydown', escape);
+    };
   }, [open]);
 
   const summary =
@@ -97,13 +108,6 @@ export default function ChannelFilter({ source = 'playlist', revision, selected,
         if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget))
           setOpen(false);
       }}
-      onKeyDown={event => {
-        event.stopPropagation();
-        if (open && event.key === 'Escape') {
-          event.preventDefault();
-          close();
-        }
-      }}
     >
       <button
         type="button"
@@ -132,7 +136,6 @@ export default function ChannelFilter({ source = 'playlist', revision, selected,
           <input
             type="search"
             name="channel-search"
-            autoFocus
             aria-label="Search channels"
             placeholder="Search channels"
             value={query}

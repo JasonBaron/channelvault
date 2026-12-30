@@ -25,8 +25,9 @@ export function loadIdentity() {
     script = new Promise<void>((resolve, reject) => {
       const tag = document.createElement('script');
       tag.src = 'https://accounts.google.com/gsi/client';
-      tag.onload = () => (identity() ? resolve() : reject());
-      tag.onerror = () => reject();
+      tag.onload = () =>
+        identity() ? resolve() : reject(new Error('Google Identity unavailable'));
+      tag.onerror = () => reject(new Error('Google Identity failed to load'));
       document.head.appendChild(tag);
     }).catch(error => {
       script = undefined;
@@ -44,15 +45,15 @@ export function sendRating(client: string, id: string, rating: Rating) {
       !validClientId(client) ||
       localStorage.getItem('channelvault.youtubeClient') !== client
     )
-      return reject();
+      return reject(new Error('YouTube ratings are disabled'));
     google
       .initTokenClient({
         client_id: client,
         scope: 'https://www.googleapis.com/auth/youtube.force-ssl',
         include_granted_scopes: false,
-        error_callback: () => reject(),
+        error_callback: () => reject(new Error('Authorization cancelled')),
         callback: ({ access_token }) => {
-          if (!access_token) return reject();
+          if (!access_token) return reject(new Error('Authorization unavailable'));
           void fetch(
             'https://youtube.googleapis.com/youtube/v3/videos/rate?' +
               new URLSearchParams({ id, rating }),
@@ -63,7 +64,9 @@ export function sendRating(client: string, id: string, rating: Rating) {
               headers: { Authorization: 'Bearer ' + access_token },
             },
           )
-            .then(response => (response.status === 204 ? resolve() : reject()))
+            .then(response =>
+              response.status === 204 ? resolve() : reject(new Error('Rating was not accepted')),
+            )
             .catch(reject);
         },
       })

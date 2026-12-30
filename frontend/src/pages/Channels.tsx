@@ -1,3 +1,4 @@
+import { loadFailed } from '../stores/RequestNotice';
 import { useAuthStore } from '../stores/AuthDataStore';
 import './LibraryTools.css';
 import useLocalPreference from '../functions/useLocalPreference';
@@ -103,7 +104,7 @@ const ChannelBrowser = ({ userId }: { userId: number }) => {
       setChannelListResponse(channelListResponse);
       setShowNotification(false);
       setRefresh(false);
-    })();
+    })().catch(loadFailed);
   }, [refresh, userConfig.show_subed_only, currentPage, pagination?.current_page]);
 
   return (

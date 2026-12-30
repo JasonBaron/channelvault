@@ -15,7 +15,7 @@ import Playlist from './pages/Playlist';
 import Playlists from './pages/Playlists';
 import Search from './pages/Search';
 import SettingsDashboard from './pages/SettingsDashboard';
-import Video from './pages/Video';
+import { PlaybackRequest } from './components/PlaybackHost';
 import Login from './pages/Login';
 import SettingsActions from './pages/SettingsActions';
 import SettingsApplication from './pages/SettingsApplication';
@@ -71,7 +71,7 @@ const router = createBrowserRouter(
         { path: Routes.Library, element: <Home /> },
         {
           path: Routes.Video(':videoId'),
-          element: <Video />,
+          element: <PlaybackRequest />,
         },
         {
           path: Routes.Channels,

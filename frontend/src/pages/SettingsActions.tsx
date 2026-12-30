@@ -1,3 +1,4 @@
+import { loadFailed } from '../stores/RequestNotice';
 import { ExperimentalActions } from '../components/Experiments';
 import { useEffect, useState } from 'react';
 import loadBackupList, { BackupListType } from '../api/loader/loadBackupList';
@@ -39,7 +40,7 @@ const SettingsActions = () => {
       const backupListResponse = await loadBackupList();
 
       setBackupListResponse(backupListResponse);
-    })();
+    })().catch(loadFailed);
   }, []);
 
   return (

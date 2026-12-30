@@ -12,6 +12,10 @@ Exact phrase uses Elasticsearch to look for adjacent terms in order. Its analyze
 
 Channels supports Cards, Large list and Compact. The browser remembers your preferred list size for your account. Compact hides banners and keeps avatars.
 
+## Keep watching while you browse
+
+Start a video and open another ChannelVault page in the same tab. A small player stays in the lower right. Select its title to return to the video or use the X to stop playback. Choosing another video replaces the current one. An active playlist can advance in the small player while you stay on the page you opened.
+
 ## Creator links
 
 On a channel’s Videos or About page, select the avatar or name to open YouTube in a new tab. Other library links still open the local channel. Look for stores, merchandise, Patreon, YouTube memberships, Ko-fi and Buy Me a Coffee beside the name. ChannelVault recognizes direct HTTPS links in the description and public header, including a Store tab for that channel. Check the destination domain before visiting. YouTube can omit links or hide them behind a dialog.

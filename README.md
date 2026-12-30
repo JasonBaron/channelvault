@@ -35,7 +35,7 @@ After setup, [save one video](docs/getting-started.md) before adding subscriptio
 
 ## Security checks
 
-The [December 29, 2026 review](docs/security-review.md) covers the develop image at `f6010ff4`. Trivy reported **0 Critical and 70 High package matches across 22 CVEs**. The self-hosted SonarQube gate remains unresolved. See the [release checklist](docs/release.md#security-snapshot) and [current checks](https://github.com/JasonBaron/channelvault/actions).
+The [December 30, 2026 review](docs/security-review.md) covers the develop image at `a85f1226`. Trivy reported **0 Critical and 70 High package matches across 22 CVEs**. Self-hosted SonarQube measured 51.8% coverage on the initial develop baseline. New-code checks are pending. See the [release checklist](docs/release.md#security-snapshot) and [current checks](https://github.com/JasonBaron/channelvault/actions).
 
 ## Feedback and support
 

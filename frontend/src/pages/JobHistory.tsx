@@ -364,7 +364,7 @@ function Jobs() {
           <small>Latest 200 runs · Up to 7 days</small>
         </div>
         {selected && (
-          <section key={selected} className="cv-job-panel" aria-label="Selected run" tabIndex={0}>
+          <section key={selected} className="cv-job-panel" aria-label="Selected run">
             {!current ? (
               <p>{error ? 'Unable to load this run.' : 'Loading steps…'}</p>
             ) : !job ? (

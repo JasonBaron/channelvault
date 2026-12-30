@@ -72,3 +72,9 @@ test('Publisher links include an explicit Store tab, preserve referrals and supp
     ['Store', 'Patreon'],
   );
 });
+
+test('Store labels handle whitespace, arrows and trailing punctuation', () => {
+  const url = 'https://creator.example/item';
+  assert.equal(creatorLinks('Merchandise link → ' + url + '...!')[0].href, url);
+  assert.deepEqual(creatorLinks('Shop news ' + url), []);
+});

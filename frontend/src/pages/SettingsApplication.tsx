@@ -1,3 +1,4 @@
+import { loadFailed, saveFailed } from '../stores/RequestNotice';
 import PerformanceSettings from '../components/PerformanceSettings';
 import { useLocation } from 'react-router-dom';
 import '../components/DownloadSchedule.css';
@@ -182,13 +183,13 @@ const SettingsApplication = () => {
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    fetchData();
+    fetchData().catch(loadFailed);
   }, []);
 
   useEffect(() => {
     if (refresh) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
-      fetchData();
+      fetchData().catch(loadFailed);
       setRefresh(false);
     }
   }, [refresh]);
@@ -458,7 +459,7 @@ const SettingsApplication = () => {
                             handleUpdateConfig(
                               'downloads.subtitle_source',
                               event.target.checked ? 'auto' : 'user',
-                            );
+                            ).catch(saveFailed);
                           }}
                         />
                         {subtitleSource === 'user' && (
@@ -544,7 +545,9 @@ const SettingsApplication = () => {
                       name="downloads.comment_sort"
                       value={commentsSort}
                       onChange={event => {
-                        handleUpdateConfig('downloads.comment_sort', event.target.value);
+                        handleUpdateConfig('downloads.comment_sort', event.target.value).catch(
+                          saveFailed,
+                        );
                       }}
                     >
                       <option value="top">sort comments by top</option>

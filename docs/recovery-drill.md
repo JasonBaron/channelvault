@@ -4,13 +4,13 @@ The GHCR workflow runs manual and scheduled jobs independently after publishing 
 
 ## Run it locally
 
-Use a Docker engine that can run Linux AMD64 containers, Python 3.10 or newer and enough space for both images, Elasticsearch 9.5.5, Redis 7 and two small libraries. The drill checks for at least 4 GiB free on each Elasticsearch data volume after the pulls. Leave extra room for snapshots and the catalog copy. Check `docker context show` first. Use the complete digest references from the publish summaries. For example, to repeat the PR #29 qualification from main `476377a1` to develop `f6010ff4` run this from the repository root.
+Use a Docker engine that can run Linux AMD64 containers, Python 3.10 or newer and enough space for both images, Elasticsearch 9.5.5, Redis 7 and two small libraries. The drill checks for at least 4 GiB free on each Elasticsearch data volume after the pulls. Leave extra room for snapshots and the catalog copy. Check `docker context show` first. Use the complete digest references from the publish summaries. For example, to repeat the PR #30 qualification from main `476377a1` to develop `a85f1226` run this from the repository root.
 
 ```bash
 python3 -u tools/release_drill.py \
   ghcr.io/jasonbaron/channelvault@sha256:a947c98b8f22411143eb8b7ac01277cd5b3ea76c602b625057ad892f6fc1c1ff \
-  ghcr.io/jasonbaron/channelvault@sha256:2bc34ea47c6f5fda31701bab7f87555d4b512301486105fd3f1fb60859e9a12e \
-  --candidate-revision f6010ff4aebf572adf8cf5af121377663a1a5f1c
+  ghcr.io/jasonbaron/channelvault@sha256:08e95c8c39c6542ce560d15f59b6d858f5929ed8ded2e69f364a062f04ec5214 \
+  --candidate-revision a85f1226e2faf15dfcfe1f2f8195e8c5c35b44ae
 ```
 
 Repeat with `--scheduled` appended to the same command. The default tests Download now. Both modes require a candidate with the corresponding recovery features.

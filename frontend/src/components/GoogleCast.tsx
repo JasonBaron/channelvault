@@ -1,3 +1,4 @@
+import { castFailed } from '../stores/RequestNotice';
 import { useCallback, useEffect, useState } from 'react';
 import { VideoType } from '../pages/Home';
 import updateVideoProgressById from '../api/actions/updateVideoProgressById';
@@ -123,14 +124,14 @@ const GoogleCast = ({ video, setRefresh, onWatchStateChanged }: GoogleCastProps)
     playerController.addEventListener(
       cast.framework.RemotePlayerEventType.CURRENT_TIME_CHANGED,
       function () {
-        castVideoProgress(player, video, onWatchStateChanged);
+        castVideoProgress(player, video, onWatchStateChanged).catch(castFailed);
       },
     );
 
     playerController.addEventListener(
       cast.framework.RemotePlayerEventType.IS_PAUSED_CHANGED,
       function () {
-        castVideoPaused(player, video);
+        castVideoPaused(player, video).catch(castFailed);
         setRefresh?.();
       },
     );
