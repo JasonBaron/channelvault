@@ -212,11 +212,7 @@ def append(plex, key, title, additions):
     return key
 
 
-def sync_playlist(
-    plex, library, data, target=None, apply=False, allow_empty=False
-):
-    suffix = f" [CV:{data['playlist_id']}]"
-    title = data["playlist_name"] + suffix
+def desired_keys(library, data):
     desired = []
     for row in data["entries"]:
         episode = library.get(row["media_path"])
@@ -225,6 +221,22 @@ def sync_playlist(
             f"No unique Plex match at slot {row['position']}. Rescan Plex.",
         )
         desired.append(numeric(episode["ratingKey"]))
+    return desired
+
+
+def sync_playlist(
+    plex,
+    library,
+    data,
+    target=None,
+    apply=False,
+    allow_empty=False,
+    *,
+    guard=None,
+):
+    suffix = f" [CV:{data['playlist_id']}]"
+    title = data["playlist_name"] + suffix
+    desired = desired_keys(library, data)
     key = plex.target(suffix, target)
     old = plex.items(key) if key else []
     add, remove = changes(old, desired)
@@ -233,6 +245,8 @@ def sync_playlist(
         f"Plex {key or 'new'}: {len(desired)} slots, add {len(add)}, "
         f"remove {len(remove)}, skipped {data['omitted']}."
     )
+    if guard is not None:
+        guard(current, desired)
     if current == desired:
         return summary + " Already in order."
     if not apply:
@@ -245,6 +259,11 @@ def sync_playlist(
         desired or allow_empty,
         "Empty result. Review and use --allow-empty to clear membership.",
     )
+    if guard is not None:
+        require(
+            plex.items(key) == old,
+            "Plex changed during preparation. Preview again.",
+        )
     if add:
         key = append(plex, key, title, add)
     # Never prune existing slots if Plex rejected an addition or duplicate.

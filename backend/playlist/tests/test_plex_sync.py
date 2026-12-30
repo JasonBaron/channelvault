@@ -17,6 +17,7 @@ from common.src.es_connect import ElasticWrap
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from playlist.models import HiddenPlaylist
+from playlist.src import plex_push
 from playlist.src.plex import Plex, match_files, sync_playlist
 from playlist.sync import PlaylistSyncView
 from rest_framework.test import APIRequestFactory, force_authenticate
@@ -383,3 +384,232 @@ def test_rejected_duplicate_does_not_prune(catalog, user):
             sync_playlist(plex, lib, data, "10", True)
     assert not plex.writes
     assert len(plex.saved) == 3
+
+
+@pytest.fixture
+def paired(catalog, user, monkeypatch, tmp_path):
+    monkeypatch.setattr(EnvironmentSettings, "CACHE_DIR", str(tmp_path))
+    monkeypatch.setenv("CV_PLEX_USER", user.name)
+    monkeypatch.setenv("CV_PLEX_PUSH", "PL1:10")
+    plex = FakePlex()
+    plex.url = "https://plex.test"
+    plex.library = MagicMock(
+        return_value=match_files([episode(A, 11), episode(B, 22)])
+    )
+    sync_playlist(
+        plex, plex.library.return_value, export(user).data, apply=True
+    )
+    plex.writes.clear()
+    with patch(
+        "config.management.commands.plex_sync.Plex", return_value=plex
+    ), patch.object(plex_push, "Plex", return_value=plex):
+        yield plex
+
+
+def test_push_enroll_reorder_remove_and_repeat(paired, catalog):
+    source, _ = catalog
+    assert "Already in order" in call_command("plex_sync", "--push")
+    with processing.state(False) as state:
+        assert "plex_baselines" not in state
+    call_command("plex_sync", "--push", "--apply")
+    assert not paired.writes
+    source["playlist_entries"] = [dict(youtube_id=v) for v in (A, C, B, D, E)]
+    assert "Preview" in call_command("plex_sync", "--push")
+    assert not paired.writes
+    call_command("plex_sync", "--push", "--apply")
+    assert [rating for rating, _ in paired.saved] == ["11", "22"]
+    assert paired.writes
+    paired.writes.clear()
+    call_command("plex_sync", "--push", "--apply")
+    assert not paired.writes
+
+
+@pytest.mark.parametrize(
+    "value", ["", "PL1", "PL1:0", "../PL1:10", "PL1:10,PL1:9", "PL1:10,PL2:10"]
+)
+def test_push_invalid_mapping_rejects_batch(paired, monkeypatch, value):
+    monkeypatch.setenv("CV_PLEX_PUSH", value)
+    with pytest.raises(CommandError):
+        call_command("plex_sync", "--push", "--apply")
+    paired.library.assert_not_called()
+    assert not paired.writes
+
+
+@pytest.mark.parametrize("args", [["--allow-empty"], ["--target", "10"]])
+def test_push_no_overrides(paired, args):
+    with pytest.raises(CommandError):
+        call_command("plex_sync", "--push", "--apply", *args)
+    assert not paired.writes
+
+
+def test_hold_first_conflict_then_external_edit(paired, catalog):
+    original = paired.saved.copy()
+    paired.saved.pop()
+    with pytest.raises(CommandError, match="Held"):
+        call_command("plex_sync", "--push", "--apply")
+    paired.saved = original
+    call_command("plex_sync", "--push", "--apply")
+    paired.saved.append(("55", "99"))
+    with pytest.raises(CommandError, match="Held"):
+        call_command("plex_sync", "--push", "--apply")
+    assert not paired.writes
+    assert paired.saved[-1] == ("55", "99")
+
+
+def test_hold_hidden_empty_wrong_and_unmatched(
+    paired, catalog, user, monkeypatch
+):
+    source, _ = catalog
+    call_command("plex_sync", "--push", "--apply")
+    rule = HiddenPlaylist.objects.create(
+        user=user, kind="playlist", target="PL1", label="hide"
+    )
+    with pytest.raises(CommandError, match="Held"):
+        call_command("plex_sync", "--push", "--apply")
+    rule.delete()
+    monkeypatch.setenv("CV_PLEX_PUSH", "PL1:999")
+    with pytest.raises(CommandError, match="Held"):
+        call_command("plex_sync", "--push", "--apply")
+    monkeypatch.setenv("CV_PLEX_PUSH", "PL1:10")
+    paired.library.return_value.pop(media(A))
+    with pytest.raises(CommandError, match="Held"):
+        call_command("plex_sync", "--push", "--apply")
+    source["playlist_entries"] = []
+    with pytest.raises(CommandError, match="Held"):
+        call_command("plex_sync", "--push", "--apply")
+    assert not paired.writes
+
+
+def test_hold_edit_during_push(paired, catalog, user):
+    call_command("plex_sync", "--push", "--apply")
+    catalog[0]["playlist_entries"] = [dict(youtube_id=A)]
+    with patch.object(
+        plex_push, "snapshot", side_effect=[export(user).data, {}]
+    ):
+        with pytest.raises(CommandError, match="Held"):
+            call_command("plex_sync", "--push", "--apply")
+    with patch.object(paired, "items", side_effect=[paired.saved, []]):
+        with pytest.raises(CommandError, match="Held"):
+            call_command("plex_sync", "--push", "--apply")
+    assert not paired.writes
+
+
+def test_push_once_across_midnight_and_queue_during_run(paired, monkeypatch):
+    monkeypatch.delenv("CV_PLEX_PULL", raising=False)
+    with patch.object(plex_push.timezone, "localtime") as now:
+        now.return_value = datetime(2026, 12, 1, 23, tzinfo=timezone.utc)
+        processing.dispatch()
+        with processing.state() as state:
+            state["plan"]["enabled"] = True
+            state["paused"] = True
+        processing.dispatch()
+        with processing.state() as state:
+            state["paused"] = False
+        with processing.lock("plex"):
+            processing.dispatch()
+        now.return_value = datetime(2026, 12, 1, 16, tzinfo=timezone.utc)
+        processing.dispatch()
+        paired.library.assert_not_called()
+        now.return_value = datetime(2026, 12, 1, 23, tzinfo=timezone.utc)
+        processing.dispatch()
+        now.return_value = datetime(2026, 12, 2, 1, tzinfo=timezone.utc)
+        processing.dispatch()
+        paired.library.assert_called_once()
+        plex_push.queue_push()
+        plex_push.queue_push()
+
+        def overlap():
+            plex_push.queue_push()
+            return paired.library.return_value
+
+        paired.library.side_effect = overlap
+        processing.dispatch()
+        paired.library.side_effect = None
+        processing.dispatch()
+        assert paired.library.call_count == 2
+        now.return_value = datetime(2026, 12, 2, 1, 5, tzinfo=timezone.utc)
+        processing.dispatch()
+        processing.dispatch()
+        assert paired.library.call_count == 3
+        now.return_value = datetime(2026, 12, 2, 23, tzinfo=timezone.utc)
+        processing.dispatch()
+        assert paired.library.call_count == 4
+    assert not paired.writes
+
+
+def test_wait_for_plex_index_then_retry(paired, catalog, caplog):
+    with processing.state() as state:
+        state["plan"]["enabled"] = True
+    with patch.object(plex_push.timezone, "localtime") as now:
+        now.return_value = datetime(2026, 12, 1, 23, tzinfo=timezone.utc)
+        plex_push.scheduled_push()
+        catalog[0]["playlist_entries"] = [dict(youtube_id=A)]
+        plex_push.queue_push()
+        now.return_value = datetime(2026, 12, 1, 23, 5, tzinfo=timezone.utc)
+        row = paired.library.return_value.pop(media(A))
+        plex_push.scheduled_push()
+        assert "deferred" in caplog.text
+        paired.library.return_value[media(A)] = row
+        now.return_value = datetime(2026, 12, 1, 23, 19, tzinfo=timezone.utc)
+        plex_push.scheduled_push()
+        assert not paired.writes
+        now.return_value = datetime(2026, 12, 1, 23, 20, tzinfo=timezone.utc)
+        plex_push.scheduled_push()
+        assert [r for r, _ in paired.saved] == ["11"]
+
+
+def test_failed_notification_keeps_transfer_success_private(caplog):
+    with patch.object(processing, "state", side_effect=OSError("PRIVATE")):
+        plex_push.queue_push()
+    assert "notification failed" in caplog.text
+    assert "PRIVATE" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    "enabled,success", [(True, True), (True, False), (False, True)]
+)
+def test_only_completed_transfers_trigger_push(
+    paired, monkeypatch, enabled, success
+):
+    from download.src import yt_dlp_handler as handler
+
+    monkeypatch.delenv("CV_PLEX_PULL", raising=False)
+    if not enabled:
+        monkeypatch.delenv("CV_PLEX_PUSH")
+    worker = MagicMock(rotating=False)
+    worker._dl_single_vid.return_value = success
+    video = dict(youtube_id=A, channel_id="uploader", vid_type="videos")
+    with (
+        patch.object(handler, "record"),
+        patch.object(handler.scheduled, "discard"),
+        patch.object(handler, "Attempt"),
+        patch.object(handler, "index_new_video"),
+    ):
+        result = handler.VideoDownloader._transfer(worker, video, None, True)
+    assert result is success
+    paired.library.assert_not_called()
+    with processing.state() as state:
+        assert state.get("plex_generation", 0) == int(enabled and success)
+        state["plan"]["enabled"] = True
+        state["plex_pushed"] = plex_push.due(
+            {**state, "plex_generation": 0},
+            datetime(2026, 12, 1, 23, tzinfo=timezone.utc),
+        )
+    with patch.object(
+        plex_push.timezone,
+        "localtime",
+        return_value=datetime(2026, 12, 1, 23, tzinfo=timezone.utc),
+    ):
+        processing.dispatch()
+    assert paired.library.call_count == int(enabled and success)
+
+
+def test_unavailable_pair_does_not_block_next_pair(
+    paired, catalog, monkeypatch
+):
+    call_command("plex_sync", "--push", "--apply")
+    catalog[0]["playlist_entries"] = [dict(youtube_id=B)]
+    monkeypatch.setenv("CV_PLEX_PUSH", "PLmissing:42,PL1:10")
+    with pytest.raises(CommandError, match="1 checked. Held Plex targets: 42"):
+        call_command("plex_sync", "--push", "--apply")
+    assert [k for k, _ in paired.saved] == ["22"]

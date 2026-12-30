@@ -30,6 +30,8 @@ class ProcessingView(ApiBaseView):
                 )
         trials_enabled = features.enabled(features.TRIALS)
         with queue.state(False) as data:
+            data.pop("plex_baselines", None)
+            data.pop("plex_pushed", None)
             plan = data["plan"]
             data["jobs"] = [
                 {k: v for k, v in job.items() if k != "fingerprint"}

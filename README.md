@@ -22,7 +22,7 @@ I’ve spent more than 20 years working in SaaS and software development, mostly
 - **Overnight downloads.** Choose a [download window](docs/getting-started.md#overnight-downloads), rotate between channels and check what finished in the morning.
 - **Playlists and history.** Play or listen in order, queue missing videos and resume the next day. Dismiss a suggestion without losing your place in [Watch history](docs/library.md).
 - **Search.** Filter the library by channel or jump to [spoken words](docs/library.md) in indexed captions.
-- **Optional Plex sync.** [Preview an ordered playlist export or import playback](docs/plex.md). This integration is experimental and scheduled imports start off.
+- **Optional Plex sync.** [Preview an ordered playlist export or import playback](docs/plex.md). Automatic playlist pushes and playback imports are experimental and disabled by default.
 - **Maintenance and security.** Automated tests, dependency updates, CodeQL and Trivy image scans accompany changes to [credential storage](docs/credentials.md). See [how releases are checked](docs/release.md).
 
 ## Trying the public alpha
@@ -35,7 +35,7 @@ After setup, [save one video](docs/getting-started.md) before adding subscriptio
 
 ## Security checks
 
-The [December 30, 2026 review](docs/security-review.md) covers the develop image at `a85f1226`. Trivy reported **0 Critical and 70 High package matches across 22 CVEs**. Self-hosted SonarQube measured 51.8% coverage on the initial develop baseline. New-code checks are pending. See the [release checklist](docs/release.md#security-snapshot) and [current checks](https://github.com/JasonBaron/channelvault/actions).
+The [December 30, 2026 review](docs/security-review.md) covers the develop image at `72145be3`. Trivy reported **0 Critical and 70 High package matches across 22 CVEs**. Self-hosted SonarQube reported zero new issues and failed the coverage gate with 58.7% on new code against 80% required. See the [release checklist](docs/release.md#security-snapshot) and [current checks](https://github.com/JasonBaron/channelvault/actions).
 
 ## Feedback and support
 

@@ -1,13 +1,13 @@
-# Security review for develop build cv-39.1-a85f1226e2fa
+# Security review for develop build cv-40.1-72145be31e7f
 
-Reviewed December 30, 2026 UTC. **Promotion pending.** This record covers [a85f1226](https://github.com/JasonBaron/channelvault/commit/a85f1226e2faf15dfcfe1f2f8195e8c5c35b44ae) and the Linux AMD64 application image from the [publish and Trivy run](https://github.com/JasonBaron/channelvault/actions/runs/52544442882). Scan the final build separately, including any rebuild from the same source.
+Reviewed December 30, 2026 UTC. **Promotion pending.** This record covers [72145be3](https://github.com/JasonBaron/channelvault/commit/72145be31e7fdeb5983f990c694011bce823748f) and the Linux AMD64 application image from the [publish and Trivy run](https://github.com/JasonBaron/channelvault/actions/runs/52668692120). Scan the final build separately, including any rebuild from the same source.
 
-- Manifest `ghcr.io/jasonbaron/channelvault@sha256:08e95c8c39c6542ce560d15f59b6d858f5929ed8ded2e69f364a062f04ec5214`
-- Image ID `sha256:edc04bb7c91df8eccd7447bd1a1321e3eef61842cd3e18b3d14c869b35123af0` matched the scan report.
+- Manifest `ghcr.io/jasonbaron/channelvault@sha256:c39c044abf92d7341086ff33efecf43b95cfcd5b65b53c926da120f857d1f4b6`
+- Image ID `sha256:fd2ba19714eb01ac211fc34cffc2ae31a3ebb533b54650d383d267d0a8d91c4b` matched the scan report.
 
 ## Image findings
 
-Trivy reported **0 Critical, 70 High, 145 Medium, 169 Low and 33 Unknown**. The 70 High matches represent 22 advisories. Comparing the raw results with [the previous develop build](https://github.com/JasonBaron/channelvault/actions/runs/52416559628) showed identical Critical and High records by package, installed version, advisory, severity and fixed version. No findings were removed from these counts.
+Trivy reported **0 Critical, 70 High, 145 Medium, 169 Low and 33 Unknown**. The 70 High matches represent 22 advisories. The publish workflow comparison with [the previous develop build](https://github.com/JasonBaron/channelvault/actions/runs/52544442882) showed identical Critical and High records by package, installed version, advisory, severity and fixed version. No findings were removed from these counts.
 
 All 69 Debian High matches below remain open. Trivy listed no fixed Debian version at scan time. Recheck vendor updates before promotion, rebuild when fixes land and repeat the indicated checks. A missing executable narrows the review but does not clear shared libraries. All IDs in this table have the prefix `CVE-`.
 
@@ -25,16 +25,16 @@ The remaining High match is [CVE-2025-47273](https://github.com/advisories/GHSA-
 
 ## Source and dependencies
 
-- [CodeQL and Compose](https://github.com/JasonBaron/channelvault/actions/runs/52544443124) passed. GitHub reported zero open code scanning alerts on develop at review time. The clean install job was skipped on this branch.
-- [SonarQube Cloud](https://sonarcloud.io/dashboard?id=JasonBaron_channelvault&pullRequest=30) passed on PR #30. This covers the PR analysis only.
-- Self-hosted SonarQube imported both coverage reports for `a85f1226` and measured 51.8% overall coverage. The initial develop gate returned OK with no new-code conditions evaluated. Recheck the next change against this baseline. The earlier failed gate applies to main at `b01eb3e2` with 12 new issues and 53.3% new-code coverage against 80% required.
-- The develop baseline lists 45 bugs (40 unhandled promises, two duplicate fonts, two button types and a conditional rendering issue), 28 code smells and three security findings. Review the Critical temporary directory finding (S5443) in the disposable catalog test and rescan after changing the mount. Two Minor security findings remain open. Check startup privileges and the runtime user in the Dockerfile (S6471). Verify explicit HTTPS origins in TA_HOST behind a proxy because ta_host_parser defaults bare hosts to HTTP (S5332).
-- [Python](https://github.com/JasonBaron/channelvault/actions/runs/52544442835) reported 68.2% line and 55.4% branch coverage. [Frontend](https://github.com/JasonBaron/channelvault/actions/runs/52544442983) reported 38.1% line and 22.4% branch coverage. Each artifact has its own scope.
+- [CodeQL and Compose](https://github.com/JasonBaron/channelvault/actions/runs/52668692118) passed. GitHub reported zero open code scanning alerts on develop at review time. The clean install job was skipped on this branch.
+- [SonarQube Cloud](https://sonarcloud.io/dashboard?id=JasonBaron_channelvault&pullRequest=31) passed on PR #31. This covers the PR analysis only.
+- Self-hosted SonarQube imported both reports at `72145be3` and measured 53.4% overall coverage, up from 51.8%. New issues and duplicate lines were both zero. The only failed condition was new-code coverage, 58.7% against 80% required. Prioritize the User Settings, channel picker, video and filter controls in browser tests.
+- Open findings fell from 76 to 17. The 45 bugs and the Critical catalog test finding (S5443) cleared. There are 15 code smells. Two Minor security findings remain open. Check startup privileges and the runtime user in the Dockerfile (S6471). Verify explicit HTTPS origins in TA_HOST behind a proxy because ta_host_parser defaults bare hosts to HTTP (S5332).
+- [Python](https://github.com/JasonBaron/channelvault/actions/runs/52668692029) reported 68.2% line and 55.4% branch coverage. [Frontend](https://github.com/JasonBaron/channelvault/actions/runs/52668692082) reported 42.8% line and 26.5% branch coverage. Each artifact has its own scope.
 - Dependabot alerts #1 and #2 cover the same Pillow 13.0.0 pin via backend/requirements.txt and requirements-dev.txt. [CVE-2026-137940](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9) concerns ImageMath operations. No direct backend Python references were found. Neither alert listed a patched version. Keep both open, check transitive use and retest both environments after updating.
 
 ## Recovery and installation
 
-The [manual](https://github.com/JasonBaron/channelvault/actions/runs/52544442882/job/162572817298) and [scheduled](https://github.com/JasonBaron/channelvault/actions/runs/52544442882/job/162572817320) drills passed against the manifest above. Both used the [pinned baseline](recovery-drill.md) at `476377a1`. A locally packaged installer pinned to the same candidate passed checksum verification and a fresh Docker install. Login, health and readiness returned HTTP 200. These tests used disposable data. A production library restore remains untested.
+The [manual](https://github.com/JasonBaron/channelvault/actions/runs/52668692120/job/162996152888) and [scheduled](https://github.com/JasonBaron/channelvault/actions/runs/52668692120/job/162996152913) drills passed against the manifest above. Both used the [pinned baseline](recovery-drill.md) at `476377a1`. The clean installer check was last run locally on `a85f1226`. Repeat it on the release image. The running `72145be3` stack passed all seven readiness checks. Both recovery drills used disposable data. A production library restore remains untested.
 
 ## Release decision
 

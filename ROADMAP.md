@@ -11,7 +11,7 @@ These are implemented in this branch. The checklist below tracks what still need
 - [x] **Playback.** Play, shuffle or listen to a playlist. Resume across gaps. Dismiss a suggestion without losing your position in [Watch history](docs/library.md).
 - [x] **Library.** Filter by multiple channels, search indexed captions, jump to a chapter and customize the sidebar.
 - [x] **Downloads.** Set an [overnight window](docs/getting-started.md#overnight-downloads), rotate channels, [move items in the queue](docs/channel-order.md) and review job history.
-- [x] **Plex.** [Preview and export ordered playlists](docs/plex.md) with exclusions. Import playback and ratings for one mapped viewer. Still experimental.
+- [x] **Plex.** [Preview and export ordered playlists](docs/plex.md) with exclusions. Schedule [managed playlist pushes](docs/plex.md#scheduled-playlist-push) and independently import playback and ratings for one mapped viewer. Still experimental.
 - [x] **Installation.** Generate a private [Compose setup](docs/install.md) with separate passwords and optional media storage on an array. Document [upgrades and recovery](docs/upgrade.md).
 - [x] **Restart recovery.** [Resume interrupted queues and playlist scans](docs/channel-order.md#restarting-during-a-download) with the same cache volume. Automated tests cover multiple restarts, stale workers and completed items.
 - [x] **Worker lifecycle.** [Graceful shutdown, dependency readiness and abandoned staging cleanup](docs/upgrade.md#shutdown-and-readiness) with an isolated [recovery drill](docs/recovery-drill.md).
@@ -33,7 +33,7 @@ The [release checklist](docs/release.md) explains what counts as a pass.
 - Prioritize automated tests for recovery, media deletion, playback, permissions and the user interface. Meet the 80% new-code coverage gate and work toward 95% overall where practical. Track line and branch gaps without excluding untested production paths.
 - Give household members independent watched status and clearer roles.
 - Make large histories, playlist filtering and bulk actions easier to manage.
-- [ ] Update managed Plex playlists after a library scan. Start with a ChannelVault push once Plex matches the files. Compare with a scanner-triggered pull across different setups. Preserve order and exclusions, flag conflicts, and skip unchanged playlists. Keep playback and ratings imports separate.
+- [ ] Verify managed Plex push against a disposable live playlist, including a delayed scanner match, a manual edit in Plex and an unchanged repeat.
 
 ## Later ideas
 

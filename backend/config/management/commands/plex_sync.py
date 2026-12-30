@@ -17,6 +17,11 @@ class Command(BaseCommand):
         mode.add_argument("--libraries", action="store_true")
         mode.add_argument("--playlist", metavar="ID")
         mode.add_argument("--playback", action="store_true")
+        mode.add_argument(
+            "--push",
+            action="store_true",
+            help="Preview Plex playlist pairs. Use --apply to sync.",
+        )
         parser.add_argument("--apply", action="store_true")
         parser.add_argument(
             "--target", help="Confirm the existing Plex playlist key"
@@ -51,6 +56,14 @@ class Command(BaseCommand):
                     self.stdout.write(f"{row['key']}  {row['title']}")
             return
         user = account()
+        if opts["push"]:
+            from playlist.src.plex_push import push
+
+            require(
+                not opts["target"] and not opts["allow_empty"],
+                "Use --playlist for individual overrides.",
+            )
+            return push(plex, user, opts["apply"])
         if opts["playback"]:
             return pull(user, plex.library(), opts["apply"])
         pid = opts["playlist"]

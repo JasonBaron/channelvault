@@ -273,14 +273,22 @@ def pending(jobs):
     return any(j["status"] in ("running", "queued") for j in jobs)
 
 
+def dispatch_plex():
+    if os.getenv("CV_PLEX_PULL") == "1":
+        from video.src.plex_playback import scheduled_pull
+
+        scheduled_pull()
+    if os.getenv("CV_PLEX_PUSH"):
+        from playlist.src.plex_push import scheduled_push
+
+        scheduled_push()
+
+
 def dispatch():
     with lock("runner", False) as acquired:
         if not acquired:
             return
-        if os.getenv("CV_PLEX_PULL") == "1":
-            from video.src.plex_playback import scheduled_pull
-
-            scheduled_pull()
+        dispatch_plex()
         from stats.src import previews
 
         with state(False) as data:
