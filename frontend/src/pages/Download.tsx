@@ -176,6 +176,13 @@ const Download = () => {
         ? 'Ready'
         : 'All pending';
 
+  function applyFilters(params: URLSearchParams) {
+    // A second change can arrive before the loader finishes the first one.
+    // Commit the pending location immediately so each edit keeps the prior scope.
+    setDeleteScope(undefined);
+    setSearchParams(params, { flushSync: true });
+  }
+
   function filterQueue(filter: string) {
     const params = new URLSearchParams(filters);
     params.delete('page');
@@ -183,8 +190,7 @@ const Download = () => {
     if (filter === 'Ready' || filter === 'Needs attention')
       params.set('error', String(filter === 'Needs attention'));
     else params.delete('error');
-    setDeleteScope(undefined);
-    setSearchParams(params);
+    applyFilters(params);
     if (showIgnored !== (filter === 'Ignored'))
       handleUserConfigUpdate({ show_ignored_only: filter === 'Ignored' }).catch(saveFailed);
   }
@@ -771,13 +777,12 @@ const Download = () => {
                 const value = event.currentTarget.value;
                 const params = new URLSearchParams(filters);
                 params.delete('page');
-                setDeleteScope(undefined);
                 if (value !== 'all') {
                   params.set('vid-type', value);
                 } else {
                   params.delete('vid-type');
                 }
-                setSearchParams(params);
+                applyFilters(params);
               }}
             >
               <option value="all">all types</option>
@@ -795,14 +800,13 @@ const Download = () => {
 
                   const params = new URLSearchParams(filters);
                   params.delete('page');
-                  setDeleteScope(undefined);
                   if (value !== 'all') {
                     params.set('channel', value);
                   } else {
                     params.delete('channel');
                   }
 
-                  setSearchParams(params);
+                  applyFilters(params);
                 }}
               >
                 <option value="all">all channels</option>
