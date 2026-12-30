@@ -90,43 +90,40 @@ class ImportFolderScanner:
 
     def match_files(self, all_files):
         """loop through all files, join what matches"""
-        self.to_import = []
-
-        current_video = self._get_template()
-        last_base = False
-
+        # Sorting alone can interleave Clip.png and Clip.name.mp4.
+        # Only a media file starts an import. Leave orphan sidecars alone.
+        groups = {
+            stem: self._get_template()
+            for stem, ext in map(os.path.splitext, all_files)
+            if ext.lower() in self.EXT_MAP["media"]
+        }
         for file_path in all_files:
-            base_name, ext = self._detect_base_name(file_path)
+            base_name, ext = self._detect_base_name(file_path, groups)
             key, file_path = self._detect_type(file_path, ext)
-            if not key or not file_path:
+            if not key or base_name not in groups:
                 continue
 
-            if base_name != last_base:
-                if last_base:
-                    print(f"manual import: {current_video}")
-                    self.to_import.append(current_video)
-
-                current_video = self._get_template()
-                last_base = base_name
-
+            current_video = groups[base_name]
             if key == "subtitle":
                 current_video["subtitle"].append(file_path)
             else:
                 current_video[key] = file_path
 
-        if current_video.get("media"):
-            print(f"manual import: {current_video}")
-            self.to_import.append(current_video)
+        self.to_import = list(groups.values())
 
-    def _detect_base_name(self, file_path):
+    def _detect_base_name(self, file_path, media_stems):
         """extract base_name and ext for matching"""
         base_name_raw, ext = os.path.splitext(file_path)
         base_name, ext2 = os.path.splitext(base_name_raw)
 
-        if ext2:
-            if ISO639Utils.short2long(ext2.strip(".")) or ext2 == ".info":
-                # valid secondary extension
-                return base_name, ext
+        # Prefer an exact media stem. yt-dlp treats the first two
+        # letters of ordinary words like ".name" as a language code.
+        if base_name_raw in media_stems:
+            return base_name_raw, ext
+        if ext.lower() == ".json" and ext2 == ".info":
+            return base_name, ext
+        if ext.lower() == ".vtt" and ext2 and ISO639Utils.short2long(ext2[1:]):
+            return base_name, ext
 
         return base_name_raw, ext
 
@@ -286,8 +283,8 @@ class ImportFolderScanner:
     @staticmethod
     def dump_mpv_thumb(media_path, idx, thumb_type):
         """write cover to disk for mkv"""
-        _, media_ext = os.path.splitext(media_path)
-        new_path = f"{media_path.rstrip(media_ext)}{thumb_type}"
+        stem, _ = os.path.splitext(media_path)
+        new_path = f"{stem}{thumb_type}"
         subprocess.run(
             [
                 "ffmpeg",
@@ -382,8 +379,8 @@ class ImportFolderScanner:
     @staticmethod
     def dump_mp4_thumb(media_path, thumb_type):
         """save cover to disk"""
-        _, ext = os.path.splitext(media_path)
-        new_path = f"{media_path.rstrip(ext)}.{thumb_type}"
+        stem, _ = os.path.splitext(media_path)
+        new_path = f"{stem}.{thumb_type}"
 
         subprocess.run(
             [

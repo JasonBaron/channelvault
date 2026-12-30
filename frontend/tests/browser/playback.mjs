@@ -951,3 +951,533 @@ test('playlist audio retries, resumes at the paused position and falls back to v
   assert.equal(exports, 3);
   await collectCoverage(page);
 });
+
+async function policyPage(t) {
+  const base = {
+    days: 0,
+    published_from: '',
+    limit: 0,
+    saved_limit: 0,
+    videos: true,
+    shorts: true,
+    streams: true,
+    members: false,
+    skip_watched: false,
+    include: '',
+    exclude: '',
+    playlists: '',
+    minimum: 0,
+    maximum: 0,
+    format: '',
+    retention: null,
+    schedule: { mode: 'global', start: '23:00', end: '07:00' },
+  };
+  const gaming = { name: 'Gaming', rules: { ...base, limit: 5 } };
+  const book = {
+    revision: 7,
+    inventory: { saved: 10, queued: 2 },
+    profiles: { gaming },
+    originals: {},
+    zone: 'UTC',
+    window: { start: '21:00', end: '07:00' },
+    links: {},
+    retention: { mode: 'forever', value: 0, protect: true },
+    base,
+  };
+  const rows = [
+    ...videos.map(v => ({ id: v.youtube_id, title: v.title, reason: 'New', date: 1700000000 })),
+    { id: 'abcdefghijk', title: 'Old video', reason: 'Saved', size: 2048 },
+  ];
+  const actions = [];
+  const state = { book, actions, accept: true, cleanup: [], comments: [] };
+  const { page } = await libraryPage(t, (route, url) => {
+    const request = route.request();
+    const send = json => route.fulfill({ json });
+    if (url.pathname === '/api/user/account/') return send({ id: 1, is_staff: true, groups: [] });
+    if (url.pathname === '/api' + channelPath + '/' && request.method() === 'GET')
+      return send({ ...channel, channel_last_refresh: 1700000000 });
+    if (url.pathname === '/api' + channelPath + '/' && request.method() === 'POST') {
+      state.overwrites = request.postDataJSON().channel_overwrites;
+      return send({});
+    }
+    if (url.pathname === '/api' + channelPath + '/cleanup/') {
+      const payload = request.postDataJSON();
+      state.cleanup.push(payload);
+      if (payload.action === 'delete') return send({ deleted: payload.ids });
+      return send({
+        limit: 1,
+        token: 'review-id',
+        rows: videos.map(v => ({
+          id: v.youtube_id,
+          title: v.title,
+          bytes: 4096,
+          downloaded: 1700000000,
+          watched: true,
+          type: 'videos',
+          tracks: 'video',
+        })),
+      });
+    }
+    if (url.pathname === '/api' + channelPath + '/comments/') {
+      state.comments.push(request.postDataJSON());
+      return send({
+        channel: channel.channel_name,
+        records: 2,
+        comments: 10,
+        videos: 2,
+        token: 'comment-id',
+      });
+    }
+    if (url.pathname === '/api/refresh/') {
+      state.reindex = { query: url.search, body: request.postDataJSON() };
+      return send(state.error ? {} : { task_id: 'reindex-job' });
+    }
+    if (url.pathname !== '/api/channel/policies/') return;
+    if (url.searchParams.has('suggestion'))
+      return send({
+        channel: channel.channel_id,
+        profile: 'gaming',
+        profile_name: 'Gaming',
+        matches: [{ group: 'Gaming', reason: 'tags' }],
+      });
+    if (url.searchParams.has('channels'))
+      return send({
+        channels: [
+          channel,
+          { ...channel, channel_name: 'Music', channel_id: 'UC' + '2'.repeat(22) },
+        ],
+      });
+    if (url.searchParams.has('exclusions')) {
+      const more = !url.searchParams.has('before');
+      const id = more ? 2 : 1;
+      return send({
+        rows: [
+          {
+            id,
+            video_id: videos[id - 1].youtube_id,
+            title: videos[id - 1].title,
+            created_at: '2026-01-01',
+          },
+        ],
+        more,
+      });
+    }
+    if (request.method() === 'GET') return send(book);
+    const data = request.postDataJSON();
+    actions.push(data);
+    if (state.error) return route.fulfill({ status: 409, json: { error: state.error } });
+    switch (data.action) {
+      case 'newest':
+      case 'preview':
+      case 'retention':
+        return send({ rows, token: 'preview-id' });
+      case 'queue_newest':
+      case 'scan':
+        return send({ task_id: 'test-job' });
+      case 'restore':
+        return send({ ok: true });
+      case 'profile': {
+        const id = data.id || 'custom';
+        book.profiles[id] = { name: data.name, rules: data.rules };
+        book.originals[id] ??= book.profiles[id];
+        break;
+      }
+      case 'remove':
+        delete book.profiles[data.id];
+        delete book.originals[data.id];
+        break;
+      case 'reset':
+        book.profiles[data.id] = book.originals[data.id] ?? gaming;
+        break;
+      case 'archive':
+        book.links[data.channel] = { ...book.links[data.channel], archive: data.archive };
+        break;
+      case 'default':
+        book.retention = data.retention;
+        break;
+      case 'assign':
+        book.links[data.channel] = {
+          ...book.links[data.channel],
+          profile: data.profile,
+          overrides: data.overrides,
+        };
+        break;
+    }
+    if (!state.stale) book.revision++;
+    return send({ ...book, saved: data.action === 'profile' ? data.id || 'custom' : null });
+  });
+  page.on('dialog', dialog => (state.accept ? dialog.accept() : dialog.dismiss()));
+  const panel = page.locator('.cvp');
+  const button = name => panel.getByRole('button', { name, exact: typeof name === 'string' });
+  return { page, panel, button, state, actions };
+}
+
+test('policy profiles retain edited filters, format and schedule through duplication and reset', async t => {
+  const { page, panel, button, state, actions } = await policyPage(t);
+  await page.goto(origin + '/settings/application/');
+  const name = panel.getByLabel('Profile name');
+  await button('New').click();
+  assert.equal(await button('Create profile').isDisabled(), true);
+  await name.fill('Draft');
+  state.accept = false;
+  await button('Duplicate').click();
+  assert.equal(await name.inputValue(), 'Draft');
+  state.accept = true;
+  await button('Cancel').click();
+  await button('Duplicate').click();
+  await name.fill('Walkthroughs');
+  assert.equal(await panel.getByLabel('Newest uploads').inputValue(), '5');
+  await panel.getByLabel('Shorts', { exact: true }).uncheck();
+  await panel.getByLabel('Saved-video limit').fill('40');
+  await panel.getByLabel('Published on or after').fill('2024-02-01');
+  await button('Filters').click();
+  await panel.getByLabel(/Skip locally/).check();
+  await panel.getByLabel(/Only these indexed/).fill('Fallout');
+  await panel.getByLabel(/Include any/).fill('Quest');
+  await panel.getByLabel(/Exclude any/).fill('Trailer');
+  await panel.getByLabel('Minimum minutes').fill('5');
+  await panel.getByLabel('Maximum minutes').fill('90');
+  await button('Quality and audio').click();
+  await panel.getByRole('combobox', { name: 'Quality and audio' }).selectOption('custom');
+  await panel.getByLabel('Custom yt-dlp format').fill('bv+ba');
+  await button('Retention').click();
+  await panel.getByRole('combobox', { name: 'Keep' }).last().selectOption('count');
+  await panel.getByRole('spinbutton', { name: 'Newest saved videos' }).fill('25');
+  await panel.getByLabel('Protect unwatched videos').uncheck();
+  await button('Schedule').click();
+  await panel.getByLabel('When to download').selectOption('manual');
+  await panel.getByText(/Skip subscription scans/).waitFor();
+  await panel.getByLabel('When to download').selectOption('window');
+  await panel.getByLabel('Start', { exact: true }).fill('22:00');
+  await button('Create profile').click();
+  await button('Delete unused profile').waitFor();
+  assert.deepEqual(actions, [
+    {
+      action: 'profile',
+      revision: 7,
+      id: null,
+      name: 'Walkthroughs',
+      rules: {
+        ...state.book.base,
+        limit: 5,
+        saved_limit: 40,
+        published_from: '2024-02-01',
+        shorts: false,
+        skip_watched: true,
+        playlists: 'Fallout',
+        include: 'Quest',
+        exclude: 'Trailer',
+        minimum: 5,
+        maximum: 90,
+        format: 'bv+ba',
+        retention: { mode: 'count', value: 25, protect: false },
+        schedule: { mode: 'window', start: '22:00', end: '07:00' },
+      },
+    },
+  ]);
+  await name.fill('Renamed');
+  await button('Save profile').click();
+  await panel.getByRole('option', { name: 'Renamed' }).waitFor({ state: 'attached' });
+  await button('Reset to original').click();
+  await panel.getByRole('option', { name: 'Walkthroughs' }).waitFor({ state: 'attached' });
+  await button('Delete unused profile').click();
+  await button('Delete unused profile').waitFor({ state: 'detached' });
+  assert.equal(await name.inputValue(), 'Gaming');
+  assert.deepEqual(
+    actions.map(a => a.revision),
+    [7, 8, 9, 10],
+  );
+  await collectCoverage(page);
+});
+
+test('policy saves reject stale responses and retain the draft for retry', async t => {
+  const { page, panel, button, state, actions } = await policyPage(t);
+  await page.goto(origin + '/settings/application/');
+  await panel.getByRole('combobox', { name: 'Keep' }).selectOption('days');
+  await button('Reset to keep all').click();
+  await panel.getByRole('combobox', { name: 'Keep' }).selectOption('watched');
+  state.stale = true;
+  await button('Save default').click();
+  await panel.getByText(/Save was not verified/).waitFor();
+  state.stale = false;
+  await button('Save default').click();
+  await panel.getByText('Saved.', { exact: true }).waitFor();
+  assert.deepEqual(actions[1], {
+    action: 'default',
+    revision: 7,
+    retention: { mode: 'watched', value: 30, protect: true },
+  });
+  assert.deepEqual(actions[0], actions[1]);
+  await collectCoverage(page);
+});
+
+test('policy bulk selection only changes chosen channels and exclusions page independently', async t => {
+  const { page, panel, button, state, actions } = await policyPage(t);
+  await page.goto(origin + '/settings/application/');
+  await panel.getByText('Archive protection for multiple channels').click();
+  await panel.getByLabel('Filter channels').first().fill('test');
+  await panel.getByRole('checkbox', { name: /Test channel/ }).check();
+  state.accept = false;
+  await button('Protect selected (1)').click();
+  assert.equal(actions.length, 0);
+  state.accept = true;
+  await button('Protect selected (1)').click();
+  await button('Protect selected (0)').waitFor();
+  assert.deepEqual(actions[0], {
+    action: 'bulk_archive',
+    archive: true,
+    revision: 7,
+    channels: [channel.channel_id],
+  });
+  await panel.getByText('Assign to multiple channels').click();
+  await panel.getByRole('checkbox', { name: /Music/ }).check();
+  await button('Apply Gaming to 1 channels').click();
+  await button('Apply Gaming to 0 channels').waitFor();
+  assert.deepEqual(actions[1], {
+    action: 'apply',
+    profile: 'gaming',
+    revision: 8,
+    channels: ['UC' + '2'.repeat(22)],
+  });
+  await panel.getByText(/Do not download again/).click();
+  await button('More deletions').click();
+  await panel.locator('.cvp-result').filter({ hasText: 'First' }).getByRole('button').click();
+  await panel.getByText(/Downloads allowed again/).waitFor();
+  assert.deepEqual(actions[2], { action: 'restore', id: 1, video_id: videos[0].youtube_id });
+  assert.equal(await panel.locator('.cvp-result').count(), 1);
+  await collectCoverage(page);
+});
+
+test('channel policy previews use draft overrides and verify options after saving', async t => {
+  const { page, panel, button, state, actions } = await policyPage(t);
+  await page.goto(origin + channelPath + '/about/');
+  const save = button('Save channel settings');
+  await button('Try Gaming in draft').click();
+  assert.equal(await panel.getByLabel(/Reusable profile/).inputValue(), 'gaming');
+  await panel.getByLabel('Saved-video limit').fill('12');
+  await panel.getByText(/Pending videos reserve all/).waitFor();
+  await button('Reset profile overrides').click();
+  assert.equal(await panel.getByLabel('Saved-video limit').inputValue(), '0');
+  await button('Detach profile').click();
+  assert.equal(await save.isDisabled(), true);
+  await panel.getByLabel(/Follow only future/).check();
+  await button('Shorts only').click();
+  await button('Audio only').click();
+  await button('Scan depth').click();
+  await panel.getByLabel('Videos', { exact: true }).fill('-1');
+  assert.equal(await save.isDisabled(), true);
+  assert.equal(await button('Preview uploads').isDisabled(), true);
+  await panel.getByLabel('Videos', { exact: true }).fill('0');
+  await panel.getByLabel(/Index channel playlists/).check();
+  await button('Quality and audio').click();
+  await panel.getByLabel('SponsorBlock').selectOption('true');
+  await button('Comments').click();
+  await panel.getByLabel('Comment indexing').selectOption('custom');
+  await panel.getByLabel('Comments per video').fill('100001');
+  assert.equal(await save.isDisabled(), true);
+  await panel.getByLabel('Comments per video').fill('50');
+  await button('Preview uploads').click();
+  await button('Saved · 1').click();
+  assert.deepEqual(await panel.locator('.cvp-result span').allTextContents(), ['Old video']);
+  const overrides = { videos: false, streams: false, format: 'ba[ext=m4a][acodec^=mp4a]' };
+  assert.deepEqual(actions[0], {
+    action: 'preview',
+    channel: channel.channel_id,
+    rules: { ...state.book.base, ...overrides },
+    depths: { subscriptions_channel_size: 0 },
+    future_only: true,
+  });
+  await button('Review saved videos').click();
+  await button('New · 2').click();
+  assert.equal(actions[1].action, 'retention');
+  assert.equal('depths' in actions[1], false);
+  await save.click();
+  await panel.getByText(/Channel options could not be verified/).waitFor();
+  assert.deepEqual(actions[2], {
+    action: 'assign',
+    channel: channel.channel_id,
+    profile: '',
+    overrides,
+    comment_limit: 50,
+    future_only: true,
+    revision: 7,
+  });
+  assert.deepEqual(state.overwrites, {
+    subscriptions_channel_size: 0,
+    index_playlists: true,
+    integrate_sponsorblock: true,
+  });
+  await button('Cancel').click();
+  assert.equal(await save.isDisabled(), true);
+  await collectCoverage(page);
+});
+
+test('channel policy protects archived media and queues only reviewed titles', async t => {
+  const { page, panel, button, actions, state } = await policyPage(t);
+  await page.goto(origin + channelPath + '/about/');
+  const protection = panel.getByRole('switch', { name: /Always archive/ });
+  await protection.click();
+  await panel.getByText('Archive protection enabled.').waitFor();
+  state.accept = false;
+  await protection.click();
+  assert.equal(await protection.isChecked(), true);
+  state.accept = true;
+  await protection.click();
+  await panel.getByText('Archive protection removed.').waitFor();
+  assert.deepEqual(
+    actions.map(a => a.archive),
+    [true, false],
+  );
+  await panel.getByText('Download newest videos once').click();
+  const count = panel.getByLabel(/Newest uploads \(1 to 500/);
+  await count.fill('501');
+  assert.equal(await button('Preview newest').isDisabled(), true);
+  await count.fill('3');
+  await button('Preview newest').click();
+  await panel.getByText('Skipped titles (1)').click();
+  await panel.getByText('Old video', { exact: true }).waitFor();
+  await panel.getByRole('checkbox', { name: /First/ }).uncheck();
+  await panel.getByRole('checkbox', { name: /Second/ }).uncheck();
+  assert.equal(await button('Queue selected (0)').isDisabled(), true);
+  await panel.getByRole('checkbox', { name: /Second/ }).check();
+  state.error = 'Expired preview';
+  await button('Queue selected (1)').click();
+  await panel.getByRole('alert').waitFor();
+  state.error = '';
+  await button('Queue selected (1)').click();
+  await panel.getByText(/Queue request submitted/).waitFor();
+  assert.deepEqual(actions[2], { action: 'newest', count: 3, channel: channel.channel_id });
+  assert.deepEqual(actions[3], {
+    action: 'queue_newest',
+    token: 'preview-id',
+    ids: [videos[1].youtube_id],
+  });
+  assert.deepEqual(actions[4], actions[3]);
+  await button('Scan and queue missing videos').click();
+  await panel.getByText(/Scan requested/).waitFor();
+  assert.deepEqual(actions[5], { action: 'scan', channel: channel.channel_id });
+  await collectCoverage(page);
+});
+
+test('channel policy reindex distinguishes metadata from saved videos and requires a job', async t => {
+  const { page, state } = await policyPage(t);
+  await page.goto(origin + channelPath + '/about/');
+  state.error = 'No job';
+  await page.getByRole('button', { name: 'Reindex channel' }).click();
+  await page.getByText(/Could not confirm the request/).waitFor();
+  const body = { channel: [channel.channel_id] };
+  assert.deepEqual(state.reindex, { query: '', body });
+  state.error = '';
+  await page.getByRole('button', { name: 'Reindex saved videos' }).click();
+  await page.getByText(/Reindex requested/).waitFor();
+  assert.deepEqual(state.reindex, { query: '?extract_videos=true', body });
+  assert.match(
+    await page.getByRole('link', { name: 'View job log' }).getAttribute('href'),
+    /job=reindex-job$/,
+  );
+  await collectCoverage(page);
+});
+
+test('subscription management keeps failed submissions and makes an immediate scan optional', async t => {
+  const attempts = [];
+  const { page, update } = await libraryPage(t, (route, url) => {
+    if (url.pathname === '/api/user/account/')
+      return route.fulfill({ json: { id: 1, is_staff: true, groups: [] } });
+    if (url.pathname !== '/api/channel/') return;
+    if (route.request().method() === 'GET')
+      return route.fulfill({ json: { data: [], paginate: { last_page: 1 } } });
+    attempts.push(route.request().postDataJSON());
+    return route.fulfill({ json: attempts.length === 2 ? { task_id: 'subscription-id' } : {} });
+  });
+  await page.goto(origin + '/channel/');
+  const filter = page.getByLabel('Subscription status');
+  await update(() => filter.selectOption('true'), { show_subed_only: true });
+  await update(() => filter.selectOption('false'), { show_subed_only: false });
+  await update(() => filter.selectOption(''), { show_subed_only: null });
+  const add = page.getByRole('button', { name: 'Add channel' });
+  await add.click();
+  const ids = page.getByLabel('Subscribe to channels');
+  const input = channel.channel_id + '\n\n@another';
+  await ids.fill(input);
+  await page.getByLabel(/Scan these channels now/).check();
+  const scan = page.getByRole('button', { name: 'Subscribe and scan' });
+  await scan.click();
+  await page.getByText(/Could not confirm the request/).waitFor();
+  assert.equal(await ids.inputValue(), input);
+  await scan.click();
+  await page.getByText(/Subscription and upload scan requested/).waitFor();
+  const data = [channel.channel_id, '@another'].map(channel_id => ({
+    channel_id,
+    channel_subscribed: true,
+  }));
+  assert.deepEqual(attempts[0], { data, review: true, scan: true });
+  assert.deepEqual(attempts[1], attempts[0]);
+  await add.click();
+  await ids.fill(channel.channel_id);
+  await page.getByRole('button', { name: 'Subscribe', exact: true }).click();
+  await page.getByText(/Uploads will be checked on the next rescan/).waitFor();
+  assert.deepEqual(attempts[2], { data: data.slice(0, 1), review: true });
+  await collectCoverage(page);
+});
+
+test('channel policy cleanup requires a current preview and explicit confirmation', async t => {
+  const { page, panel, button, state } = await policyPage(t);
+  await page.goto(origin + channelPath + '/about/');
+  const cleanup = panel.locator('.cvp-cleanup');
+  await cleanup.locator('summary').click();
+  assert.equal(await button('Preview cleanup').isDisabled(), true);
+  await cleanup.getByLabel('Videos', { exact: true }).check();
+  await cleanup.getByLabel('Saved format').selectOption('video');
+  await cleanup.getByLabel(/Minimum days/).fill('60');
+  await button('Preview cleanup').click();
+  const first = cleanup.getByRole('checkbox', { name: /First/ });
+  await first.check();
+  assert.equal(await cleanup.getByRole('checkbox', { name: /Second/ }).isDisabled(), true);
+  await button('Review deletion').click();
+  await cleanup.getByRole('button', { name: 'Cancel' }).click();
+  await cleanup.getByLabel(/Keep newest/).fill('3');
+  assert.equal(await first.count(), 0);
+  assert.equal(state.cleanup.length, 1);
+  await button('Preview cleanup').click();
+  await first.check();
+  await button('Review deletion').click();
+  await button('Permanently delete 1').click();
+  await cleanup.getByText(/Deleted 1 and excluded/).waitFor();
+  assert.deepEqual(state.cleanup[1], {
+    action: 'preview',
+    types: ['videos'],
+    tracks: 'video',
+    watched_only: true,
+    days: 60,
+    keep: 3,
+  });
+  assert.deepEqual(state.cleanup[2], {
+    action: 'delete',
+    ids: [videos[0].youtube_id],
+    token: 'review-id',
+  });
+  await panel.getByRole('switch', { name: /Always archive/ }).click();
+  await panel.getByText('Archive protection enabled.').waitFor();
+  await cleanup.locator('summary').click();
+  await cleanup.getByText(/Cleanup is disabled/).waitFor();
+  assert.equal(await button('Preview cleanup').count(), 0);
+  await collectCoverage(page);
+});
+
+test('channel policy comment purge can be cancelled and stays separate from media cleanup', async t => {
+  const { page, panel, button, state } = await policyPage(t);
+  await page.goto(origin + channelPath + '/about/');
+  await button('Comments').click();
+  await button('Preview purge').click();
+  await panel
+    .getByRole('group', { name: 'Confirm comment purge' })
+    .getByRole('button', { name: 'Cancel' })
+    .click();
+  assert.deepEqual(state.comments, [{ action: 'preview' }]);
+  await button('Preview purge').click();
+  await button('Purge indexed comments').click();
+  await panel.getByText(/Removed 10 indexed comments/).waitFor();
+  assert.deepEqual(state.comments[2], { action: 'purge', token: 'comment-id' });
+  assert.deepEqual(state.cleanup, []);
+  await collectCoverage(page);
+});
