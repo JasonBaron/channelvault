@@ -33,6 +33,7 @@ export type AppSettingsConfigType = {
   application: {
     enable_snapshot: boolean;
     enable_cast: boolean;
+    update_channel?: 'auto' | 'main' | 'develop' | 'off';
   };
 };
 

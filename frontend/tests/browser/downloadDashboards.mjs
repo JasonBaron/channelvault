@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { collectCoverage } from './coverage.mjs';
@@ -16,6 +17,217 @@ export function dashboardTests({ libraryPage, origin, videos, channel }) {
     await page.goto(origin + path);
     return page;
   }
+
+  test('job history keeps interrupted steps during refresh failures and exports only matching events', async t => {
+    const job = {
+      id: 'run-1',
+      title: 'Overnight downloads',
+      status: 'failed',
+      started: '100',
+      updated: '104',
+      detail: 'Interrupted transfer',
+      event_count: '5',
+      percent: '',
+      retry: '1',
+    };
+    const events = [
+      { stage: 'start', at: 100, text: 'Started' },
+      { stage: 'interrupted', at: 101, text: 'Worker interrupted' },
+      { stage: 'retry', at: 104, text: 'Retry delayed' },
+    ];
+    let offline = false;
+    const page = await open(t, '/jobs/?job=run-1', (route, url) => {
+      if (url.pathname !== '/api/task/history/') return;
+      if (offline) return send(route, { error: 'Temporarily offline' }, 503);
+      assert.equal(url.searchParams.get('job'), 'run-1');
+      return send(route, { jobs: [job], events });
+    });
+    await page.getByText(/2 older events expired/).waitFor();
+    await button(page, 'Pause updates').click();
+    await button(page, 'Issues & retries (2)').click();
+    await button(page, 'Event log (3)').click();
+    const entries = page.getByLabel('Events, newest first').getByRole('listitem');
+    assert.match(await entries.first().innerText(), /Retry delayed/);
+    await page.getByLabel('Search this log').fill('worker');
+    assert.equal(await entries.count(), 1);
+    const exported = page.waitForEvent('download');
+    await button(page, 'Save log').click();
+    const file = await exported;
+    assert.equal(file.suggestedFilename(), 'channelvault-job-run-1.txt');
+    const text = readFileSync(await file.path(), 'utf8');
+    assert.match(text, /1 exported events/);
+    assert.match(text, /Worker interrupted/);
+    assert.doesNotMatch(text, /Retry delayed/);
+    await page.getByLabel('Search this log').fill('missing');
+    await page.getByText('No matches.').waitFor();
+    assert.ok(await button(page, 'Save log').isDisabled());
+    await page.getByLabel('Search this log').fill('');
+    offline = true;
+    await button(page, 'Resume updates').click();
+    await page.getByText(/Could not refresh job history/).waitFor();
+    assert.match(await entries.first().innerText(), /Retry delayed/);
+    await page.getByLabel('Search jobs').fill('missing');
+    await page.getByText('No matching jobs.').waitFor();
+    await collectCoverage(page);
+  });
+
+  test('queue actions distinguish unfinished attempts from retries across history pages', async t => {
+    let offline = true;
+    const items = ['unfinished', 'saved'].map((outcome, i) => ({
+      id: i + 1,
+      provider: 'youtube',
+      media_id: '11111111111',
+      channel: 'Creator',
+      title: 'Example attempt ' + i,
+      started: '2026-01-01T00:00:00Z',
+      finished: i ? '2026-01-01T00:01:00Z' : null,
+      media_size: i * 1024,
+      outcome,
+      reason: '',
+      retry: !!i,
+    }));
+    const report = {
+      window: null,
+      windows: [],
+      series: [],
+      zone: 'UTC',
+      page_size: 1,
+      summary: { attempts: 2, saved: 1, unfinished: 1, retries: 1, failed: 0, media_size: 1024 },
+    };
+    const page = await open(t, '/overview/?report=history', (route, url) => {
+      if (url.pathname !== '/api/stats/history/') return;
+      if (offline) return send(route, { error: 'Offline' }, 503);
+      const { page, outcome } = Object.fromEntries(url.searchParams);
+      const rows = outcome === 'attempts' ? items : items.filter(item => item.outcome === outcome);
+      return send(route, { ...report, items: rows.slice(+page - 1, +page) });
+    });
+    await page.getByText(/History unavailable/).waitFor();
+    offline = false;
+    await button(page, 'Refresh history').click();
+    await page.getByText('No final result', { exact: true }).waitFor();
+    assert.ok(await button(page, 'Previous').isDisabled());
+    await button(page, 'Next').click();
+    await page.getByText('Saved · Retry').waitFor();
+    assert.ok(await button(page, 'Next').isDisabled());
+    const summary = decodeURIComponent(
+      await page.getByRole('link', { name: 'Save summary' }).getAttribute('href'),
+    );
+    assert.match(summary, /Attempts: 2/);
+    assert.match(summary, /Unfinished: 1/);
+    assert.doesNotMatch(summary, /Example attempt|11111111111/);
+    await page.getByRole('button', { name: /Unfinished.*1/ }).click();
+    await page.getByText('Example attempt 0').waitFor();
+    assert.equal(await button(page, 'Next').count(), 0);
+    await page.getByRole('button', { name: /Failed.*0/ }).click();
+    await page.getByText('No matches on this page.').waitFor();
+    await collectCoverage(page);
+  });
+
+  test('queue actions verify saved quality and retain unsaved speed edits after a failed readback', async t => {
+    const downloads = {
+      format: null,
+      format_sort: null,
+      limit_speed: null,
+      limit_percent: null,
+      limit_reference_mbps: null,
+      throttledratelimit: null,
+    };
+    const writes = [];
+    const page = await open(t, '/settings/application/', (route, url, method) => {
+      if (url.pathname === '/api/channel/policies/') return send(route, {}, 503);
+      if (url.pathname !== '/api/appsettings/config/') return;
+      if (method === 'POST') {
+        const change = route.request().postDataJSON();
+        writes.push(change);
+        if (writes.length > 1) Object.assign(downloads, change.downloads);
+      }
+      return send(route, { downloads, subscriptions: {}, application: { enable_cast: false } });
+    });
+    await page.locator('#downloads summary').click();
+    const quality = page.getByLabel('Download format', { exact: true });
+    const cap = page.getByLabel('Download limit', { exact: true });
+    const save = button(page, 'Save quality and speed');
+    await quality.selectOption({ label: 'Maximum quality' });
+    await page.getByLabel('Speed unit').selectOption({ label: 'KiB/s' });
+    await cap.fill('1024');
+    await save.click();
+    await page.getByText(/verify the save/).waitFor();
+    assert.equal(await cap.inputValue(), '1024');
+    await save.click();
+    await page.getByText('Saved and verified.', { exact: true }).waitFor();
+    assert.ok(await save.isDisabled());
+    assert.deepEqual(writes[0], writes[1]);
+    assert.deepEqual(writes[1], {
+      downloads: {
+        format: 'bv*+ba/b',
+        limit_speed: 1024,
+        limit_percent: null,
+        limit_reference_mbps: null,
+      },
+    });
+    await quality.selectOption({ label: 'Audio only (AAC)' });
+    await page.locator('#downloads').getByRole('button', { name: 'Cancel', exact: true }).click();
+    assert.equal(await quality.inputValue(), 'Maximum quality');
+    assert.equal(writes.length, 2);
+    await collectCoverage(page);
+  });
+
+  test('overview disclosure buttons retain keyboard focus and preserve tab order', async t => {
+    const page = await open(t, '/overview/', () => {});
+    const videosButton = button(page, 'Download videos');
+    const channelButton = button(page, 'Download channel');
+    const focused = locator => locator.evaluate(el => el === document.activeElement);
+    await videosButton.focus();
+    await page.keyboard.press('Enter');
+    await page.getByLabel('Video links or IDs').waitFor();
+    assert.ok(await focused(videosButton));
+    await page.keyboard.press('Tab');
+    assert.ok(await focused(channelButton));
+    await page.keyboard.press('Space');
+    await page.getByLabel('YouTube channel').waitFor();
+    assert.ok(await focused(channelButton));
+    await page.keyboard.press('Tab');
+    assert.ok(await focused(page.getByLabel('YouTube channel')));
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Enter');
+    await page.getByLabel('YouTube channel').waitFor({ state: 'hidden' });
+    assert.equal(await channelButton.getAttribute('aria-expanded'), 'false');
+    await collectCoverage(page);
+  });
+
+  test('update checks use the selected channel and never start a deployment', async t => {
+    let channel = 'develop';
+    const writes = [];
+    const path = '/api/appsettings/updates/';
+    const page = await open(t, '/settings/application/', (route, url, method) => {
+      if (url.pathname === '/api/channel/policies/') return send(route, {}, 503);
+      if (method === 'POST') writes.push(url.pathname);
+      if (url.pathname === '/api/appsettings/config/' && method === 'POST') {
+        channel = route.request().postDataJSON().application.update_channel;
+        return send(route, { application: { update_channel: channel } });
+      }
+      if (url.pathname !== path) return;
+      const state = { default: 'develop', installed: 'cv-1.1-123456789abc', channel };
+      if (channel === 'off') return send(route, { ...state, state: 'off' });
+      if (channel === 'develop') return send(route, { ...state, state: 'pending' });
+      return send(route, { ...state, state: 'ready', version: 'cv-4.1-123456789abc', run: 123 });
+    });
+    await page.locator('#updates summary').click();
+    await page.getByText(/Waiting for GitHub checks/).waitFor();
+    const select = page.getByLabel('Update channel', { exact: true });
+    await select.selectOption('main');
+    await button(page, 'Check now').click();
+    const link = page.getByRole('link', { name: 'main · cv-4.1-123456789abc' });
+    assert.equal(
+      await link.getAttribute('href'),
+      'https://github.com/JasonBaron/channelvault/actions/runs/123',
+    );
+    await select.selectOption('off');
+    await page.getByText('Update checks are off.').waitFor();
+    assert.ok(await button(page, 'Check now').isDisabled());
+    assert.deepEqual(writes, ['/api/appsettings/config/', path, '/api/appsettings/config/']);
+    await collectCoverage(page);
+  });
 
   test('dashboard overview keeps quick downloads private to admins', async t => {
     const { page } = await libraryPage(t);
