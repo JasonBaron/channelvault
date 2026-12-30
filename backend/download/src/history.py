@@ -43,6 +43,10 @@ def failure_reason(message):
     text = str(message).lower()
     reasons = (
         ("private video", "Private video"),
+        ("video is private", "Private video"),
+        ("channel's members", "Membership required"),
+        ("channel’s members", "Membership required"),
+        ("membership required", "Membership required"),
         ("members-only", "Membership required"),
         ("members only", "Membership required"),
         ("join this channel", "Membership required"),

@@ -379,3 +379,65 @@ def test_duplicate_playlist_entries_write_once_and_repeat_scan_is_empty(
     assert pending.parse_url_list(status) == 1
     assert pending.parse_url_list(status) == 0
     assert catalog.writes == [("_bulk", "same")]
+
+
+@pytest.mark.parametrize("flat", [True, False])
+@pytest.mark.parametrize("kind", ["channel", "playlist"])
+def test_discovery_avoids_known_access_denials(catalog, flat, kind):
+    items = [
+        metadata("priv", availability="private"),
+        metadata("member", availability="subscriber_only"),
+        metadata("premium", availability="premium_only"),
+        {"id": "placeholder", "title": "[Private video]"},
+        metadata("visible", availability="public"),
+        metadata("unknown"),
+    ]
+    catalog.playlist.return_value.youtube_meta["entries"] = items
+    job = entry("creator", type=kind, limit=10)
+    with patch.object(queue, "get_last_channel_videos", return_value=items):
+        pending = queue.PendingList([job], auto_start=True, flat=flat)
+        assert pending.parse_url_list() == 2
+    assert [v for _, v in catalog.writes] == ["visible", "unknown"]
+    assert catalog.video.call_count == (0 if flat else 2)
+
+
+def test_playlist_membership_is_per_uploader(catalog):
+    items = [
+        metadata("allowed", availability="subscriber_only"),
+        metadata("other", channel_id="other", availability="subscriber_only"),
+        metadata("private", availability="private"),
+        metadata("unknown", channel_id=None, availability="subscriber_only"),
+    ]
+    catalog.playlist.return_value.youtube_meta["entries"] = items
+    book = {"links": {"creator": {"overrides": {"members": True}}}}
+    with patch("channel.src.policies.read_book", return_value=book) as read:
+        job = queue.PendingList([entry("series", type="playlist")], flat=True)
+        assert job.parse_url_list() == 1
+        read.assert_called_once()
+    assert [v for _, v in catalog.writes] == ["allowed"]
+    catalog.video.assert_not_called()
+
+
+def test_full_metadata_can_stop_discovery_but_not_direct_retry(catalog):
+    catalog.video.side_effect = lambda youtube_id: Mock(
+        youtube_meta=metadata(youtube_id, availability="subscriber_only")
+    )
+    playlist = entry("series", type="playlist")
+    assert queue.PendingList([playlist]).parse_url_list() == 0
+    catalog.thumbs.assert_not_called()
+    assert queue.PendingList([entry("one")]).parse_url_list() == 1
+    assert [v for _, v in catalog.writes] == ["one"]
+
+
+def test_next_scan_picks_up_membership_change(catalog):
+    catalog.playlist.return_value.youtube_meta["entries"] = [
+        metadata("member", availability="subscriber_only")
+    ]
+    scan = queue.PendingList([entry("series", type="playlist")], flat=True)
+    enabled = {"links": {"creator": {"overrides": {"members": True}}}}
+    books = [{"links": {}}, enabled, enabled]
+    with patch("channel.src.policies.read_book", side_effect=books):
+        assert scan.parse_url_list() == 0
+        assert scan.parse_url_list() == 1
+        assert scan.parse_url_list() == 0
+    assert [v for _, v in catalog.writes] == ["member"]
