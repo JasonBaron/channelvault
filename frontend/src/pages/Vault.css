@@ -103,6 +103,18 @@
   font-weight: 680;
   letter-spacing: -0.04em;
 }
+.cv-shell .cv-brand small,
+.login-page h1 small {
+  display: block;
+  font-size: 0.68em;
+  font-weight: 500;
+  line-height: 1.35;
+  letter-spacing: 0.015em;
+  color: var(--cv-muted, inherit);
+}
+.login-page h1 small {
+  font-size: 0.48em;
+}
 .cv-shell .cv-brand-row button {
   padding: 8px;
   color: var(--cv-muted);

@@ -76,12 +76,14 @@ const Login = () => {
 
   return (
     <>
-      <title>ChannelVault | Welcome</title>
+      <title>ChannelVault by JeTreL Labs | Welcome</title>
       <Colours />
       <div className="boxed-content login-page">
         <img alt="ChannelVault logo" />
-        <h1>ChannelVault</h1>
-        <h2>Your self-hosted media library</h2>
+        <h1>
+          ChannelVault <small>by JeTreL Labs</small>
+        </h1>
+        <h2>Self-hosted video archive and player</h2>
         <p className="cv-build">Build {channelVaultBuild}</p>
 
         {errorMessage !== null && (

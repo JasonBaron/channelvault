@@ -73,6 +73,155 @@ def interrupt_migration(stage, source, uuid):
         ElasticIndex(*setup._config_split(config)).rebuild_index(set())
 
 
+def exercise_resumption(drill):
+    """Resume an interrupted discovery against the real disposable stores."""
+    from channel.src import index
+    from playlist.src import discovery
+    from playlist.src.index import YoutubePlaylist
+    from task.tasks import download_pending, index_channel_playlists as task
+
+    class Interrupted(BaseException):
+        """Simulate a lost worker, bypassing ordinary task exception handling."""
+
+    def deliver(job):
+        task.push_request(id=job)
+        try:
+            task.run(drill.CHANNEL)
+        finally:
+            task.pop_request()
+
+    # Save and validate a real Beat schedule, intercept only broker delivery.
+    with patch.object(download_pending, "apply_async") as dispatch:
+        drill.seed_overnight()
+        drill.open_window()
+        assert dispatch.call_count == 2
+    drill.pending(drill.MANUAL_ONLY)
+    with patch.object(task, "apply_async") as start:
+        drill.start_discovery()
+        start.assert_called_once()
+        original = start.call_args.kwargs["task_id"]
+
+    # Limit the synthetic provider and simulated interruption to this test.
+    with (
+        patch.object(index.YtWrap, "extract"),
+        patch.object(index, "rand_sleep"),
+        patch.object(YoutubePlaylist, "get_from_youtube"),
+        patch.object(YoutubePlaylist, "get_playlist_art"),
+        patch.object(drill, "time") as clock,
+    ):
+        drill.discovery_provider()
+        clock.sleep.side_effect = Interrupted
+        try:
+            deliver(original)
+        except Interrupted:
+            drill.check_checkpoint()
+        else:
+            raise AssertionError("Missed the first durable checkpoint")
+        replacement = discovery.prepare_restart()[drill.CHANNEL]
+        assert replacement != original
+        deliver(original)  # Redelivery of the abandoned job must do nothing.
+        deliver(replacement)
+        drill.verify_discovery()
+    print("Overnight queue and interrupted discovery checks passed")
+
+
+def exercise_queue(drill):
+    """A fresh worker must see the same order and stop command."""
+    from common.src.ta_redis import RedisQueue, TaskRedis
+    from task.src.task_manager import TaskManager
+
+    queue = RedisQueue("reindex:ta_video")
+    assert queue.max_score() is None
+    queue.add_list(drill.QUEUE)
+    assert queue.get_next() == (drill.QUEUE[0], 1)
+    resumed = RedisQueue("reindex:ta_video")
+    resumed.add(drill.VIDEO)
+    assert resumed.length() == 2
+    assert resumed.max_score() == 3
+    assert resumed.get_rank(drill.VIDEO) == 1
+    assert resumed.get_all() == [drill.QUEUE[1], drill.VIDEO]
+    assert resumed.get_next() == (drill.QUEUE[1], 2)
+    resumed.clear()
+    assert queue.get_next() == (None, None)
+
+    state = TaskRedis()
+    job = "drill-stop"
+    state.set_key(job, {"status": "PENDING", "name": "manual_import"}, expire=True)
+    state.set_command(job, "STOP")
+    assert TaskManager().is_stopped(job)
+    assert TaskManager().get_pending("manual_import")[0]["command"] == "STOP"
+    state.del_task(job)
+    assert not TaskManager().get_pending("manual_import")
+
+
+def exercise_playlist_api(drill):
+    """Read actual bookmarks and verify edits cannot damage shared media."""
+    from django.contrib.auth import get_user_model
+
+    users = get_user_model().objects
+    admin = drill.session(users.get(name="drill"))
+    viewer = drill.session(users.get(name="viewer"))
+    path = "/api/playlist/PLdrill/"
+    info = admin.get(path + "?availability=1").json()
+    assert info["resume"]["seconds"] == 3
+    assert info["playlist_entries"][0]["availability"] == "saved"
+    assert "resume" not in viewer.get(path + "?availability=1").json()
+    assert "resume" not in admin.get(path).json()
+    assert admin.post(path, {}, format="json").status_code == 400
+    # Older snapshots may omit artwork. A successful write must still
+    # serialize, and the display URL must never be stored as metadata.
+    assert "playlist_thumbnail" not in drill.es(drill.PLAYLIST).get()[0]["_source"]
+    for subscribed in (True, False):
+        payload = {"playlist_subscribed": subscribed}
+        response = admin.post(path, payload, format="json")
+        assert response.status_code == 200
+        assert (
+            response.json()["playlist_thumbnail"] == "/media/thumb/playlist/PLdrill.jpg"
+        )
+        assert "playlist_thumbnail" not in drill.es(drill.PLAYLIST).get()[0]["_source"]
+        assert admin.get(path).json()["playlist_subscribed"] is subscribed
+    custom = "/api/playlist/custom/"
+    result = admin.post(custom, {"playlist_name": "Recovery"}, format="json")
+    key = result.json()["playlist_id"]
+    edit = custom + key + "/"
+    item = {"action": "create", "video_id": drill.VIDEO}
+    assert admin.post(custom + "PLdrill/", item, format="json").status_code == 400
+    assert admin.post(edit, item, format="json").status_code == 200
+    assert admin.post(edit, item, format="json").status_code == 200
+    stale = {"action": "remove", "video_id": drill.MISSING}
+    assert admin.post(edit, stale, format="json").status_code == 404
+    path = "/api/playlist/" + key + "/"
+    assert admin.post(path, payload, format="json").status_code == 400
+    entries = admin.get(path).json()["playlist_entries"]
+    assert [row["youtube_id"] for row in entries] == [drill.VIDEO]
+    item["action"] = "remove"
+    assert admin.post(edit, item, format="json").status_code == 200
+    assert not admin.get(path).json()["playlist_entries"]
+    assert admin.delete(path).status_code == 204
+    assert admin.get(path).status_code == 404
+    assert drill.checksum(drill.TRACK) == drill.checksum(drill.CLIP)
+    print("Account bookmarks, duplicate adds and stale playlist edits passed")
+
+
+def exercise_progress(drill):
+    """Changing watched state must not erase another user's progress."""
+    from common.src.ta_redis import RedisArchivist
+    from common.src.watched import WatchState
+    from stats.src import aggs
+
+    cache = RedisArchivist()
+    for user in (41, 42):
+        cache.set_message(f"{user}:progress:{drill.VIDEO}", {"position": 3})
+    cache.set_message("41:progress:other", {"position": 4})
+    WatchState(drill.VIDEO, False, 41).change()
+    assert cache.list_items("41:progress:") == [{"position": 4}]
+    assert cache.list_items("42:progress:") == [{"position": 3}]
+    assert aggs.Video().process()["type_videos"]["duration"] == 8
+    assert aggs.Playlist().process()["doc_count"] == 1
+    assert aggs.BiggestChannel("duration").process()[0]["id"] == drill.CHANNEL
+    print("Queue, account progress and library totals passed")
+
+
 def exercise_library():
     """Run the release fixture on the disposable catalog and temporary DB."""
     from django.contrib.auth import get_user_model
@@ -106,6 +255,8 @@ def exercise_library():
     with patch.multiple(
         drill,
         CACHE=cache,
+        CLOCK=cache / "drill-time",
+        DISCOVERED=cache / "discovered",
         MEDIA=media,
         FOLDER=folder,
         CLIP=cache / "fixture.mp4",
@@ -126,6 +277,10 @@ def exercise_library():
         connections.close_all()
         drill.verify_boundaries()
         print("Per-user history and playlist deletion checks passed")
+        exercise_playlist_api(drill)
+        exercise_queue(drill)
+        exercise_progress(drill)
+        exercise_resumption(drill)
 
 
 def exercise():
