@@ -6,6 +6,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
 import { processingTests } from './processing.mjs';
+import { dashboardTests } from './downloadDashboards.mjs';
 import { chromium } from 'playwright-core';
 
 const origin = 'https://cv.test';
@@ -552,6 +553,8 @@ test('failed inline playback shows a dismissible notice without server details',
 });
 
 processingTests({ libraryPage, origin });
+
+dashboardTests({ libraryPage, origin, videos, channel });
 
 async function libraryPage(t, intercept) {
   const browser = await chromium.launch({ channel: 'chrome' });

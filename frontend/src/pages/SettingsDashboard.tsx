@@ -1,3 +1,4 @@
+import OverviewDownloads from '../components/OverviewDownloads';
 import LiveStats from '../components/LiveStats';
 import MediaAudit from '../components/MediaAudit';
 import { useEffect, useState } from 'react';
@@ -117,6 +118,7 @@ function Overview() {
             </button>
           </div>
         </div>
+        {admin && <OverviewDownloads />}
         {admin && <LiveStats />}
         {!data ? (
           <p role="status">Loading library statistics…</p>

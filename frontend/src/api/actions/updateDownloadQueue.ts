@@ -29,7 +29,7 @@ const updateDownloadQueue = async (params: UpdateDownloadQueueType) => {
   if (params.force === true) searchParams.append('force', 'true');
   const endpoint = `/api/download/${searchParams.toString() ? `?${searchParams.toString()}` : ''}`;
 
-  return APIClient(endpoint, {
+  return APIClient<{ task_id: string }>(endpoint, {
     method: 'POST',
     body: { data: [...urls] },
   });
