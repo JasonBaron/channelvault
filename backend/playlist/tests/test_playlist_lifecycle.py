@@ -10,6 +10,7 @@ os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
 django.setup()
 
 
+from playlist.serializers import PlaylistSerializer  # noqa: E402
 from playlist.src import index as store  # noqa: E402
 
 
@@ -173,3 +174,19 @@ def test_repeated_add_and_sort_are_idempotent(custom, monkeypatch):
     obj.del_video("b")
     assert not obj.playlist_entries_contains("b")
     assert len(obj.json_data["playlist_entries"]) == 6
+
+
+def test_restored_playlist_artwork_fallback_is_response_only(playlist):
+    playlist.build_json()
+    source = playlist.json_data
+    source.pop("playlist_thumbnail")
+    response = PlaylistSerializer(source).data
+    assert (
+        response["playlist_thumbnail"] == "/media/thumb/playlist/PLlocal.jpg"
+    )
+    assert "playlist_thumbnail" not in source
+    source["playlist_thumbnail"] = "/media/thumb/video/saved.jpg"
+    assert (
+        PlaylistSerializer(source).data["playlist_thumbnail"]
+        == source["playlist_thumbnail"]
+    )

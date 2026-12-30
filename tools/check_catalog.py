@@ -168,12 +168,17 @@ def exercise_playlist_api(drill):
     assert "resume" not in viewer.get(path + "?availability=1").json()
     assert "resume" not in admin.get(path).json()
     assert admin.post(path, {}, format="json").status_code == 400
-    # The minimal restore fixture omits artwork. Match current imports here.
-    source = drill.es(drill.PLAYLIST).get()[0]["_source"]
-    drill.put(drill.PLAYLIST, dict(source, playlist_thumbnail=False))
+    # Older snapshots may omit artwork. A successful write must still
+    # serialize, and the display URL must never be stored as metadata.
+    assert "playlist_thumbnail" not in drill.es(drill.PLAYLIST).get()[0]["_source"]
     for subscribed in (True, False):
         payload = {"playlist_subscribed": subscribed}
-        assert admin.post(path, payload, format="json").status_code == 200
+        response = admin.post(path, payload, format="json")
+        assert response.status_code == 200
+        assert (
+            response.json()["playlist_thumbnail"] == "/media/thumb/playlist/PLdrill.jpg"
+        )
+        assert "playlist_thumbnail" not in drill.es(drill.PLAYLIST).get()[0]["_source"]
         assert admin.get(path).json()["playlist_subscribed"] is subscribed
     custom = "/api/playlist/custom/"
     result = admin.post(custom, {"playlist_name": "Recovery"}, format="json")
