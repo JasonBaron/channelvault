@@ -1,6 +1,6 @@
 # Release recovery drill
 
-The GHCR workflow runs manual and scheduled jobs independently after publishing on `develop` and `main`. A failure blocks release sign-off. It does not retract an image or change an installation. The baseline is the reviewed main digest in [the workflow](../.github/workflows/channelvault-ghcr.yml). Advance it after qualifying each new release.
+The GHCR workflow runs manual and scheduled drills alongside the packaged installer check on `develop` and `main`. If a check fails, the versioned image remains available for diagnosis and the branch tag stays on the previous build. The baseline is the reviewed main digest in [the workflow](../.github/workflows/channelvault-ghcr.yml). Advance it after qualifying each new release.
 
 ## Run it locally
 
