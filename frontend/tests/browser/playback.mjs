@@ -1484,3 +1484,243 @@ test('channel policy comment purge can be cancelled and stays separate from medi
   assert.deepEqual(state.cleanup, []);
   await collectCoverage(page);
 });
+
+test('subscription and reindex schedules verify persisted changes before reporting success', async t => {
+  const requests = [];
+  const schedules = new Map();
+  const root = '/api/task/schedule/';
+  const { page } = await libraryPage(t, (route, url) => {
+    const send = json => route.fulfill({ json });
+    if (url.pathname === '/api/user/account/') return send({ id: 1, is_staff: true, groups: [] });
+    if (url.pathname === '/api/task/notification/') return send({});
+    if (url.pathname === root) return send([...schedules.values()]);
+    if (!url.pathname.startsWith(root)) return;
+    const name = url.pathname.slice(root.length, -1);
+    const req = route.request();
+    if (req.method() === 'DELETE') {
+      schedules.delete(name);
+      return route.fulfill({ status: 204 });
+    }
+    const data = req.postDataJSON();
+    requests.push({ name, ...data });
+    // Simulate a successful HTTP response without a durable change.
+    if (requests.length > 1) schedules.set(name, { name, ...schedules.get(name), ...data });
+    return send({});
+  });
+  await page.goto(origin + '/settings/scheduling/');
+  const section = title => page.locator('details.cv-schedule').filter({ hasText: title });
+  const scans = section('Check subscriptions for new uploads');
+  await scans.locator('summary').click();
+  await scans.getByLabel('Frequency').selectOption('1,4');
+  await scans.getByLabel('Server time').fill('02:30');
+  const save = scans.getByRole('button', { name: 'Save schedule' });
+  await save.click();
+  await scans.getByText(/Could not verify the saved schedule/).waitFor();
+  await save.click();
+  await scans.locator('summary').filter({ hasText: '30 2 1,4' }).waitFor();
+  assert.deepEqual(requests[0], { name: 'update_subscribed', schedule: '30 2 1,4' });
+  assert.deepEqual(requests[1], requests[0]);
+  await scans.locator('summary').click();
+  await scans.getByLabel('Frequency').selectOption('manual');
+  await save.click();
+  await scans.locator('summary').filter({ hasText: 'Manual only' }).waitFor();
+  assert.equal(schedules.size, 0);
+  const reindex = section('Refresh older metadata');
+  await reindex.locator('summary').click();
+  await reindex.getByLabel('Frequency').selectOption('custom');
+  await reindex.getByLabel(/Minute, hour/).fill('  5  3  1,3,5  ');
+  const days = reindex.getByLabel(/Refresh after/);
+  await days.fill('-1');
+  const refresh = reindex.getByRole('button', { name: 'Save schedule' });
+  assert.equal(await refresh.isDisabled(), true);
+  await days.fill('21');
+  await refresh.click();
+  await reindex.locator('summary').filter({ hasText: '5 3 1,3,5' }).waitFor();
+  assert.deepEqual(requests[2], {
+    name: 'check_reindex',
+    schedule: '5 3 1,3,5',
+    config: { days: 21 },
+  });
+  await collectCoverage(page);
+});
+
+test('channel order policy handles stale queue revisions and clears inherited priorities', async t => {
+  const writes = [];
+  const initial = { enabled: false, default: 'newest', channels: {} };
+  const snapshot = {
+    order: initial,
+    revision: 2,
+    channels: [
+      { id: channel.channel_id, name: 'Gaming', count: 5, subscribed: true },
+      { id: 'second', name: 'Music', count: 1, errors: 1 },
+    ],
+  };
+  const { page } = await libraryPage(t, (route, url) => {
+    if (url.pathname === '/api/user/account/')
+      return route.fulfill({ json: { id: 1, is_staff: true, groups: [] } });
+    if (url.pathname !== '/api/channel/policies/') return;
+    if (url.searchParams.has('queue')) return route.fulfill({ json: snapshot });
+    const payload = route.request().postDataJSON();
+    writes.push(payload);
+    snapshot.revision++;
+    if (writes.length === 1) return route.fulfill({ status: 409, json: { error: 'conflict' } });
+    snapshot.order = payload.queue_order;
+    return route.fulfill({ json: { revision: snapshot.revision, queue_order: snapshot.order } });
+  });
+  await page.goto(origin + '/downloads/');
+  const panel = page.locator('.cv-order');
+  await panel.locator('summary').click();
+  const toggle = panel.getByRole('switch');
+  const save = panel.getByRole('button', { name: 'Save order' });
+  await toggle.click();
+  await panel.getByLabel('Find a channel').fill('gaming');
+  assert.equal(await panel.getByLabel('Music priority').count(), 0);
+  const priority = panel.getByLabel('Gaming priority');
+  await priority.selectOption('1');
+  await save.click();
+  await panel.getByText(/Channel settings changed elsewhere/).waitFor();
+  page.once('dialog', dialog => dialog.accept());
+  await panel.getByRole('button', { name: 'Reload' }).click();
+  await panel.getByRole('alert').waitFor({ state: 'detached' });
+  await panel.getByRole('switch', { checked: false }).waitFor();
+  await toggle.click();
+  await priority.selectOption('3');
+  await priority.selectOption('2');
+  await panel.getByLabel('Default by publish date').selectOption('oldest');
+  await panel.getByLabel('Gaming publish order').selectOption('newest');
+  await save.click();
+  await panel.getByText(/Saved. The current video/).waitFor();
+  assert.deepEqual(writes[1], {
+    action: 'queue_order',
+    revision: 3,
+    queue_order: {
+      enabled: true,
+      default: 'oldest',
+      channels: { [channel.channel_id]: { order: 'newest' } },
+    },
+  });
+  await priority.selectOption('1');
+  await panel.getByRole('button', { name: 'Discard changes' }).click();
+  assert.equal(await priority.inputValue(), '2');
+  assert.equal(await save.isDisabled(), true);
+  await collectCoverage(page);
+});
+
+async function inventoryPage(t) {
+  const urlRoot = '/api' + channelPath + '/inventory/';
+  const rows = ['saved', 'unqueued', 'queued', 'unqueued', 'missing_file', 'excluded'].map(
+    (state, i) => ({
+      id: String(i).repeat(11),
+      state,
+      title: 'Upload ' + i,
+      tab: 'videos',
+      watched: false,
+    }),
+  );
+  const requests = [];
+  const state = { loadFailed: false, submitFailed: false, scans: 0 };
+  const { page } = await libraryPage(t, (route, url) => {
+    const respond = (json, status = 200) => route.fulfill({ json, status });
+    if (url.pathname === '/api/user/account/')
+      return respond({ id: 1, is_staff: true, groups: [] });
+    if (!url.pathname.startsWith(urlRoot)) return;
+    if (url.pathname !== urlRoot) {
+      requests.push({
+        path: url.pathname,
+        query: Object.fromEntries(url.searchParams),
+        data: route.request().postDataJSON(),
+      });
+      return respond(state.submitFailed ? {} : { task_id: 'inventory-job' }, 202);
+    }
+    if (route.request().method() === 'POST') {
+      state.scans++;
+      return respond({ job: 'rescan' }, 202);
+    }
+    if (state.loadFailed) return respond({ error: 'Unavailable' }, 503);
+    const filter = url.searchParams.get('state');
+    const matching = rows.filter(row => !filter || row.state === filter);
+    return respond({
+      running: false,
+      failed: !state.scans,
+      job: state.scans ? 'rescan' : null,
+      snapshot: {
+        checked: '2026-01-01',
+        counts: { saved: 1, queued: 1, unqueued: 2, missing_file: 1, excluded: 1 },
+        total: 6,
+        percent: 17,
+        issues: [],
+        matches: matching.length,
+        rows: matching,
+      },
+    });
+  });
+
+  return {
+    page,
+    state,
+    requests,
+    rows,
+    urlRoot,
+    panel: page.getByRole('region', { name: 'Channel inventory' }),
+  };
+}
+
+test('channel inventory filters uploads, retries a failed load and restricts bulk queue selection', async t => {
+  const { page, state, requests, rows, panel, urlRoot } = await inventoryPage(t);
+  state.loadFailed = true;
+  await page.goto(origin + channelPath);
+  await panel.getByText('Could not load inventory.').waitFor();
+
+  state.loadFailed = false;
+  await panel.getByRole('button', { name: 'Retry' }).click();
+  await panel.getByText(/Showing the previous inventory/).waitFor();
+  await panel.locator('summary').click();
+  assert.equal(await panel.getByRole('button', { name: /Download options/ }).count(), 3);
+  await panel.getByRole('button', { name: 'Not queued 2' }).click();
+  await panel.getByText('Upload 0', { exact: true }).waitFor({ state: 'detached' });
+  await panel.getByLabel('Select Upload 1').check();
+  await panel.getByLabel('Select Upload 3').check();
+  await panel.getByRole('combobox').selectOption({ label: 'Add to queue' });
+  await panel.getByRole('button', { name: 'Apply' }).click();
+  await panel.getByRole('link', { name: 'View request' }).last().waitFor();
+  assert.deepEqual(requests, [
+    {
+      path: urlRoot + 'missing/',
+      query: { mode: 'selected', state: 'unqueued', page: '1' },
+      data: { ids: [rows[1].id, rows[3].id] },
+    },
+  ]);
+  assert.equal(await panel.getByRole('link', { name: 'View request' }).count(), 2);
+  await panel.getByRole('button', { name: 'Rescan inventory' }).click();
+  await panel.getByText(/Showing the previous inventory/).waitFor({ state: 'detached' });
+  await panel.getByText('Upload 0', { exact: true }).waitFor();
+  assert.equal(state.scans, 1);
+  await collectCoverage(page);
+});
+
+test('channel inventory keeps unconfirmed downloads available for retry', async t => {
+  const { page, state, requests, rows, panel, urlRoot } = await inventoryPage(t);
+  await page.goto(origin + channelPath);
+  await panel.locator('summary').click();
+  const open = panel.getByRole('button', { name: /Download options · Upload 2/ });
+  const dialog = panel.getByRole('dialog');
+  await open.click();
+  assert.equal(await dialog.getByText('Add to queue').count(), 0);
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'detached' });
+  assert.equal(requests.length, 0);
+  await open.click();
+  state.submitFailed = true;
+  await dialog.getByRole('button', { name: 'Download now' }).click();
+  await dialog.getByText(/Could not verify/).waitFor();
+  state.submitFailed = false;
+  await dialog.getByRole('button', { name: 'Download now' }).click();
+  await panel.getByRole('link', { name: 'View request' }).waitFor();
+  assert.deepEqual(requests[0], {
+    path: urlRoot + 'missing/' + rows[2].id + '/',
+    query: { mode: 'now', state: '', page: '1' },
+    data: { ids: [rows[2].id] },
+  });
+  assert.deepEqual(requests[0], requests[1]);
+  await collectCoverage(page);
+});
