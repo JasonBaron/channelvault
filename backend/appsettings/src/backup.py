@@ -11,6 +11,7 @@ import re
 import zipfile
 from collections import Counter
 from datetime import datetime
+from functools import partial
 
 from appsettings.src.cutover import CatalogReplacement, checked
 from appsettings.src.index_setup import ElasticIndex
@@ -18,6 +19,7 @@ from common.src.env_settings import EnvironmentSettings
 from common.src.es_connect import ElasticWrap, IndexPaginate
 from common.src.file_paths import child_path
 from common.src.helper import get_mapping, ignore_filelist
+from common.src.staging import stage_folder
 from task.models import CustomPeriodicTask
 from task.src.job_log import record
 
@@ -89,33 +91,40 @@ class ElasticBackup:
         if not self.reason:
             raise ValueError("missing backup reason in ElasticBackup")
 
-        if self.task:
-            self.task.send_progress(["Scanning your index."])
-        for index in self.index_config:
-            index_name = index["index_name"]
-            print(f"backup: export in progress for {index_name}")
-            if not self.index_exists(index_name):
-                record(self.task, "absent", index=index_name)
-                print(f"skip backup for not yet existing index {index_name}")
-                continue
-
-            self.backup_index(index_name)
-
-        if self.task:
-            self.task.send_progress(["Compress files to zip archive."])
-        record(self.task, "compress")
-        self.zip_it()
+        parent = child_path(self.CACHE_DIR, "backup")
+        with stage_folder(parent, "backup") as stage:
+            totals = self._export(stage)
+            if self.task:
+                self.task.send_progress(["Compress files to zip archive."])
+            record(self.task, "compress")
+            self.zip_it(stage, totals)
         if self.reason == "auto":
             self.rotate_backup()
 
-    def backup_index(self, index_name):
-        """export all documents of a single index"""
+    def _export(self, stage):
+        """Only this run's files can be published."""
+        totals = Counter()
+        if self.task:
+            self.task.send_progress(["Scanning your index."])
+        for index in self.index_config:
+            name = index["index_name"]
+            if not self.index_exists(name):
+                record(self.task, "absent", index=name)
+                continue
+            count = self.backup_index(name, stage)
+            if count:
+                totals[f"ta_{name}"] = count
+        return totals
+
+    def backup_index(self, index_name, stage):
+        """Export each page once into the private working directory."""
+        total = self._get_total(index_name)
         paginate_kwargs = {
             "data": {"query": {"match_all": {}}},
             "keep_source": True,
-            "callback": BackupCallback,
+            "callback": partial(BackupCallback, stage=stage),
             "task": self.task,
-            "total": self._get_total(index_name),
+            "total": total,
             "timeout": 30,
         }
 
@@ -125,46 +134,39 @@ class ElasticBackup:
         paginate = IndexPaginate(f"ta_{index_name}", **paginate_kwargs)
         record(self.task, "export", index=index_name)
         exported = paginate.get_results()
-        record(self.task, "exported", index=index_name, count=len(exported))
+        if len(exported) != total:
+            raise ValueError("Backup export count changed")
+        if len({hit["_id"] for hit in exported}) != total:
+            raise ValueError("Duplicate backup document")
+        record(self.task, "exported", index=index_name, count=total)
+        return total
 
     @staticmethod
     def _get_total(index_name):
         """get total documents in index"""
         path = f"ta_{index_name}/_count"
-        response, _ = ElasticWrap(path).get()
+        return checked(ElasticWrap(path).get())["count"]
 
-        return response.get("count")
-
-    def zip_it(self):
-        """pack it up into single zip file"""
-        file_name = f"ta_backup-{self.timestamp}-{self.reason}.zip"
-
-        to_backup = []
-        for file in os.listdir(self.BACKUP_DIR):
-            if MEMBER.fullmatch(file):
-                to_backup.append(child_path(self.CACHE_DIR, "backup", file))
-
-        backup_file = self._archive_path(file_name)
-
-        comp = zipfile.ZIP_DEFLATED
-        with zipfile.ZipFile(backup_file, "w", compression=comp) as zip_f:
-            for part in to_backup:
-                zip_f.write(part, os.path.basename(part))
-        try:
-            size = os.path.getsize(backup_file)
-        except OSError:
-            size = None
+    def zip_it(self, stage, expected):
+        """Reopen the ZIP and apply restore checks before publication."""
+        filename = f"ta_backup-{self.timestamp}-{self.reason}.zip"
+        destination = self._archive_path(filename)
+        pending = stage / "archive.zip"
+        parts = sorted(stage.glob("es_*.json"))
+        with zipfile.ZipFile(
+            pending, "x", compression=zipfile.ZIP_DEFLATED
+        ) as archive:
+            for part in parts:
+                archive.write(part, part.name)
+        with zipfile.ZipFile(pending) as archive:
+            _, totals = self._validate_archive(archive, expected)
+            if totals != expected:
+                raise ValueError("Incomplete backup export")
+        size = pending.stat().st_size
+        os.replace(pending, destination)
         record(
-            self.task,
-            "backup",
-            filename=file_name,
-            size=size,
-            count=len(to_backup),
+            self.task, "backup", filename=filename, size=size, count=len(parts)
         )
-
-        # cleanup
-        for backup_file in to_backup:
-            os.remove(backup_file)
 
     def get_all_backup_files(self):
         """build all available backup files for view"""
@@ -213,27 +215,33 @@ class ElasticBackup:
 
         return data
 
+    @staticmethod
+    def _validate_archive(archive, mappings):
+        """Read each member through its CRC before publication or restore."""
+        names = sorted(archive.namelist())
+        if (
+            not names
+            or len(names) != len(set(names))
+            or not all(MEMBER.fullmatch(name) for name in names)
+        ):
+            raise ValueError("Invalid backup contents")
+        totals = Counter()
+        for name in names:
+            with archive.open(name) as stream:
+                totals.update(
+                    index for index, _, _ in _records(stream, mappings)
+                )
+        if not totals:
+            raise ValueError("Backup contains no records")
+        return names, totals
+
     def restore(self, filename):
         """Validate before staging. Older backups can omit empty indexes."""
         mappings = {
             "ta_" + item["index_name"]: item for item in self.index_config
         }
         with zipfile.ZipFile(self._archive_path(filename)) as archive:
-            names = sorted(archive.namelist())
-            if (
-                not names
-                or len(names) != len(set(names))
-                or not all(MEMBER.fullmatch(name) for name in names)
-            ):
-                raise ValueError("Invalid backup contents")
-            totals = Counter()
-            for name in names:
-                with archive.open(name) as stream:
-                    totals.update(
-                        index for index, _, _ in _records(stream, mappings)
-                    )
-            if not totals:
-                raise ValueError("Backup contains no records")
+            names, totals = self._validate_archive(archive, mappings)
             with CatalogReplacement(totals).exclusive() as change:
                 for name in totals:
                     item = mappings[name]
@@ -272,10 +280,15 @@ class ElasticBackup:
     @staticmethod
     def index_exists(index_name):
         """check if index already exists to skip"""
-        _, status_code = ElasticWrap(f"ta_{index_name}").get()
-        exists = status_code == 200
-
-        return exists
+        response, status = ElasticWrap(f"ta_{index_name}").get()
+        if (
+            status == 404
+            and response.get("error", {}).get("type")
+            == "index_not_found_exception"
+        ):
+            return False
+        checked((response, status))
+        return True
 
     def rotate_backup(self):
         """delete old backups if needed"""
@@ -318,12 +331,12 @@ class ElasticBackup:
 class BackupCallback:
     """handle backup ndjson writer as callback for IndexPaginate"""
 
-    def __init__(self, source, index_name, counter=0):
+    def __init__(self, source, index_name, counter=0, *, stage):
         self.source = source
         self.index_name = index_name
         self.counter = counter
         self.timestamp = datetime.now().strftime("%Y%m%d")
-        self.cache_dir = EnvironmentSettings.CACHE_DIR
+        self.stage = stage
 
     def run(self):
         """run the junk task"""
@@ -350,8 +363,8 @@ class BackupCallback:
 
     def _write_es_json(self, file_content):
         """write nd-json file for es _bulk API to disk"""
-        index = self.index_name.lstrip("ta_")
+        index = self.index_name.removeprefix("ta_")
         file_name = f"es_{index}-{self.timestamp}-{self.counter}.json"
-        file_path = child_path(self.cache_dir, "backup", file_name)
-        with open(file_path, "a+", encoding="utf-8") as f:
+        file_path = child_path(self.stage, file_name)
+        with open(file_path, "x", encoding="utf-8") as f:
             f.write(file_content)

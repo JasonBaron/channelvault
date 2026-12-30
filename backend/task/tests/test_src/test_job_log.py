@@ -193,7 +193,13 @@ def test_backup_stages(tmp_path):
         patch("appsettings.src.backup.IndexPaginate") as pager,
     ):
         backup.task = MagicMock()
-        pager.return_value.get_results.return_value = [{}]
+
+        def export_page():
+            docs = [{"_id": "new", "_index": "ta_video_v1", "_source": {}}]
+            pager.call_args.kwargs["callback"](docs, "ta_video").run()
+            return docs
+
+        pager.return_value.get_results.side_effect = export_page
         backup.backup_all_indexes()
     assert [c.args[1] for c in capture.call_args_list] == [
         "export",
@@ -205,7 +211,10 @@ def test_backup_stages(tmp_path):
     path = tmp_path / "backup" / archive["filename"]
     assert archive["size"] == path.stat().st_size
     with ZipFile(path) as zip_file:
-        assert zip_file.namelist() == ["es_video_1.json"]
+        [member] = zip_file.namelist()
+        assert member.startswith("es_video-") and member.endswith("-0.json")
+        assert b'"_id": "new"' in zip_file.read(member)
+    assert (tmp_path / "backup/es_video_1.json").read_text() == "test"
 
 
 def test_pacing():

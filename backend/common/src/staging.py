@@ -16,6 +16,7 @@ from common.src.file_paths import child_path, media_id
 _LOG = logging.getLogger(__name__)
 _FILES = {"embed", "archive"}
 _FOLDERS = {
+    "backup": {"archive.zip"},
     "audio": {"audio.m4a", "audio.opus"},
     "cut": {"sample.mp4", "output.mp4", "score.json"},
     "import": {"converted.mp4"},
@@ -74,8 +75,8 @@ def validate(kind, path):
     cache = Path(Env.CACHE_DIR).resolve()
     if kind in ("audio", "cut"):
         parent = cache
-    elif kind == "import":
-        parent = child_path(cache, "import")
+    elif kind in ("import", "backup"):
+        parent = child_path(cache, kind)
     elif kind == "embed" and path.parent == cache / "download":
         parent = child_path(cache, "download")
     elif kind in _FILES:
@@ -88,6 +89,14 @@ def validate(kind, path):
 
 def regular(info):
     return stat.S_ISREG(info.st_mode) and info.st_nlink == 1
+
+
+def known_file(kind, name):
+    if kind == "backup" and re.fullmatch(
+        r"es_[A-Za-z0-9_-]+-[0-9]{8}-[0-9]+\.json", name
+    ):
+        return True
+    return name in _FOLDERS[kind]
 
 
 def discard(kind, path, device, inode):
@@ -105,7 +114,7 @@ def discard(kind, path, device, inode):
         raise ValueError("Unsafe staging object")
     children = list(path.iterdir())
     if any(
-        p.name not in _FOLDERS[kind] or not regular(p.lstat())
+        not known_file(kind, p.name) or not regular(p.lstat())
         for p in children
     ):
         raise ValueError("Unrecognized contents")
