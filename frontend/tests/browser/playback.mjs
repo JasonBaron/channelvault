@@ -606,6 +606,14 @@ test('user settings round trip and failed save preserve the previous value', asy
   });
   await page.goto(origin + '/settings/user/');
   const size = page.getByLabel('Archive view page size');
+  // Base copies the loader result into the store after the first render.
+  // Wait for the account value instead of reading the initial page size of 12.
+  const waitForPageSize = expected =>
+    page.waitForFunction(
+      value => document.querySelector('#id_page_size')?.value === value,
+      expected,
+    );
+  await waitForPageSize('20');
   await size.fill('36');
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   assert.equal(await size.inputValue(), '20');
@@ -622,6 +630,8 @@ test('user settings round trip and failed save preserve the previous value', asy
   await update(() => units.selectOption('metric'), { file_size_unit: 'metric' });
   await collectCoverage(page);
   await page.reload();
+  assert.equal(settings.page_size, 48);
+  await waitForPageSize('48');
   assert.equal(await size.inputValue(), '48');
   assert.equal(await page.getByLabel('Show help text').isChecked(), false);
   assert.equal(await units.inputValue(), 'metric');
