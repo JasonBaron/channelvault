@@ -183,17 +183,19 @@ def test_host_origins():
         "https://archive.example:8443  http://localhost:8000"
     )
     assert hosts[-2:] == ["archive.example", "localhost"]
-    assert "https://archive.example:8443" in origins
-    assert "http://localhost:8000" in origins
-    assert "http://archive.example:8443" not in origins
-    assert "http://archive.example" not in origins
+    assert origins == [
+        "http://localhost",
+        "http://tubearchivist",
+        "https://archive.example:8443",
+        "http://localhost:8000",
+    ]
 
 
 def test_legacy_host_origin():
     """A bare local address remains compatible with existing installations."""
     hosts, origins = ta_host_parser("nas.local")
-    assert "nas.local" in hosts
-    assert "http://nas.local" in origins
+    assert hosts[-1] == "nas.local"
+    assert origins[-1] == "http://nas.local"
 
 
 def test_media_listing_skips_system_files():
