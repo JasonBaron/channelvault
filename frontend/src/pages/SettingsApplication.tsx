@@ -1,3 +1,4 @@
+import UpdateSettings from '../components/UpdateSettings';
 import { loadFailed, saveFailed } from '../stores/RequestNotice';
 import PerformanceSettings from '../components/PerformanceSettings';
 import { useLocation } from 'react-router-dom';
@@ -214,6 +215,7 @@ const SettingsApplication = () => {
         </div>
         {appSettingsConfig && (
           <div className="cv-options">
+            <UpdateSettings initial={appSettingsConfig.application?.update_channel || 'auto'} />
             <PerformanceSettings />
             <details className="info-box-item" id="subscriptions">
               <summary>

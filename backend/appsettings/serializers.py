@@ -122,6 +122,9 @@ class AppConfigAppSerializer(
 
     enable_snapshot = serializers.BooleanField()
     enable_cast = serializers.BooleanField()
+    update_channel = serializers.ChoiceField(
+        choices=("auto", "main", "develop", "off"), required=False
+    )
 
 
 class AppConfigSerializer(ValidateUnknownFieldsMixin, serializers.Serializer):

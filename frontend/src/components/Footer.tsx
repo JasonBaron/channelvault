@@ -1,3 +1,5 @@
+import { UpdateNotice } from './UpdateSettings';
+import useIsAdmin from '../functions/useIsAdmin';
 import { Link } from 'react-router-dom';
 import { channelVaultBuild } from '../configuration/build';
 import Routes from '../configuration/routes/RouteList';
@@ -8,7 +10,7 @@ const Footer = () => {
   const currentYear = new Date().getFullYear();
   const { auth } = useAuthStore();
   const version = auth?.version;
-  const taUpdate = auth?.ta_update;
+  const isAdmin = useIsAdmin();
 
   return (
     <div className="footer">
@@ -16,22 +18,7 @@ const Footer = () => {
         <span>© 2021 - {currentYear} </span>
         <span className="cv-build">ChannelVault {channelVaultBuild}</span>{' '}
         <span>· Based on Tube Archivist {version} </span>
-        {taUpdate?.version && (
-          <>
-            <span className="danger-zone">
-              Upstream Tube Archivist {taUpdate.version} available
-              {taUpdate.is_breaking && <span className="danger-zone">Breaking Changes!</span>}
-            </span>{' '}
-            <span>
-              <a
-                href={`https://github.com/tubearchivist/tubearchivist/releases/tag/${taUpdate.version}`}
-                target="_blank"
-              >
-                Upstream Release
-              </a>
-            </span>
-          </>
-        )}
+        {isAdmin && <UpdateNotice />}
         <span className="cv-footer-links">
           <Link to={Routes.About}>About</Link> ·{' '}
           <a href="https://github.com/JasonBaron/channelvault" target="_blank" rel="noreferrer">

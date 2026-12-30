@@ -9,10 +9,10 @@ Functionality:
 from uuid import uuid4
 
 from appsettings.src.backup import ElasticBackup
-from appsettings.src.config import ReleaseVersion
 from appsettings.src.filesystem import Scanner
 from appsettings.src.manual import ImportFolderScanner
 from appsettings.src.reindex import Reindex, ReindexManual, ReindexPopulate
+from appsettings.src.updates import update_status
 from celery import Task, shared_task
 from celery.signals import task_revoked
 from channel.src import coverage
@@ -601,4 +601,4 @@ def index_channel_playlists(self, channel_id):
 @shared_task(name="version_check")
 def version_check():
     """check for new updates"""
-    ReleaseVersion().check()
+    update_status(refresh=True)

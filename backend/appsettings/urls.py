@@ -2,9 +2,11 @@
 
 from appsettings import views, views_mb
 from appsettings.features import FeatureFlagsView
+from appsettings.updates import UpdateView
 from django.urls import path
 
 urlpatterns = [
+    path("updates/", UpdateView.as_view(), name="api-updates"),
     path("features/", FeatureFlagsView.as_view(), name="api-features"),
     path(
         "speed-test/",

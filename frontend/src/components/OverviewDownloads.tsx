@@ -146,7 +146,6 @@ export default function OverviewDownloads() {
               <label htmlFor="overview-videos">Video links or IDs</label>
               <textarea
                 key="videos"
-                autoFocus
                 id="overview-videos"
                 rows={2}
                 required
@@ -165,7 +164,6 @@ export default function OverviewDownloads() {
               <label htmlFor="overview-channel">YouTube channel</label>
               <input
                 key="channel"
-                autoFocus
                 id="overview-channel"
                 required
                 disabled={busy}
