@@ -275,6 +275,10 @@ class VideoDownloader(DownloaderBase):
             record(self.task, "saved", item=youtube_id)
         self._notify(video_data, "Saved to library", "saved")
         self._delete_from_pending(youtube_id)
+        if os.getenv("CV_PLEX_PUSH"):
+            from playlist.src.plex_push import queue_push
+
+            queue_push()
         return True
 
     def _window_closed(self, cid):

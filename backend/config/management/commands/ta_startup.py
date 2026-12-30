@@ -62,7 +62,7 @@ class Command(BaseCommand):
         self._init_app_config()
         self._snapshot_check()
         self._create_default_schedules()
-        if os.getenv("CV_PLEX_PULL") == "1":
+        if os.getenv("CV_PLEX_PULL") == "1" or os.getenv("CV_PLEX_PUSH"):
             from stats.src.processing import wake
 
             wake()
