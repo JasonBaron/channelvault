@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+# Run a freshly packaged kit on a disposable Docker host. Never use existing data.
+set -euo pipefail
+umask 077
+if [[ $# != 3 || ! $2 =~ ^sha256:[0-9a-f]{64}$ || ! $3 =~ ^[0-9a-f]{40}$ ]]; then
+  echo "Usage: bash tools/check-clean-install.sh KIT_DIRECTORY DIGEST REVISION" >&2
+  exit 2
+fi
+kit=$(cd "$1" && pwd)
+image="ghcr.io/jasonbaron/channelvault@$2"
+revision=$3
+work=$(mktemp -d)
+unset COMPOSE_FILE COMPOSE_ENV_FILES COMPOSE_PROFILES CHANNELVAULT_IMAGE CHANNELVAULT_MEDIA
+unset CHANNELVAULT_PULL_POLICY CHANNELVAULT_BIND CHANNELVAULT_PORT TA_HOST TA_USERNAME
+export COMPOSE_PROJECT_NAME
+COMPOSE_PROJECT_NAME="cvclean$(openssl rand -hex 8)"
+started=false
+cleanup() {
+  if [[ $started == true ]]; then
+    docker compose down --volumes --timeout 75 || return 1
+  fi
+  rm -rf -- "$work"
+}
+trap cleanup EXIT
+cd "$work"
+cp "$kit"/{channelvault-install.tar.gz,SHA256SUMS} .
+if command -v sha256sum >/dev/null; then
+  sha256sum -c SHA256SUMS
+else
+  shasum -a 256 -c SHA256SUMS
+fi
+tar -xzf channelvault-install.tar.gz
+bash channelvault-install/deploy.sh init trial
+cd trial
+docker compose config --format json | jq -e --arg image "$image" '
+  .services.tubearchivist.image == $image and
+  .services.tubearchivist.ports[0].host_ip == "127.0.0.1" and
+  .services.tubearchivist.ports[0].published == "8000" and
+  (all(.services[].volumes[]; .type == "volume")) and
+  (all(.volumes[]; .external != true))' >/dev/null
+if [[ $(uname) == Linux && $(id -u) != 1000 ]]; then
+  sudo -n chown 1000:0 secrets/elastic_password
+fi
+
+app() { docker compose exec -T tubearchivist "$@"; }
+verify_install() {
+  local container
+  container=$(docker compose ps -q tubearchivist)
+  test "$(docker inspect --format '{{.Config.Image}}' "$container")" = "$image"
+  test "$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$container")" = "$revision"
+  curl -4fsS --max-time 10 --retry 12 --retry-connrefused --retry-delay 5 \
+    http://localhost:8000/api/ready/ | jq -e 'length > 0 and all(.[]; . == true)' >/dev/null
+  app python manage.py migrate --check
+  python3 - <<'PY'
+from http.client import HTTPConnection
+from http.cookies import SimpleCookie
+from pathlib import Path
+import json
+
+client = HTTPConnection("localhost", 8000, timeout=10)
+media = "/media/stream/UC" + "a" * 22 + "/" + "b" * 11 + ".mp4"
+headers = {"Range": "bytes=2-5"}
+
+def request(method, path, status, body=None):
+    client.request(method, path, body, headers)
+    response = client.getresponse()
+    data = response.read()
+    if response.status != status:
+        raise SystemExit(f"{method} {path} returned {response.status}, expected {status}")
+    return response, data
+
+request("GET", media, 403)
+password = Path("secrets/admin_password").read_text().strip()
+headers = {"Content-Type": "application/json"}
+login, _ = request("POST", "/api/user/login/", 204,
+                   json.dumps({"username": "admin", "password": password}))
+cookies = SimpleCookie()
+for name, value in login.getheaders():
+    if name.lower() == "set-cookie":
+        cookies.load(value)
+headers = {"Cookie": cookies.output(header="", attrs=[], sep="; ").strip()}
+_, data = request("GET", "/api/user/account/", 200)
+if json.loads(data).get("is_superuser") is not True:
+    raise SystemExit("Expected the generated administrator account")
+headers["Range"] = "bytes=2-5"
+response, data = request("GET", media, 206)
+if data != b"2345" or response.getheader("Content-Range") != "bytes 2-5/10":
+    raise SystemExit("Unexpected media range")
+PY
+}
+
+started=true
+docker compose up -d --wait --wait-timeout 300
+app python - <<'PY'
+from pathlib import Path
+folder = Path("/youtube") / ("UC" + "a" * 22)
+folder.mkdir()
+(folder / ("b" * 11 + ".mp4")).write_bytes(b"0123456789")
+PY
+verify_install
+app python manage.py protect_credentials --init-key
+app sha256sum /cache/.channelvault-signing-key /cache/.channelvault-credentials/key > "$work/key-checks"
+docker compose up -d --no-deps --force-recreate --wait --wait-timeout 300 tubearchivist
+app sha256sum --check --status < "$work/key-checks"
+verify_install
+app python manage.py protect_credentials
+echo "Clean install and recreation passed for $image at $revision"
