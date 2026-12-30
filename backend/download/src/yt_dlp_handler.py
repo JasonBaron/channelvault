@@ -254,6 +254,9 @@ class VideoDownloader(DownloaderBase):
             if not success:
                 if single:
                     self.task.request.cv_failure = self.failure
+                else:
+                    # Search can lag a queue write. Never spin on a failed ID.
+                    self.skipped_ids.add(youtube_id)
                 attempt.finish(reason=self.failure)
                 record(self.task, "miss", item=youtube_id, reason=self.failure)
                 return False
@@ -459,7 +462,7 @@ class VideoDownloader(DownloaderBase):
         success, message = YtWrap(obs, self.config).download(youtube_id)
         if not success:
             self.failure = failure_reason(message)
-            self._handle_error(youtube_id, message)
+            self._handle_error(youtube_id, message, self.failure)
 
         if self.obs["writethumbnail"]:
             # webp files don't get cleaned up automatically
@@ -472,10 +475,14 @@ class VideoDownloader(DownloaderBase):
         return success
 
     @staticmethod
-    def _handle_error(youtube_id, message):
-        """store error message"""
-        data = {"doc": {"message": message}}
-        _, _ = ElasticWrap(f"ta_download/_update/{youtube_id}").post(data=data)
+    def _handle_error(youtube_id, message, reason):
+        """Hold access failures for an explicit retry after access changes."""
+        doc = {"message": message}
+        path = f"ta_download/_update/{youtube_id}"
+        if reason in ("Private video", "Membership required"):
+            doc = {"message": reason, "auto_start": False}
+            path += "?refresh=wait_for"
+        ElasticWrap(path).post(data={"doc": doc})
 
     def move_to_archive(self, vid_dict):
         """move downloaded video from cache to archive"""

@@ -10,7 +10,7 @@ from functools import partial
 from zoneinfo import ZoneInfo
 
 from appsettings.src.config import AppConfig
-from channel.src import admission
+from channel.src import admission, policies
 from channel.src.index import YoutubeChannel
 from channel.src.remote_query import get_last_channel_videos
 from common.src.env_settings import EnvironmentSettings
@@ -128,12 +128,14 @@ class PendingList(PendingIndex):
         self.force = force
         self.missing_videos: list[dict] = []
         self.added = 0
+        self._access_book = None
         self.channel_scan = False
         self.excluded = set()
 
     def parse_url_list(self, status="pending") -> int:
         """extract youtube ids from list"""
         self.added = 0
+        self._access_book = None
         self.get_download()
         # Re-download can replace a library copy, never a live queue row.
         self.queued_ids = self.to_skip.copy()
@@ -232,10 +234,11 @@ class PendingList(PendingIndex):
 
     def _group_policies(self):
         """Merge enabled tabs before counting the newest matches."""
-        from channel.src.policies import assigned, read_book, scan_rules
+        from channel.src.policies import assigned, scan_rules
         from channel.src.selection import catalog
 
-        book = read_book()
+        book = policies.read_book()
+        self._access_book = book
         self.policy_groups = {}
         jobs = []
         for entry in self.youtube_ids:
@@ -397,12 +400,30 @@ class PendingList(PendingIndex):
                 total=total,
             )
 
+    def _restricted(self, item, fallback=None):
+        """Apply uploader access policy to discovery, never a direct retry."""
+        access = item.get("availability")
+        if access == "private":
+            return True
+        if not access and item.get("title") == "[Private video]":
+            return not item.get("channel_id")
+        if access not in ("subscriber_only", "premium_only"):
+            return False
+        uploader = item.get("channel_id") or fallback
+        if not uploader:
+            return True
+        if self._access_book is None:
+            self._access_book = policies.read_book()
+        return not policies.effective(self._access_book, uploader)["members"]
+
     def _parse_channel_video(
         self, video_data, vid_type, channel_json
     ) -> dict | None:
         """parse video of channel"""
         video_id = video_data["id"]
-        if video_id in self.to_skip:
+        if video_id in self.to_skip or self._restricted(
+            video_data, channel_json["channel_id"]
+        ):
             return None
 
         # fallback
@@ -421,7 +442,7 @@ class PendingList(PendingIndex):
                 video_data=video_data,
             )
         else:
-            to_add = self._parse_video(video_id, vid_type)
+            to_add = self._parse_video(video_id, vid_type, discovery=True)
 
         return to_add
 
@@ -441,11 +462,10 @@ class PendingList(PendingIndex):
         total = len(video_results)
         for idx, video_data in enumerate(video_results, start=1):
             video_id = video_data["id"]
-            if video_id in self.to_skip:
-                continue
-
             if self.task and self.task.is_stopped():
                 break
+            if video_id in self.to_skip or self._restricted(video_data):
+                continue
 
             # A playlist owner is not necessarily the video's uploader.
             if self.flat and video_data.get("channel_id"):
@@ -454,7 +474,9 @@ class PendingList(PendingIndex):
 
                 to_add = self._parse_entry(video_id, video_data)
             else:
-                to_add = self._parse_video(video_id, vid_type=None)
+                to_add = self._parse_video(
+                    video_id, vid_type=None, discovery=True
+                )
 
             if not to_add:
                 continue
@@ -467,7 +489,9 @@ class PendingList(PendingIndex):
                 total=total,
             )
 
-    def _parse_video(self, url: str, vid_type) -> dict | None:
+    def _parse_video(
+        self, url: str, vid_type, *, discovery=False
+    ) -> dict | None:
         """parse video when not flat, fetch from YT"""
         video = YoutubeVideo(youtube_id=url)
         video.get_from_youtube()
@@ -497,6 +521,9 @@ class PendingList(PendingIndex):
                     ],
                     level="error",
                 )
+            return None
+
+        if discovery and self._restricted(video.youtube_meta):
             return None
 
         video.youtube_meta["vid_type"] = vid_type
