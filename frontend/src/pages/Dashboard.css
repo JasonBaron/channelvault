@@ -485,6 +485,10 @@
 .overview-downloads {
   margin-bottom: 16px;
 }
+.overview-downloads .dash-controls {
+  flex-wrap: wrap;
+  gap: 8px;
+}
 .cv-dashboard .overview-downloads button {
   display: inline-flex;
   align-items: center;
