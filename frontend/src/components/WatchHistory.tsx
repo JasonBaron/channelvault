@@ -32,7 +32,11 @@ function HistoryPage({
     void APIClient<History>(`/api/video/history/?page=${page}&partial=${partial}`, {
       signal: controller.signal,
     })
-      .then(result => setHistory(result.data ?? null))
+      .then(({ status, data }) => {
+        if (controller.signal.aborted) return;
+        const valid = status === 200 && Array.isArray(data?.items);
+        setHistory(valid ? data : null);
+      })
       .catch(() => {
         if (!controller.signal.aborted) setHistory(null);
       });
