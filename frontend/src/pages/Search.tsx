@@ -137,7 +137,6 @@ const Search = () => {
         <h1>Search</h1>
         <div role="search" className="cv-find-box">
           <input
-            autoFocus
             aria-label="Search library"
             type="search"
             autoComplete="off"

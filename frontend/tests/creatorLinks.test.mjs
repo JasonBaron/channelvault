@@ -78,3 +78,13 @@ test('Store labels handle whitespace, arrows and trailing punctuation', () => {
   assert.equal(creatorLinks('Merchandise link → ' + url + '...!')[0].href, url);
   assert.deepEqual(creatorLinks('Shop news ' + url), []);
 });
+
+test('parentheses around creator links preserve the destination and internal parentheses', () => {
+  const url = 'https://ko-fi.com/creator';
+  const shop = 'https://shop.example/product(blue)';
+  assert.deepEqual(
+    creatorLinks('(' + url + '). (' + shop + ')').map(item => item.href),
+    [url, shop],
+  );
+  assert.equal(creatorLinks('(' + url)[0].href, url);
+});

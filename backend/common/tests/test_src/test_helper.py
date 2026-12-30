@@ -5,11 +5,20 @@ from unittest.mock import ANY, patch
 import pytest
 import requests
 from common.src.helper import (
+    calc_is_watched,
+    check_stylesheet,
     date_parser,
+    get_channel_overwrites,
+    get_channels,
+    get_duration_sec,
     get_duration_str,
     get_mapping,
+    get_playlists,
+    ignore_filelist,
+    is_missing,
     is_shorts,
     randomizor,
+    ta_host_parser,
     time_parser,
 )
 
@@ -141,3 +150,123 @@ def test_get_duration_str():
     assert get_duration_str(500000) == "5d 18h 53m 20s"
     assert get_duration_str(5000000) == "57d 20h 53m 20s"
     assert get_duration_str(50000000) == "1y 213d 16h 53m 20s"
+
+
+@pytest.mark.parametrize(
+    "duration, threshold", [(30, 15), (60, 54), (900, 810), (3600, 3420)]
+)
+def test_watched_threshold(duration, threshold):
+    """Count a view at the boundary, never one second early."""
+    assert not calc_is_watched(duration, threshold - 1)
+    assert calc_is_watched(duration, threshold)
+
+
+@pytest.mark.parametrize("duration", [0, -1])
+def test_unknown_duration_stays_unwatched(duration):
+    """Playback progress alone cannot confirm completion."""
+    assert not calc_is_watched(duration, 20)
+
+
+@pytest.mark.parametrize("output, expected", [(b"N/A\n", 0), (b"90.9\n", 90)])
+def test_duration_probe(output, expected):
+    """Keep a path with spaces intact and handle unknown duration."""
+    with patch("common.src.helper.subprocess.run") as probe:
+        probe.return_value.stdout = output
+        assert get_duration_sec("clip one.mp4") == expected
+        assert probe.call_args.args[0][-1] == "clip one.mp4"
+        assert probe.call_args.kwargs["check"]
+
+
+def test_host_origins():
+    """An explicit HTTPS origin retains its port without adding HTTP."""
+    hosts, origins = ta_host_parser(
+        "https://archive.example:8443  http://localhost:8000"
+    )
+    assert hosts[-2:] == ["archive.example", "localhost"]
+    assert origins == [
+        "http://localhost",
+        "http://tubearchivist",
+        "https://archive.example:8443",
+        "http://localhost:8000",
+    ]
+
+
+def test_legacy_host_origin():
+    """A bare local address remains compatible with existing installations."""
+    hosts, origins = ta_host_parser("nas.local")
+    assert hosts[-1] == "nas.local"
+    assert origins[-1] == "http://nas.local"
+
+
+def test_media_listing_skips_system_files():
+    """Preserve visible media order and skip hidden staging files."""
+    entries = ["b.mp4", ".stage", "@eaDir", "Temporary Items", "a.mp4"]
+    assert ignore_filelist(entries) == ["b.mp4", "a.mp4"]
+
+
+def test_stylesheet_fallback():
+    """Accept bundled themes and reject paths outside the set."""
+    assert check_stylesheet("midnight.css") == "midnight.css"
+    assert check_stylesheet("../theme.css") == "dark.css"
+
+
+@patch("common.src.helper.IndexPaginate")
+def test_missing_skips_queued_and_saved_in_order(index):
+    """Keep discovery order across both stores."""
+    index.return_value.get_results.return_value = [
+        {"youtube_id": "saved"},
+        {"youtube_id": "queued"},
+    ]
+    ids = ["queued", "b", "saved", "a"]
+    assert is_missing(ids) == ["b", "a"]
+    index.assert_called_once_with(
+        "ta_video,ta_download",
+        data={
+            "query": {"terms": {"youtube_id": ids}},
+            "_source": ["youtube_id"],
+        },
+    )
+    index.return_value.get_results.return_value = []
+    assert is_missing("single") == ["single"]
+
+
+@patch("common.src.helper.IndexPaginate")
+def test_channel_overwrite_mapping(index):
+    """Keep each override with its channel."""
+    index.return_value.get_results.return_value = [
+        {"channel_id": "a", "channel_overwrites": {"limit": 3}},
+        {"channel_id": "b", "channel_overwrites": {}},
+    ]
+    assert get_channel_overwrites() == {"a": {"limit": 3}, "b": {}}
+
+
+@patch("common.src.helper.IndexPaginate")
+def test_discovery_filters(index):
+    """Discovery only includes active playlists, even outside subscriptions."""
+    get_playlists(False)
+    active = {"term": {"playlist_active": {"value": True}}}
+    name, filters = index.call_args.args
+    assert name == "ta_playlist"
+    assert filters["query"]["bool"]["must"] == [active]
+    assert "_source" not in filters
+    get_playlists(True, ["playlist_id"])
+    filters = index.call_args.args[1]
+    assert filters["_source"] == ["playlist_id"]
+    assert filters["query"]["bool"]["must"] == [
+        active,
+        {"term": {"playlist_subscribed": {"value": True}}},
+    ]
+
+
+@patch("common.src.helper.IndexPaginate")
+def test_channel_filters(index):
+    """Only the subscription scan should filter out other channels."""
+    get_channels(False)
+    assert index.call_args.args[1]["query"] == {"match_all": {}}
+    get_channels(True, ["channel_id"])
+    name, filters = index.call_args.args
+    assert name == "ta_channel"
+    assert filters["_source"] == ["channel_id"]
+    assert filters["query"] == {
+        "term": {"channel_subscribed": {"value": True}}
+    }

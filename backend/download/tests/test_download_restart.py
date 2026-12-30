@@ -416,3 +416,249 @@ def test_startup_republishes_both_jobs_after_initialization(
         "queue",
         "scan",
     ]
+
+
+def test_restart_rejects_changed_queue_snapshot(startup):
+    """A new API request between the startup read and write must survive."""
+    run = manual()
+    startup[1].get_single.side_effect = lambda job: {
+        "status": DownloadRun().request("new")
+    }
+    with pytest.raises(RuntimeError, match="changed during startup"):
+        DownloadRun.prepare_restart()
+    assert run.positions() == {"second": 1, "third": 2, "new": 3}
+
+
+def test_stale_worker_cannot_consume_or_suspend_recovered_queue(startup):
+    old = manual()
+    state = DownloadRun.prepare_restart()
+    with pytest.raises(RuntimeError, match="lost ownership"):
+        old.take(close=True)
+    assert old.defer("late", 1, "first") == []
+    assert old.release(cancel=True) == []
+    current = DownloadRun(state["job"])
+    assert not current.start("wrong", None, recovered=True)
+    assert current.snapshot() == state
+    assert current.start("first", None, recovered=True)
+    assert not current.start("first", None, recovered=True)
+    assert current.take() == "second"
+    assert current.take() == "third"
+    assert current.take(close=True) is None
+    assert DownloadRun.prepare_restart() is None
+
+
+def test_scheduled_retry_keeps_interrupted_manual_request_first(startup):
+    scope = {"auto_only": True, "policy_start": "23:00"}
+    old = DownloadRun("original")
+    assert old.start(None, None, scope=scope)
+    old.take("scheduled")
+    for vid in ("manual", "second", "second"):
+        assert DownloadRun().request(vid) == "queued"
+    assert old.take() == "manual"
+    old.defer("verify", 1, "manual")
+    restored = DownloadRun.prepare_restart()
+    with patch.object(ta_startup.download_pending, "apply_async") as send:
+        ta_startup.Command()._resume_downloads(restored)
+    assert send.call_args.kwargs["countdown"] == 0
+    assert send.call_args.kwargs["kwargs"] == dict(
+        scope, single_id=None, recovered=True, resume="verify"
+    )
+    run = DownloadRun(restored["job"])
+    assert not run.start(None, None, "verify", scope={}, recovered=True)
+    assert not run.start(None, None, "expired", scope=scope, recovered=True)
+    assert run.start(None, None, "verify", scope=scope, recovered=True)
+    assert run.take() == "manual"
+    assert run.take() == "second"
+    assert run.take("scheduled") is None
+    assert run.snapshot()["active"] == "scheduled"
+
+
+@pytest.mark.parametrize("published", [False, True])
+def test_crash_either_side_of_archive_publish(
+    startup, tmp_path, monkeypatch, published
+):
+    """Replay actual file publication with the queue and catalog at crash time."""
+    monkeypatch.delenv("CV_PLEX_PUSH", raising=False)
+    run = manual()
+    media = tmp_path / "library"
+    (media / "channel").mkdir(parents=True)
+    cache = tmp_path / "download"
+    cache.mkdir()
+    source = cache / "first.mp4"
+    target = media / "channel" / "first.mp4"
+    item = {
+        "youtube_id": "first",
+        "channel_id": "channel",
+        "vid_type": "videos",
+        "status": "pending",
+    }
+    index = {
+        **item,
+        "channel": {"channel_id": "channel"},
+        "media_url": "channel/first.mp4",
+        "media_size": 4,
+    }
+
+    def transfer(vid, channel):
+        source.write_bytes(b"done")
+        return True
+
+    worker = object.__new__(handler.VideoDownloader)
+    worker.MEDIA_DIR = media
+    worker.CACHE_DIR = tmp_path
+    worker.task = MagicMock()
+    worker.task.is_stopped.return_value = False
+    worker._dl_single_vid = MagicMock(side_effect=transfer)
+    with (
+        patch.object(handler, "Attempt"),
+        patch.object(handler, "record"),
+        patch.object(handler.scheduled, "discard"),
+        patch.object(handler, "index_new_video", return_value=index) as save,
+        patch.object(handler, "PendingInteract") as pending,
+        patch.object(handler, "DownloadPostProcess") as post,
+        patch.object(handler, "ElasticWrap") as es,
+        patch.object(handler.admission, "limits", return_value={}),
+    ):
+        pending.return_value.get_item.return_value = (item, 200)
+        es.return_value.get.return_value = ({"_source": index}, 200)
+        es.return_value.delete.return_value = ({}, 200)
+        boundary = "_delete_from_pending" if published else "move_to_archive"
+        with (
+            patch.object(worker, boundary, side_effect=SystemExit),
+            pytest.raises(SystemExit),
+        ):
+            worker.run_one("first")
+        assert target.exists() == published
+        es.return_value.delete.assert_not_called()
+        post.assert_not_called()
+        state = DownloadRun.prepare_restart()
+        assert state["job"] != run.job
+        clear_dl_cache(str(tmp_path), state["active"])
+        current = DownloadRun(state["job"])
+        assert current.start("first", None, recovered=True)
+        worker.recovering = True
+        assert worker.run_one("first")
+        assert target.read_bytes() == b"done"
+        assert not source.exists()
+        assert (
+            worker._dl_single_vid.call_count
+            == save.call_count
+            == (1 if published else 2)
+        )
+        es.return_value.delete.assert_called_once()
+        post.return_value.get_comments.assert_called_once_with(["first"])
+        assert current.take() == "second"
+
+
+def test_worker_preserves_resume_and_format_options_on_retry(tmp_path):
+    config = {
+        "downloads": {
+            "format": "best",
+            "format_sort": "res, fps",
+            "limit_speed": 64,
+            "throttledratelimit": 10,
+            "add_metadata": True,
+        }
+    }
+    with (
+        patch.object(handler, "AppConfig") as settings,
+        patch.object(
+            handler,
+            "get_channel_overwrites",
+            return_value={"legacy": {"download_format": "legacy"}},
+        ),
+        patch.object(handler.VideoDownloader, "CACHE_DIR", str(tmp_path)),
+        patch.object(handler.policies, "read_book", return_value={}),
+        patch.object(
+            handler.policies,
+            "effective",
+            side_effect=[
+                {"format": "specific"},
+                {"format": ""},
+                {"format": ""},
+            ],
+        ),
+        patch.object(handler, "YtWrap") as yt,
+        patch.object(handler, "ElasticWrap") as es,
+    ):
+        settings.return_value.config = config
+        worker = handler.VideoDownloader()
+        yt.return_value.download.side_effect = [
+            (False, "timeout"),
+            (True, ""),
+            (True, ""),
+        ]
+        es.return_value.post.return_value = ({}, 200)
+        assert not worker._dl_single_vid("one", "specific")
+        es.return_value.post.assert_called_once_with(
+            data={"doc": {"message": "timeout"}}
+        )
+        assert worker._dl_single_vid("two", "legacy")
+        assert worker._dl_single_vid("three", "default")
+    options = [call.args[0] for call in yt.call_args_list]
+    assert [opts["format"] for opts in options] == [
+        "specific",
+        "legacy",
+        "best",
+    ]
+    for opts in options:
+        assert opts["continuedl"] and opts["noplaylist"]
+        assert opts["format_sort"] == ["res", "fps"]
+        assert opts["ratelimit"] == 65536
+        assert opts["throttledratelimit"] == 10240
+        assert opts["outtmpl"] == str(tmp_path / "download" / "%(id)s.mp4")
+
+
+def test_reordered_queue_reselects_before_touching_partial_file():
+    """A selection made before a reorder must not consume the recovery slot."""
+    worker = object.__new__(handler.VideoDownloader)
+    worker.order_revision = 7
+    worker.resume_candidate = "partial"
+    worker.immediate = MagicMock()
+    worker._already_archived = MagicMock()
+    worker._download = MagicMock()
+    with patch.object(handler.scheduled, "read", return_value={"revision": 8}):
+        assert worker._run_selected({"youtube_id": "partial"}, None) == (
+            0,
+            0,
+            0,
+        )
+    worker.immediate.take.assert_not_called()
+    worker._already_archived.assert_not_called()
+    worker._download.assert_not_called()
+    assert worker.resume_candidate == "partial"
+
+
+@pytest.mark.parametrize("closed", [[], ["asleep"]])
+def test_end_of_window_preserves_other_channels_auto_start(closed):
+    worker = object.__new__(handler.VideoDownloader)
+    with (
+        patch.object(handler.policies, "read_book", return_value={}),
+        patch.object(handler.policies, "blocked", return_value=closed),
+        patch.object(handler, "ElasticWrap") as es,
+    ):
+        es.return_value.post.return_value = ({"updated": 2}, 200)
+        worker.policy_start = "23:00"
+        worker._reset_auto()
+        es.assert_not_called()
+        worker.policy_start = None
+        worker._reset_auto()
+    es.assert_called_once_with("ta_download/_update_by_query")
+    query = es.return_value.post.call_args.kwargs["data"]["query"]
+    auto = {"term": {"auto_start": {"value": True}}}
+    if closed:
+        assert query["bool"]["must"] == [auto]
+        assert query["bool"]["must_not"] == [{"terms": {"channel_id": closed}}]
+    else:
+        assert query == auto
+
+
+def test_no_cleanup_on_empty_or_completed_policy_wakeup():
+    worker = object.__new__(handler.VideoDownloader)
+    worker.task = MagicMock()
+    worker.policy_start = "23:00"
+    with patch.object(handler, "DownloadPostProcess") as followup:
+        worker._post_process(0, 0)
+        followup.assert_not_called()
+        worker._post_process(1, 0)
+        followup.return_value.run.assert_called_once_with(cleanup=False)

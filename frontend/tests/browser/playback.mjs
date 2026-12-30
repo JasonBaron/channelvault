@@ -102,13 +102,29 @@ const clip = execFileSync(
   { env: { PATH: '/usr/bin:/bin' } },
 );
 
+// Chromium needs range responses for the synthetic file to be seekable.
+function serveClip(route) {
+  const range = /^bytes=(\d+)-(\d*)$/.exec(route.request().headers().range ?? '');
+  const headers = { 'Accept-Ranges': 'bytes' };
+  if (!range) return route.fulfill({ headers, body: clip, contentType: 'video/mp4' });
+  const start = Number(range[1]);
+  const end = Math.min(Number(range[2] || clip.length - 1), clip.length - 1);
+  if (start > end)
+    return route.fulfill({ status: 416, headers: { 'Content-Range': 'bytes */' + clip.length } });
+  return route.fulfill({
+    status: 206,
+    headers: { ...headers, 'Content-Range': 'bytes ' + start + '-' + end + '/' + clip.length },
+    body: clip.subarray(start, end + 1),
+    contentType: 'video/mp4',
+  });
+}
+
 function respond(route) {
   const url = new URL(route.request().url());
   if (url.origin !== origin) return route.abort();
   const path = url.pathname;
   if (path.startsWith('/api/')) return route.fulfill({ json: api.get(path) ?? {} });
-  if (videos.some(v => v.media_url === path))
-    return route.fulfill({ body: clip, contentType: 'video/mp4' });
+  if (videos.some(v => v.media_url === path)) return serveClip(route);
   if (path === '/art') return route.fulfill({ status: 204 });
   const asset = files.get(path) ?? files.get('/index.html');
   return route.fulfill({ path: asset });
@@ -450,6 +466,19 @@ for (const mode of ['enhanced', 'native']) {
   });
 }
 
+function playlistResponse(route, path) {
+  if (path === '/api/playlist/PLtest/')
+    return route.fulfill({
+      json: {
+        playlist_id: 'PLtest',
+        playlist_name: 'Series',
+        playlist_entries: videos.map(v => ({ ...v, downloaded: true, availability: 'saved' })),
+      },
+    });
+  if (path.endsWith('/similar/') || path.endsWith('/nav/') || path.endsWith('/comment/'))
+    return route.fulfill({ json: [] });
+}
+
 test('mini player advances the playlist without navigating the page being browsed', async t => {
   const browser = await chromium.launch({
     channel: 'chrome',
@@ -463,19 +492,14 @@ test('mini player advances the playlist without navigating the page being browse
   await page.addInitScript(monitor, 'native');
   await page.route('**/*', route => {
     const path = new URL(route.request().url()).pathname;
-    if (path === '/api/playlist/PLtest/')
-      return route.fulfill({
-        json: {
-          playlist_id: 'PLtest',
-          playlist_name: 'Series',
-          playlist_entries: videos.map(v => ({ ...v, downloaded: true, availability: 'saved' })),
-        },
-      });
-    if (path.endsWith('/similar/') || path.endsWith('/nav/') || path.endsWith('/comment/'))
-      return route.fulfill({ json: [] });
-    return respond(route);
+    return playlistResponse(route, path) ?? respond(route);
   });
   await page.goto(origin + '/video/' + videos[0].youtube_id + '?playlist=PLtest');
+  await assertPlaying(page, 0);
+  const controls = page.getByRole('navigation', { name: 'Playlist playback' });
+  await controls.getByRole('button', { name: 'Next' }).click();
+  await assertPlaying(page, 1);
+  await controls.getByRole('button', { name: 'Previous' }).click();
   await assertPlaying(page, 0);
   await page.evaluate(() => {
     window.initial = document.querySelector('video');
@@ -523,5 +547,407 @@ test('failed inline playback shows a dismissible notice without server details',
   await notice.waitFor({ state: 'detached' });
   assert.equal(await page.locator('video').count(), 0);
   assert.deepEqual(errors, []);
+  await collectCoverage(page);
+});
+
+async function libraryPage(t, intercept) {
+  const browser = await chromium.launch({ channel: 'chrome' });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(5000);
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  const settings = {
+    ...api.get('/api/user/me/'),
+    view_style_downloads: 'grid',
+    view_style_channel: 'list',
+    show_ignored_only: false,
+    file_size_unit: 'binary',
+    show_help_text: true,
+    hide_watched: null,
+    vid_type_filter: null,
+  };
+  await page.route('**/*', route => {
+    const req = route.request();
+    const url = new URL(req.url());
+    const custom = intercept?.(route, url);
+    if (custom) return custom;
+    if (url.pathname === '/api/user/me/') {
+      if (req.method() === 'POST') Object.assign(settings, req.postDataJSON());
+      return route.fulfill({ json: settings });
+    }
+    return respond(route);
+  });
+  t.after(() => assert.deepEqual(errors, []));
+  async function update(action, body) {
+    const saved = page.waitForResponse(
+      r => r.url() === origin + '/api/user/me/' && r.request().method() === 'POST',
+    );
+    await action();
+    const response = await saved;
+    assert.deepEqual(response.request().postDataJSON(), body);
+    await response.finished();
+  }
+  return { page, settings, update };
+}
+
+test('user settings round trip and failed save preserve the previous value', async t => {
+  let fail = false;
+  const { page, settings, update } = await libraryPage(t, (route, url) => {
+    if (fail && url.pathname === '/api/user/me/' && route.request().method() === 'POST')
+      return route.fulfill({ status: 400, json: { error: 'PRIVATE' } });
+  });
+  await page.goto(origin + '/settings/user/');
+  const size = page.getByLabel('Archive view page size');
+  await size.fill('36');
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  assert.equal(await size.inputValue(), '20');
+  await size.fill('48');
+  const save = page.getByRole('button', { name: 'Update', exact: true });
+  await update(() => save.click(), { page_size: 48 });
+  await save.waitFor({ state: 'detached' });
+  await update(() => page.getByLabel('Theme', { exact: true }).selectOption('dark.css'), {
+    stylesheet: 'dark.css',
+  });
+  await page.waitForFunction(() => localStorage.getItem('stylesheet') === 'dark.css');
+  await update(() => page.getByLabel('Show help text').click(), { show_help_text: false });
+  const units = page.getByLabel('File size units');
+  await update(() => units.selectOption('metric'), { file_size_unit: 'metric' });
+  await collectCoverage(page);
+  await page.reload();
+  assert.equal(await size.inputValue(), '48');
+  assert.equal(await page.getByLabel('Show help text').isChecked(), false);
+  assert.equal(await units.inputValue(), 'metric');
+  fail = true;
+  await update(() => units.selectOption('binary'), { file_size_unit: 'binary' });
+  const alert = page.getByRole('alert').filter({ hasText: 'Could not confirm' });
+  await alert.waitFor();
+  assert.doesNotMatch(await alert.innerText(), /PRIVATE/);
+  assert.equal(settings.file_size_unit, 'metric');
+  assert.equal(await units.inputValue(), 'metric');
+  await collectCoverage(page);
+});
+
+test('channel picker retries, pages, cancels drafts and applies library filters', async t => {
+  let calls = 0;
+  const id = channel.channel_id;
+  const other = 'UC' + '2'.repeat(22);
+  const { page, update } = await libraryPage(t, (route, url) => {
+    if (url.pathname === '/api/video/filters/channels/') {
+      if (++calls === 1) return route.fulfill({ status: 503, json: {} });
+      return route.fulfill({
+        json:
+          url.searchParams.get('after') === 'second'
+            ? { channels: [{ id: other, name: 'Other owner' }], after: null }
+            : { channels: [{ id, name: 'First owner' }], after: 'second' },
+      });
+    }
+  });
+  await page.goto(origin + '/library/');
+  const trigger = page.getByRole('button', { name: /Filter by channel/ });
+  const search = page.getByRole('searchbox', { name: 'Search channels' });
+  await trigger.click();
+  await page.getByRole('button', { name: /Could not load channels/ }).click();
+  await search.fill('OTHER');
+  await page.getByLabel('Other owner').check();
+  await search.press('Escape');
+  assert.equal(await trigger.getAttribute('aria-expanded'), 'false');
+  assert.ok(await trigger.evaluate(e => e === document.activeElement));
+  await trigger.click();
+  assert.equal(await page.getByLabel('Other owner').isChecked(), false);
+  await page.getByLabel('First owner').check();
+  await page.getByLabel('Other owner').check();
+  await page.getByRole('button', { name: /Apply · 2 selected/ }).click();
+  await page.waitForURL(url => url.searchParams.getAll('channel').length === 2);
+  assert.deepEqual(new URL(page.url()).searchParams.getAll('channel'), [id, other]);
+  await trigger.click();
+  await page.getByLabel('Other owner').uncheck();
+  await page.getByRole('button', { name: /Apply · 1 selected/ }).click();
+  await page.waitForURL(url => url.searchParams.getAll('channel').length === 1);
+  await trigger.click();
+  await page.getByRole('group', { name: 'Library channels' }).getByText('All channels').click();
+  await page.waitForURL(url => !url.searchParams.has('channel'));
+  await page.getByAltText('icon filter').click();
+  for (const [field, property, value] of [
+    ['Watched status', 'hide_watched', 'true'],
+    ['Video type', 'vid_type_filter', 'shorts'],
+  ]) {
+    const input = page.getByLabel(field);
+    await update(() => input.selectOption(value), { [property]: value === 'true' ? true : value });
+    await update(() => input.selectOption(''), { [property]: null });
+  }
+  await page.getByAltText('sort-icon').click();
+  await update(() => page.locator('#sort').selectOption('downloaded'), { sort_by: 'downloaded' });
+  await update(() => page.locator('#sort-order').selectOption('asc'), { sort_order: 'asc' });
+  await collectCoverage(page);
+});
+
+test('timestamp buttons seek with the keyboard and keep markup inert', async t => {
+  const video = videos[0];
+  const { page } = await libraryPage(t, (route, url) => {
+    if (url.pathname === '/api/video/' + video.youtube_id + '/')
+      return route.fulfill({
+        json: {
+          ...video,
+          description: '0:09 Intro\n0:00:17 More 9:59 https://example.com/test <b>Text</b>',
+        },
+      });
+    if (/\/(similar|nav|comment)\/$/.test(url.pathname)) return route.fulfill({ json: [] });
+  });
+  await page.goto(origin + '/video/' + video.youtube_id);
+  await page.waitForFunction(() => document.querySelector('video')?.readyState >= 1);
+  for (const [text, seconds] of [
+    ['0:09', 9],
+    ['0:00:17', 17],
+  ]) {
+    await page.getByRole('button', { name: text, exact: true }).press('Enter');
+    await page.waitForFunction(
+      s => Math.abs(document.querySelector('video').currentTime - s) < 1,
+      seconds,
+    );
+  }
+  await page.getByRole('button', { name: '9:59' }).click();
+  assert.ok(await page.locator('video').evaluate(el => el.currentTime < 25));
+  const link = page.getByRole('link', { name: 'https://example.com/test' });
+  assert.equal(await link.getAttribute('rel'), 'noopener noreferrer');
+  assert.match(await page.locator('body').innerText(), /<b>Text<\/b>/);
+  await collectCoverage(page);
+});
+
+test('download form switches expose their states and search leaves focus alone', async t => {
+  const { page, update } = await libraryPage(t);
+  await page.goto(origin + '/downloads/');
+  await update(() => page.getByAltText('grid plus row').click(), { grid_items: 4 });
+  await update(() => page.getByAltText('grid minus row').click(), { grid_items: 3 });
+  await update(() => page.getByRole('button', { name: 'Ignored', exact: true }).click(), {
+    show_ignored_only: true,
+  });
+  await page.locator('.cv-add').click();
+  for (const name of ['Fast add', 'Re-download', 'Auto download']) {
+    const box = page.getByRole('checkbox', { name, exact: true });
+    const checked = await box.isChecked();
+    await box.click();
+    assert.equal(await box.isChecked(), !checked);
+    assert.equal(await box.evaluate(e => e.labels[0].textContent), checked ? 'Off' : 'On');
+  }
+  await collectCoverage(page);
+  await page.goto(origin + '/search/');
+  assert.equal(
+    await page.getByLabel('Search library').evaluate(e => document.activeElement === e),
+    false,
+  );
+  await collectCoverage(page);
+});
+
+test('channel layouts and column count persist across reloads', async t => {
+  const { page, update } = await libraryPage(t);
+  await page.goto(origin + channelPath);
+  const view = async value =>
+    update(() => page.getByAltText(value + ' view', { exact: true }).click(), {
+      view_style_home: value,
+    });
+  await view('grid');
+  await page.locator('.video-list.grid.grid-3').waitFor();
+  await collectCoverage(page);
+  await page.reload();
+  await page.locator('.video-list.grid.grid-3').waitFor();
+  await view('table');
+  await page.locator('.video-list.table').waitFor();
+  await view('list');
+  await page.locator('.video-list.list').waitFor();
+  await collectCoverage(page);
+});
+
+test('metadata controls save both subtitle modes and comment order', async t => {
+  const downloads = {
+    subtitle: 'en',
+    subtitle_source: 'user',
+    comment_max: 5,
+    comment_sort: 'top',
+  };
+  const changes = [];
+  const { page } = await libraryPage(t, (route, url) => {
+    if (url.pathname === '/api/channel/policies/') return route.fulfill({ status: 503, json: {} });
+    if (url.pathname === '/api/user/account/')
+      return route.fulfill({ json: { id: 1, is_staff: true, groups: [] } });
+    if (url.pathname === '/api/appsettings/config/') {
+      if (route.request().method() === 'POST') {
+        const change = route.request().postDataJSON().downloads;
+        changes.push(change);
+        Object.assign(downloads, change);
+      }
+      return route.fulfill({ json: { ...api.get(url.pathname), downloads } });
+    }
+  });
+  await page.goto(origin + '/settings/application/');
+  await page.locator('#subtitles summary').click();
+  const toggle = page.getByRole('checkbox', { name: 'Enable auto generated subtitles' });
+  for (const value of [true, false]) {
+    await toggle.click();
+    await page.waitForFunction(
+      v => document.querySelector('[name="subtitle_source"]')?.checked === v,
+      value,
+    );
+  }
+  await page.locator('#comments summary').click();
+  await page.locator('select[name="downloads.comment_sort"]').selectOption('new');
+  await page.waitForFunction(
+    () => document.querySelector('[name="downloads.comment_sort"]').value === 'new',
+  );
+  assert.deepEqual(changes, [
+    { subtitle_source: 'auto' },
+    { subtitle_source: 'user' },
+    { comment_sort: 'new' },
+  ]);
+  await collectCoverage(page);
+});
+
+test('playlist fallback starts at a timestamp and respects autoplay through the last item', async t => {
+  const { page } = await libraryPage(t, (route, url) => {
+    if (url.pathname === '/api/playlist/unavailable/')
+      return route.fulfill({ status: 404, json: { error: 'missing' } });
+    if (url.pathname.endsWith('/nav/')) {
+      const first = url.pathname.includes(videos[0].youtube_id);
+      return route.fulfill({
+        json: [
+          {
+            playlist_meta: {
+              playlist_id: 'PLtest',
+              playlist_name: 'Series',
+              current_idx: first ? 0 : 1,
+            },
+            playlist_next: first
+              ? { youtube_id: videos[1].youtube_id, title: 'Second', idx: 1, vid_thumb: '/art' }
+              : null,
+          },
+        ],
+      });
+    }
+    if (/\/(similar|comment)\/$/.test(url.pathname)) return route.fulfill({ json: [] });
+  });
+  await page.addInitScript(monitor, 'native');
+  await page.goto(origin + '/video/' + videos[0].youtube_id + '?playlist=unavailable&t=4');
+  await page.getByText(/Playlist unavailable/).waitFor();
+  const autoplay = page.getByRole('checkbox', { name: /Autoplay/ });
+  await autoplay.check();
+  await autoplay.uncheck();
+  await autoplay.check();
+  await page.waitForFunction(() => document.querySelector('video')?.currentTime >= 3.9);
+  async function finish() {
+    await page.locator('video').evaluate(el => {
+      el.currentTime = el.duration - 0.4;
+      return el.play();
+    });
+  }
+  await finish();
+  await page.waitForURL(url => url.pathname.includes(videos[1].youtube_id));
+  await assertPlaying(page, 1);
+  await finish();
+  await page.waitForFunction(() => document.querySelector('video')?.ended);
+  assert.ok(page.url().includes(videos[1].youtube_id));
+  await collectCoverage(page);
+});
+
+test('login help permits a manual copy if the clipboard is unavailable', async t => {
+  const { page } = await libraryPage(t, (route, url) => {
+    if (url.pathname === '/api/ping/') return route.abort();
+  });
+  await page.clock.install();
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: () => Promise.reject(new Error('denied')) },
+    });
+  });
+  await page.goto(origin + '/login/');
+  await page.locator('#id_username').waitFor();
+  await page.clock.runFor(12000);
+  await page.getByRole('button', { name: /TA_HOST/ }).click();
+  await page.getByText(/Could not copy/).waitFor();
+  await collectCoverage(page);
+});
+
+test('an expired session redirects once even when logout is denied', async t => {
+  let attempts = 0;
+  const { page } = await libraryPage(t, (route, url) => {
+    if (url.pathname === '/api/video/filters/channels/')
+      return route.fulfill({ status: 401, json: {} });
+    if (url.pathname === '/api/user/logout/') {
+      attempts++;
+      return route.fulfill({ status: 403, json: {} });
+    }
+    // Keep the document in place to observe the rejected logout.
+    if (url.pathname === '/login/') return route.fulfill({ status: 204 });
+  });
+  await page.goto(origin + '/library/');
+  const redirected = page.waitForRequest(origin + '/login/');
+  const warning = page.waitForEvent('console', {
+    predicate: message => message.text().includes('Could not confirm logout.'),
+  });
+  await page.getByRole('button', { name: /Filter by channel/ }).click();
+  await Promise.all([redirected, warning]);
+  assert.equal(attempts, 1);
+  await collectCoverage(page);
+});
+
+test('playlist audio retries, resumes at the paused position and falls back to video', async t => {
+  const audio = execFileSync(
+    ffmpeg,
+    [
+      '-loglevel',
+      'error',
+      '-i',
+      'pipe:0',
+      '-vn',
+      '-c:a',
+      'copy',
+      '-movflags',
+      'frag_keyframe+empty_moov',
+      '-f',
+      'mp4',
+      'pipe:1',
+    ],
+    { input: clip, env: { PATH: '/usr/bin:/bin' } },
+  );
+  let exports = 0;
+  const { page } = await libraryPage(t, (route, url) => {
+    if (url.pathname === '/api/user/account/')
+      return route.fulfill({ json: { id: 1, is_staff: true, groups: [] } });
+    if (url.pathname.endsWith('/audio/')) {
+      assert.equal(route.request().method(), 'POST');
+      if (++exports === 2) return route.fulfill({ body: audio, contentType: 'audio/mp4' });
+      return route.fulfill({ status: 503, json: { error: 'Track unavailable' } });
+    }
+    return playlistResponse(route, url.pathname);
+  });
+  await page.addInitScript(monitor, 'native');
+  await page.goto(origin + '/video/' + videos[0].youtube_id + '?playlist=PLtest');
+  const click = name => page.getByRole('button', { name, exact: true }).click();
+  const video = page.locator('video');
+  await video.evaluate(el => {
+    el.pause();
+    el.currentTime = 8;
+  });
+  const atPosition = async () => {
+    await page.waitForFunction(() => {
+      const player = document.querySelector('video');
+      return player?.readyState >= 2 && Math.abs(player.currentTime - 8) < 0.5;
+    });
+    assert.ok(await video.evaluate(el => el.paused));
+    assert.equal(await page.evaluate(() => window.players.filter(p => !p.paused).length), 0);
+  };
+  await atPosition();
+  await click('Listen');
+  await page.getByText('Track unavailable').waitFor();
+  await click('Retry audio');
+  await atPosition();
+  assert.ok(await video.evaluate(el => el.currentSrc.startsWith('blob:')));
+  await click('Back to video');
+  await atPosition();
+  await click('Listen');
+  await page.getByText('Track unavailable').waitFor();
+  await click('Switch to video');
+  await atPosition();
+  assert.ok(await video.evaluate(el => el.currentSrc.includes('fixture-0.mp4')));
+  assert.equal(exports, 3);
   await collectCoverage(page);
 });

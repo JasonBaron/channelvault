@@ -41,7 +41,7 @@ class PendingIndex:
         self.all_channels = False
         self.channel_overwrites = False
         self.video_overwrites = False
-        self.to_skip = False
+        self.to_skip: set[str] = set()
 
     def get_download(self):
         """get a list of all pending videos in ta_download"""
@@ -53,12 +53,14 @@ class PendingIndex:
 
         self.all_pending = []
         self.all_ignored = []
-        self.to_skip = []
+        self.pending_ids = set()
+        self.to_skip.clear()
 
         for result in all_results:
-            self.to_skip.append(result["youtube_id"])
+            self.to_skip.add(result["youtube_id"])
             if result["status"] == "pending":
                 self.all_pending.append(result)
+                self.pending_ids.add(result["youtube_id"])
             elif result["status"] == "ignore":
                 self.all_ignored.append(result)
 
@@ -70,7 +72,7 @@ class PendingIndex:
         }
         self.all_videos = IndexPaginate("ta_video", data).get_results()
         for video in self.all_videos:
-            self.to_skip.append(video["youtube_id"])
+            self.to_skip.add(video["youtube_id"])
 
     def get_channels(self):
         """get a list of all channels indexed"""
@@ -124,7 +126,6 @@ class PendingList(PendingIndex):
         self.auto_start = auto_start
         self.flat = flat
         self.force = force
-        self.to_skip = False
         self.missing_videos: list[dict] = []
         self.added = 0
         self.channel_scan = False
@@ -132,11 +133,14 @@ class PendingList(PendingIndex):
 
     def parse_url_list(self, status="pending") -> int:
         """extract youtube ids from list"""
+        self.added = 0
         self.get_download()
+        # Re-download can replace a library copy, never a live queue row.
+        self.queued_ids = self.to_skip.copy()
         self.get_indexed()
         self.get_channels()
         self.excluded = admission.excluded_ids()
-        self.to_skip.extend(self.excluded)
+        self.to_skip.update(self.excluded)
         if self.channel_scan:
             self._group_policies()
         known = self._known_items() if self.task else {}
@@ -197,7 +201,9 @@ class PendingList(PendingIndex):
         if self.missing_videos:
             if entry["type"] == "video":
                 media = self.missing_videos[0].get("title", "")
-            count = self.add_to_pending(status)
+            written = self._admit(status)
+            count = len(written)
+            self._remember_writes(written, status, known)
             outcome = "added" if status == "pending" else "ignore"
             if not count:
                 outcome = self.skipped_reason or "unknown"
@@ -213,6 +219,16 @@ class PendingList(PendingIndex):
             media=media,
             count=count,
         )
+
+    def _remember_writes(self, written, status, known):
+        """Do not overwrite earlier successes when input lists overlap."""
+        self.to_skip.update(written)
+        self.queued_ids.update(written)
+        if self.task:
+            state = "pending" if status == "pending" else "ignored"
+            for row in self.missing_videos:
+                if row["youtube_id"] in written:
+                    known[row["youtube_id"]] = (state, row["title"])
 
     def _group_policies(self):
         """Merge enabled tabs before counting the newest matches."""
@@ -276,20 +292,11 @@ class PendingList(PendingIndex):
         """add video to list"""
         if url in self.excluded:
             return None
-        if self.auto_start and url in set(
-            i["youtube_id"] for i in self.all_pending
-        ):
+        if self.auto_start and url in self.pending_ids:
             PendingInteract(youtube_id=url, status="priority").update_status()
             return None
 
-        if not self.force and (
-            url in self.missing_videos or url in self.to_skip
-        ):
-            print(f"{url}: skipped adding already indexed video to download.")
-            return None
-
-        if self.force and url in self.all_ignored or url in self.all_pending:
-            print(f"{url}: skipped adding force video already in queue.")
+        if url in self.queued_ids or (not self.force and url in self.to_skip):
             return None
 
         to_add = self._parse_video(url, vid_type)
@@ -611,19 +618,25 @@ class PendingList(PendingIndex):
     def add_to_pending(self, status="pending") -> int:
         """add missing videos to pending list"""
 
+        return len(self._admit(status))
+
+    def _admit(self, status) -> set[str]:
+        """Return only confirmed IDs so a later input can retry failures."""
         self.skipped_reason = ""
         if status == "pending":
             with admission.admit(self.missing_videos) as (rows, capped):
                 if not rows and self.missing_videos:
                     self.skipped_reason = "limited" if capped else "excluded"
                 return self._write_pending(rows, status, capped)
-        return self._write_pending(self.missing_videos, status, False)
+        # Ignored items bypass admission, which normally removes duplicates.
+        unique = {row["youtube_id"]: row for row in self.missing_videos}
+        return self._write_pending(unique.values(), status, False)
 
     def _write_pending(self, rows, status, capped):
         total = len(rows)
         if not rows:
             self._notify_empty()
-            return 0
+            return set()
 
         self._notify_start(total)
         bulk_list = []
@@ -647,25 +660,21 @@ class PendingList(PendingIndex):
         if status_code not in [200, 201]:
             print(response)
             self._notify_fail(status_code)
-            return 0
-        elif response.get("errors", False):
-            failed_video_ids = []
-            for item in response.get("items", []):
-                action, result = next(iter(item.items()))
-                if "error" in result:
-                    failed_video_ids.append(result.get("_id"))
-
-            failed_video_ids_str = ",".join(failed_video_ids)
-            self._notify_fail(status_code, failed_video_ids_str)
-            return sum(
-                1
-                for row in response.get("items", [])
-                if 200 <= row.get("index", {}).get("status", 0) < 300
-            )
-        else:
+            return set()
+        ids = {row["youtube_id"] for row in rows}
+        if not response.get("errors"):
             self._notify_done(total)
+            return ids
 
-        return total
+        written = {
+            result["_id"]
+            for item in response.get("items", [])
+            if (result := item.get("index"))
+            and 200 <= result.get("status", 0) < 300
+            and "error" not in result
+        }
+        self._notify_fail(status_code, ",".join(sorted(ids - written)))
+        return ids & written
 
     def _notify_add(
         self, item_type: str, name: str, idx: int, total: int
