@@ -4,6 +4,14 @@ Keep the existing Compose project, services, mounts, networks and credentials. C
 
 **Coming from Tube Archivist or an older trial?** Test the exact starting version on an isolated restore first. Do not assume a direct migration works from every release. Keep the running Redis and Elasticsearch versions. Plan database upgrades separately.
 
+## Check for a build
+
+Open **Settings → Application → ChannelVault updates**. Automatic follows the channel baked into the image. Public alpha and local builds default to `main`. Development images follow `develop`. Pick a different channel to compare builds, or select **Off** to stop checks. The setting applies to the whole server.
+
+**Check now** and the scheduled version check read public GitHub metadata for the selected branch. The check sends no library details or credentials. Results expire after 36 hours. A build is available when its ID differs from the installed build and GitHub reports successful tests, lint, security and publication on that branch tip, including both recovery drills. A different channel can offer an older build. Review the linked run and release notes before switching.
+
+The check does not deploy images or verify your private SonarQube gate, backups or worker state. Follow the upgrade procedure below when you are ready.
+
 ## Shutdown and readiness
 
 For an existing Compose or Portainer stack, add `stop_grace_period: 75s` to the **app service**, alongside `image` and `restart`. Keep its current service name, networks and volumes. For a manual stop use `docker stop -t 75 <app-container>`. The first redeploy still stops the previous image using its previous timeout.

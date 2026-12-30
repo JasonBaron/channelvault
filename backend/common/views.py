@@ -2,7 +2,6 @@
 
 import re
 
-from appsettings.src.config import ReleaseVersion
 from appsettings.src.reindex import ReindexProgress
 from common.serializers import (
     AsyncTaskResponseSerializer,
@@ -21,6 +20,7 @@ from common.src.searching import SearchForm, SearchUnavailable
 from common.src.ta_redis import RedisArchivist
 from common.src.watched import WatchState
 from common.views_base import AdminOnly, ApiBaseView
+from django.conf import settings
 from django.http import JsonResponse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_safe
@@ -44,8 +44,8 @@ class PingView(ApiBaseView):
         data = {
             "response": "pong",
             "user": request.user.id,
-            "version": ReleaseVersion().get_local_version(),
-            "ta_update": ReleaseVersion().get_update(),
+            "version": settings.TA_VERSION,
+            "ta_update": None,
         }
         serializer = PingSerializer(data)
         return Response(serializer.data)

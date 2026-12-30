@@ -9,7 +9,7 @@ from datetime import datetime
 from random import randint
 from time import sleep
 
-from appsettings.src.config import AppConfig, ReleaseVersion
+from appsettings.src.config import AppConfig
 from appsettings.src.index_setup import ElasticIndexWrap
 from appsettings.src.snapshot import ElasticSnapshot
 from channel.src.index import YoutubeChannel
@@ -209,16 +209,7 @@ class Command(BaseCommand):
             self.stdout.write(self.style.SUCCESS("    no files found"))
 
     def _version_check(self):
-        """remove new release key if updated now"""
-        self.stdout.write("[5] check for first run after update")
-        new_version = ReleaseVersion().is_updated()
-        if new_version:
-            self.stdout.write(
-                self.style.SUCCESS(f"    ✓ update to {new_version} completed")
-            )
-        else:
-            self.stdout.write(self.style.SUCCESS("    no new update found"))
-
+        """Schedule the first update check on existing installations."""
         version_task = CustomPeriodicTask.objects.filter(name="version_check")
         if not version_task.exists():
             return

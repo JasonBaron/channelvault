@@ -136,6 +136,7 @@ jobs:
           push: false
           build-args: |
             CHANNELVAULT_BUILD=${{ steps.version.outputs.build }}
+            CHANNELVAULT_CHANNEL=${{ steps.version.outputs.channel }}
           tags: channelvault-scan:local
           labels: |
             org.opencontainers.image.title=ChannelVault
