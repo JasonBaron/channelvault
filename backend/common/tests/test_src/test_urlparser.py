@@ -1,7 +1,15 @@
 """tests for url parser"""
 
+import os
+from unittest.mock import patch
+
+import django
 import pytest
-from common.src.urlparser import Parser
+
+os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
+django.setup()
+
+from common.src.urlparser import Parser  # noqa: E402
 
 # video id parsing
 VIDEO_URL_IN = [
@@ -124,8 +132,35 @@ PASSTING_TESTS.extend(PERSONAL_PLAYLISTS_TEST_CASES)
 def test_passing_parse(url_str, expected_result):
     """test parser"""
     parser = Parser(url_str, use_cache=False)
-    parsed = parser.parse()
-    assert parsed == expected_result
+    if os.environ.get("CV_LIVE_CHANNEL_LOOKUPS") == "1":
+        assert parser.parse() == expected_result
+        return
+
+    # Simulate only the provider boundary. Require the exact handle and tab.
+    def lookup(url):
+        site = "https://www.youtube.com"
+        channels = {
+            f"{site}/@TomScottGo": "UCBa659QWEk1AI4Tg--mrJ2A",
+            **{
+                f"{site}/@IBRACORP/{tab}": "UC7aW7chIafJG6ECYAd3N5uQ"
+                for tab in ("videos", "shorts", "streams")
+            },
+        }
+        return {"channel_id": channels[url]}, None
+
+    with patch(
+        "common.src.urlparser.YtWrap.extract", side_effect=lookup
+    ) as extract:
+        assert parser.parse() == expected_result
+    if "@" in url_str:
+        url = (
+            "https://www.youtube.com/" + url_str
+            if url_str.startswith("@")
+            else url_str
+        )
+        extract.assert_called_once_with(url)
+    else:
+        extract.assert_not_called()
 
 
 INVALID_IDS_ERRORS = [
@@ -156,3 +191,55 @@ def test_invalid_domains(invalid_value):
     parser = Parser(invalid_value, use_cache=False)
     with pytest.raises(ValueError, match="invalid domain"):
         parser.parse()
+
+
+@patch("common.src.urlparser.RedisArchivist")
+@patch("common.src.urlparser.YtWrap.extract")
+def test_handle_cache_across_tabs(extract, redis):
+    """A second tab reuses the ID without losing its video type."""
+    cache = {}
+    client = redis.return_value
+    client.get_message_dict.side_effect = cache.get
+    client.set_message.side_effect = lambda key, message, expire: cache.update(
+        {key: message}
+    )
+    channel_id = CHANNEL_OUT[0]["url"]
+    extract.return_value = {"channel_id": channel_id}, None
+    base = "https://www.youtube.com/"
+    parsed = Parser(f"{base}@Creator/videos {base}@creator/shorts").parse()
+    assert [item["url"] for item in parsed] == [channel_id, channel_id]
+    assert [item["vid_type"] for item in parsed] == ["videos", "shorts"]
+    extract.assert_called_once_with(base + "@Creator/videos")
+    assert client.set_message.call_args.kwargs["expire"] > 0
+
+
+@patch("common.src.urlparser.RedisArchivist")
+@patch("common.src.urlparser.YtWrap.extract")
+def test_old_channel_redirect(extract, redis):
+    """Legacy names resolve through redirects outside the handle cache."""
+    channel_id = CHANNEL_OUT[0]["url"]
+    extract.return_value = {
+        "url": "https://www.youtube.com/channel/" + channel_id
+    }, None
+    assert (
+        Parser("https://www.youtube.com/user/example").parse() == CHANNEL_OUT
+    )
+    redis.assert_not_called()
+
+
+@pytest.mark.parametrize("metadata", [None, {"title": "Missing ID"}])
+@patch("common.src.urlparser.RedisArchivist")
+@patch("common.src.urlparser.YtWrap.extract")
+def test_failed_lookup_is_not_cached(extract, redis, metadata):
+    """Never cache failed requests or partial responses."""
+    redis.return_value.get_message_dict.return_value = None
+    extract.return_value = metadata, "lookup failed"
+    with pytest.raises(ValueError):
+        Parser("@Unavailable").parse()
+    redis.return_value.set_message.assert_not_called()
+
+
+def test_wrong_id_type():
+    """A valid channel ID cannot serve as a video ID."""
+    with pytest.raises(ValueError, match="not of expected type video"):
+        Parser("https://youtu.be/" + CHANNEL_OUT[0]["url"]).parse()

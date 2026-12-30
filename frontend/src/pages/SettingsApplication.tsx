@@ -449,31 +449,17 @@ const SettingsApplication = () => {
                     <div>
                       <p>Enable auto generated subtitles</p>
                     </div>
-                    <div className="toggle">
-                      <div className="toggleBox">
-                        <input
-                          name="subtitle_source"
-                          type="checkbox"
-                          checked={subtitleSource === 'auto'}
-                          onChange={event => {
-                            handleUpdateConfig(
-                              'downloads.subtitle_source',
-                              event.target.checked ? 'auto' : 'user',
-                            ).catch(saveFailed);
-                          }}
-                        />
-                        {subtitleSource === 'user' && (
-                          <label htmlFor="" className="ofbtn">
-                            Off
-                          </label>
-                        )}
-                        {subtitleSource === 'auto' && (
-                          <label htmlFor="" className="onbtn">
-                            On
-                          </label>
-                        )}
-                      </div>
-                    </div>
+                    <ToggleConfig
+                      name="subtitle_source"
+                      label="Enable auto generated subtitles"
+                      value={subtitleSource === 'auto'}
+                      updateCallback={(_, checked) => {
+                        handleUpdateConfig(
+                          'downloads.subtitle_source',
+                          checked ? 'auto' : 'user',
+                        ).catch(saveFailed);
+                      }}
+                    />
                   </div>
                   <div className="settings-box-wrapper">
                     <div>

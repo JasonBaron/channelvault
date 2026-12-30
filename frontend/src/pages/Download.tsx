@@ -1,3 +1,4 @@
+import ToggleConfig from '../components/ToggleConfig';
 import { loadFailed, saveFailed } from '../stores/RequestNotice';
 import QueueMoves from '../components/QueueMoves';
 import useBatch from '../components/useBatch';
@@ -628,69 +629,27 @@ const Download = () => {
         {showHiddenForm && (
           <div className="show-form">
             <div>
-              <div className="toggle">
-                <div className="toggleBox">
-                  <input
-                    id="cv-flat"
-                    aria-label="Fast add"
-                    type="checkbox"
-                    checked={addAsFlat}
-                    onChange={() => setAddAsFlat(!addAsFlat)}
-                  />
-                  {addAsFlat ? (
-                    <label htmlFor="" className="onbtn">
-                      On
-                    </label>
-                  ) : (
-                    <label htmlFor="" className="ofbtn">
-                      Off
-                    </label>
-                  )}
-                </div>
-                <span>Fast add</span>
-              </div>
-              <div className="toggle">
-                <div className="toggleBox">
-                  <input
-                    id="add_force"
-                    aria-label="Re-download"
-                    type="checkbox"
-                    checked={addAsForce}
-                    onChange={() => setAddAsForce(!addAsForce)}
-                  />
-                  {addAsForce ? (
-                    <label htmlFor="" className="onbtn">
-                      On
-                    </label>
-                  ) : (
-                    <label htmlFor="" className="ofbtn">
-                      Off
-                    </label>
-                  )}
-                </div>
-                <span>Re-Download</span>
-              </div>
-              <div className="toggle">
-                <div className="toggleBox">
-                  <input
-                    id="cv-auto"
-                    aria-label="Auto download"
-                    type="checkbox"
-                    checked={addAsAutoStart}
-                    onChange={() => setAddAsAutoStart(!addAsAutoStart)}
-                  />
-                  {addAsAutoStart ? (
-                    <label htmlFor="" className="onbtn">
-                      On
-                    </label>
-                  ) : (
-                    <label htmlFor="" className="ofbtn">
-                      Off
-                    </label>
-                  )}
-                </div>
-                <span>Auto Download</span>
-              </div>
+              <ToggleConfig
+                name="cv-flat"
+                id="cv-flat"
+                text="Fast add"
+                value={addAsFlat}
+                updateCallback={(_, checked) => setAddAsFlat(checked)}
+              />
+              <ToggleConfig
+                name="add_force"
+                id="add_force"
+                text="Re-download"
+                value={addAsForce}
+                updateCallback={(_, checked) => setAddAsForce(checked)}
+              />
+              <ToggleConfig
+                name="cv-auto"
+                id="cv-auto"
+                text="Auto download"
+                value={addAsAutoStart}
+                updateCallback={(_, checked) => setAddAsAutoStart(checked)}
+              />
               <textarea
                 value={downloadQueueText}
                 onChange={e => setDownloadQueueText(e.target.value)}

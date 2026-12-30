@@ -129,7 +129,7 @@ export function parseOptions(input: ReturnType<typeof initialOptions>) {
     error = 'Increase the percentage to reach at least 1 KiB/s.';
   } else if (
     cap !== null &&
-    (!/^\d*\.?\d+$/.test(input.limit) || !Number.isSafeInteger(cap) || cap < 1)
+    (!/^(?:\d+|\d*\.\d+)$/.test(input.limit) || !Number.isSafeInteger(cap) || cap < 1)
   ) {
     error =
       'Enter a positive limit of at least 1 KiB/s. Use whole numbers in KiB/s, or leave blank for unlimited.';

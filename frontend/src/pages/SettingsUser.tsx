@@ -256,7 +256,7 @@ const SettingsUser = () => {
 
             <div className="settings-box-wrapper">
               <div>
-                <p>Archive view page size</p>
+                <label htmlFor="id_page_size">Archive view page size</label>
               </div>
               <div>
                 <input
@@ -287,6 +287,7 @@ const SettingsUser = () => {
 
               <ToggleConfig
                 name="show_help_text"
+                label="Show help text"
                 value={userConfig.show_help_text}
                 updateCallback={handleShowHelpTextChange}
               />
