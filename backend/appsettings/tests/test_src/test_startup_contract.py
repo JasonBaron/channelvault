@@ -159,6 +159,9 @@ def test_restart_after_failed_migration(monkeypatch, tmp_path, settings):
             }
         },
     )
+    progress = ta_startup.scan_state.ScanProgress.claim("scanning", False)
+    progress.save("playlist:example:unknown", 2)
+    monkeypatch.setattr(ta_startup.scan_state, "record_id", Mock())
     discovery.reserve("channel", "old")
     assert discovery.claim("channel", "old")
     discovery.checkpoint("channel", "old", next=7)
@@ -179,6 +182,7 @@ def test_restart_after_failed_migration(monkeypatch, tmp_path, settings):
         "ElasticWrap",
         "download_pending",
         "index_channel_playlists",
+        "update_subscribed",
         "IndexPaginate",
         "get_channels",
     ):
@@ -196,6 +200,8 @@ def test_restart_after_failed_migration(monkeypatch, tmp_path, settings):
         cmd.handle()
     download.assert_not_called()
     scan.assert_not_called()
+    subscriptions = ta_startup.update_subscribed.apply_async
+    subscriptions.assert_not_called()
     assert partial.read_bytes() == b"resume this"
     assert list(cache.iterdir()) == [partial]
     schedules = ta_startup.CustomPeriodicTask.objects
@@ -204,6 +210,13 @@ def test_restart_after_failed_migration(monkeypatch, tmp_path, settings):
     task.save()
     post.return_value = ({"updated": 0}, 200)
     cmd.handle()
+    status = ta_startup.scan_state.current()
+    assert status["phase"] == "queued"
+    assert status["job"] != "scanning"
+    assert status["completed"] == 1 and status["added"] == 2
+    subscriptions.assert_called_once_with(
+        task_id=status["job"], kwargs={"continuation": True}
+    )
     task.refresh_from_db()
     assert task.task_config["days"] == 15
     assert schedules.filter(name="check_reindex").count() == 1

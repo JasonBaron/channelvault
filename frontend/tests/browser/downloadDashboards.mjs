@@ -407,6 +407,47 @@ export function dashboardTests({ libraryPage, origin, videos, channel }) {
     await collectCoverage(page);
   });
 
+  test('subscription scans pause and resume independently of the closed video window', async t => {
+    const writes = [];
+    let scan = { phase: 'running', completed: 7, job: 'original' };
+    const page = await open(t, '/downloads/', (route, url, method) => {
+      if (url.pathname === '/api/download/aggs/') return send(route, { buckets: [] });
+      if (url.pathname === '/api/download/')
+        return send(route, {
+          data: [],
+          window: { open: false, start: '23:00', end: '07:00', zone: 'UTC' },
+          paginate: { total_hits: 0, current_page: 1, last_page: 1 },
+        });
+      if (url.pathname.startsWith('/api/task/') && method === 'POST')
+        writes.push([url.pathname, route.request().postDataJSON()]);
+      if (url.pathname !== '/api/task/subscription-scan/') return;
+      if (method === 'GET') return send(route, scan);
+      if (writes.length === 1) scan.phase = 'pausing';
+      if (writes.length === 2) return send(route, { error: 'offline' }, 503);
+      if (writes.length === 3) scan = { ...scan, phase: 'queued', job: 'next' };
+      return send(route, scan);
+    });
+    await button(page, 'Pause scan').click();
+    await page.getByText(/Finishing the current item/).waitFor();
+    assert.ok(await button(page, 'Pausing scan…').isDisabled());
+    scan.phase = 'paused';
+    scan.completed = 8;
+    await page.reload();
+    await page.getByText(/8 sources checked/).waitFor();
+    await button(page, 'Resume scan').click();
+    await page.getByText('Could not update the scan. Try again.').waitFor();
+    await button(page, 'Resume scan').click();
+    await button(page, 'Resuming scan…').waitFor();
+    assert.deepEqual(
+      writes,
+      ['pause', 'resume', 'resume'].map(action => [
+        '/api/task/subscription-scan/',
+        { action, job: 'original' },
+      ]),
+    );
+    await collectCoverage(page);
+  });
+
   test('dashboard downloads filter the queue and submit only selected options', async t => {
     const writes = [];
     const page = await open(t, '/downloads/', (route, url, method) => {

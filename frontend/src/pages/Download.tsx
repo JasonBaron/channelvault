@@ -1,3 +1,4 @@
+import SubscriptionScanControl from '../components/SubscriptionScanControl';
 import ToggleConfig from '../components/ToggleConfig';
 import { loadFailed, saveFailed } from '../stores/RequestNotice';
 import QueueMoves from '../components/QueueMoves';
@@ -615,18 +616,12 @@ const Download = () => {
         )}
         {admin && <ChannelOrder />}
         <div id="downloadControl" className="cv-actions">
-          <button
-            type="button"
-            id="rescan-icon"
-            aria-busy={rescanPending}
-            onClick={async () => {
-              setRescanPending(!rescanPending);
-              await updateTaskByName('update_subscribed');
-            }}
-          >
-            <VaultIcon name="refresh" />
-            Rescan subscriptions
-          </button>
+          {admin && (
+            <SubscriptionScanControl
+              pending={rescanPending}
+              onStart={() => setRescanPending(true)}
+            />
+          )}
           <button
             type="button"
             id="download-icon"

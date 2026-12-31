@@ -22,6 +22,10 @@ Use the four arrow buttons on a pending video to move it to the top, up, down or
 
 Under **Settings > Scheduling > Check subscriptions for new uploads**, choose a weekday and server time, twice weekly, daily, manual only, or a custom schedule. Save to change when subscriptions are checked. **Manual only** removes the automatic subscription check. You can still use **Rescan subscriptions** on Downloads. The existing queue, download window, and metadata refresh schedule are independent.
 
+On **Downloads**, admins can choose **Pause scan** during a full subscription check. ChannelVault finishes the current metadata request and saves the items it found. Choose **Resume scan** to continue. After a restart, an active scan resumes automatically and a paused scan stays paused. A partially scanned source may be read again. Videos already queued or archived are skipped.
+
+The download window controls automatic video transfers. A scan can still collect metadata and queue videos while the window is closed. **Download now** remains a separate manual action.
+
 A less frequent scan still checks the configured number of recent videos, shorts and streams. A busy channel can publish more than that between checks. Increase the scan depth before a manual rescan to catch missed uploads.
 
 ## Subscribed playlist priority

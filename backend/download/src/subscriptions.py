@@ -19,7 +19,8 @@ from video.src.index import YoutubeVideo
 class ChannelSubscription:
     """scan subscribed channels to find missing videos to add to pending"""
 
-    def __init__(self, task=None):
+    def __init__(self, task=None, progress=None):
+        self.progress = progress
         self.config = AppConfig().config
         self.task = task
 
@@ -31,6 +32,8 @@ class ChannelSubscription:
             # Only use freshly confirmed tabs, and still honor disabled depths.
             if self.task and self.task.is_stopped():
                 return False
+            if self.progress:
+                self.progress.check()
             cid = channel["channel_id"]
             channel["channel_tabs"] = YoutubeChannel(cid).get_channel_tabs()
         return True
@@ -73,6 +76,7 @@ class ChannelSubscription:
             flat=self.config["subscriptions"].get("extract_flat", False),
         )
         pending_handler.channel_scan = True
+        pending_handler.scan_progress = self.progress
         added = pending_handler.parse_url_list()
 
         return added
@@ -108,7 +112,8 @@ class ChannelSubscription:
 class PlaylistSubscription:
     """scan subscribed playlists for videos to add to pending"""
 
-    def __init__(self, task=None):
+    def __init__(self, task=None, progress=None):
+        self.progress = progress
         self.config = AppConfig().config
         self.task = task
 
@@ -138,6 +143,7 @@ class PlaylistSubscription:
             auto_start=self.config["subscriptions"].get("auto_start", False),
             flat=self.config["subscriptions"].get("extract_flat", False),
         )
+        pending_handler.scan_progress = self.progress
         added = pending_handler.parse_url_list()
 
         return added
@@ -151,15 +157,21 @@ class SubscriptionScanner:
         self.missing_videos = False
         self.auto_start = AppConfig().config["subscriptions"].get("auto_start")
 
-    def scan(self):
+    def scan(self, progress=None):
         """scan channels and playlists"""
         if self.task:
             self.task.send_progress(["Rescanning channels and playlists."])
 
         added = 0
-        added += ChannelSubscription(task=self.task).find_missing()
+        added += ChannelSubscription(
+            task=self.task, progress=progress
+        ).find_missing()
         if self.task and not self.task.is_stopped():
-            added += PlaylistSubscription(task=self.task).find_missing()
+            if progress:
+                progress.check()
+            added += PlaylistSubscription(
+                task=self.task, progress=progress
+            ).find_missing()
 
         return added
 

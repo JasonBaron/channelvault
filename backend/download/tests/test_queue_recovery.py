@@ -441,3 +441,40 @@ def test_next_scan_picks_up_membership_change(catalog):
         assert scan.parse_url_list() == 1
         assert scan.parse_url_list() == 0
     assert [v for _, v in catalog.writes] == ["member"]
+
+
+@pytest.mark.parametrize("kind", ["playlist", "channel"])
+def test_pause_flushes_partial_source_and_resume_skips_admitted_items(
+    catalog, kind
+):
+    from download.src import scan_state
+
+    source = entry("creator", type=kind, limit=2)
+    data = [metadata("one"), metadata("two")]
+    progress = scan_state.ScanProgress.claim("first", False)
+    first = queue.PendingList([source], task=catalog.task, flat=True)
+    first.scan_progress = progress
+    first._notify_add = Mock(
+        side_effect=lambda **kwargs: scan_state.pause("first")
+    )
+    with patch.object(queue, "get_last_channel_videos", return_value=data):
+        with pytest.raises(scan_state.ScanPaused):
+            first.parse_url_list()
+        assert [vid for _, vid in catalog.writes] == ["one"]
+        assert scan_state.current() == {
+            "phase": "paused",
+            "job": "first",
+            "completed": 0,
+            "added": 1,
+        }
+        assert scan_state.resume("first", Mock())
+        second = queue.PendingList([source], task=catalog.task, flat=True)
+        second.scan_progress = scan_state.ScanProgress.claim(
+            scan_state.current()["job"], True
+        )
+        assert second.parse_url_list() == 1
+        assert [vid for _, vid in catalog.writes] == ["one", "two"]
+        assert scan_state.current()["completed"] == 1
+        assert scan_state.current()["added"] == 2
+        assert second.parse_url_list() == 0
+        assert [vid for _, vid in catalog.writes] == ["one", "two"]

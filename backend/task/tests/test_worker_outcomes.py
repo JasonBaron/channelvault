@@ -168,6 +168,7 @@ def test_missing_entries_prevent_thumbnail_sweep(worker, monkeypatch, missing):
     assert sweep.call_count == int(not missing)
 
 
+@pytest.mark.django_db
 @pytest.mark.parametrize("added,auto", [(0, True), (3, True), (3, False)])
 def test_only_auto_subscriptions_start_downloads(
     worker, monkeypatch, added, auto
@@ -177,7 +178,12 @@ def test_only_auto_subscriptions_start_downloads(
     monkeypatch.setattr(jobs, "SubscriptionScanner", Mock(return_value=scan))
     dispatch = Mock()
     monkeypatch.setattr(worker, "delay", dispatch)
-    result = jobs.update_subscribed.run()
+    task = jobs.update_subscribed
+    task.push_request(id=ID)
+    try:
+        result = task.run()
+    finally:
+        task.pop_request()
     assert bool(result) == bool(added)
     if added and auto:
         dispatch.assert_called_once_with(auto_only=True)
