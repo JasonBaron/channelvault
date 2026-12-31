@@ -19,15 +19,17 @@ from user.models import Account
 
 @pytest.mark.django_db
 def test_password_recovery_is_scoped_to_named_user():
-    old, new = (secrets.token_urlsafe(24) for _ in range(2))
+    old = secrets.token_urlsafe(24)
+    # URL-safe passwords can start with a dash. End option parsing explicitly.
+    new = "-test-" + secrets.token_urlsafe(24)
     admin = Account.objects.create_superuser("operator", old)
     viewer = Account.objects.create_user("viewer", old)
     output = StringIO()
     with pytest.raises(CommandError, match="does not exist") as error:
-        call_command("ta_change_password", "missing", new, stdout=output)
+        call_command("ta_change_password", "--", "missing", new, stdout=output)
     assert new not in str(error.value)
     assert Account.objects.count() == 2
-    call_command("ta_change_password", "operator", new, stdout=output)
+    call_command("ta_change_password", "--", "operator", new, stdout=output)
     admin.refresh_from_db()
     viewer.refresh_from_db()
     assert admin.check_password(new)

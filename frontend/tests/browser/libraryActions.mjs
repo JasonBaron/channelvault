@@ -596,6 +596,7 @@ export function libraryActionTests({
     await page.getByText('Show help', { exact: true }).waitFor({ state: 'hidden' });
     await key('f');
     await page.getByText('Unable to enter fullscreen').waitFor();
+    assert.equal(await page.evaluate(() => document.fullscreenElement === null), true);
     await page.evaluate(() => {
       window.allowFullscreen = true;
     });
@@ -603,6 +604,10 @@ export function libraryActionTests({
     await page.waitForFunction(() => !!document.fullscreenElement);
     await key('f');
     await page.getByText('Unable to exit fullscreen').waitFor();
+    assert.ok(
+      await page.locator('video').evaluate(video => document.fullscreenElement?.contains(video)),
+    );
+    assert.equal(await page.locator('video').evaluate(video => video.paused), true);
     await key('p');
     await assertPlaying(page, 0);
     await collectCoverage(page);
