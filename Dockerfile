@@ -92,7 +92,7 @@ COPY --from=ffmpeg-builder \
 
 # Apply runtime security updates before installing the remaining tools.
 RUN apt-get update \
-    && apt-get install -y --only-upgrade login.defs passwd \
+    && apt-get upgrade -y --no-install-recommends \
     && apt-get install -y --no-install-recommends \
         atomicparsley \
         tini \

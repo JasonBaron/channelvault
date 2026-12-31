@@ -1,5 +1,15 @@
 # Security review
 
+## Development baseline before release
+
+[Build cv-61.1-62097245a067](https://github.com/JasonBaron/channelvault/actions/runs/52888568603) tested and scanned the Linux AMD64 app image `ghcr.io/jasonbaron/channelvault@sha256:ce8ddbbf4b403b25d1fd296729ce1477c575096e5691ac397ba9f11ebd761723`.
+
+- Trivy reported **0 Critical and 71 High package matches across 23 advisories**. The report listed no fixed version for 70 Debian matches. Recheck these on each rebuild.
+- The other High match was pip's bundled setuptools metadata. Both Python environments passed the check for absence of `setuptools.package_index`. The raw report retains the match.
+- Self-hosted SonarQube passed at `62097245a067` with 90.3% overall coverage, 93.1% on new code and zero reported bugs, vulnerabilities or code smells.
+
+For each candidate, review the [publish workflow](https://github.com/JasonBaron/channelvault/actions/workflows/channelvault-ghcr.yml) for its own image ID, scan and recovery results. A clean source scan does not resolve operating system findings. Check the database and Redis images separately.
+
 ## Previous preview cv-59.1-bce97266092c
 
 [Source revision](https://github.com/JasonBaron/channelvault/commit/bce97266092c89acad0d1636c486c6ef57ed9c5f) · [Build, Trivy and recovery checks](https://github.com/JasonBaron/channelvault/actions/runs/52875647059)

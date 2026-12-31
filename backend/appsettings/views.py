@@ -17,7 +17,7 @@ from appsettings.serializers import (
     TokenResponseSerializer,
 )
 from appsettings.src.backup import ElasticBackup
-from appsettings.src.config import AppConfig
+from appsettings.src.config import AppConfig, SettingsWriteError
 from appsettings.src.filesystem import Scanner
 from appsettings.src.snapshot import ElasticSnapshot
 from appsettings.src.speed_test import SpeedTestFailure, measure_download
@@ -194,7 +194,12 @@ class AppConfigApiView(ApiBaseView):
         )
         serializer.is_valid(raise_exception=True)
         validated_data = serializer.validated_data
-        updated_config = config.update_config(validated_data)
+        try:
+            updated_config = config.update_config(validated_data)
+        except SettingsWriteError:
+            return Response(
+                {"detail": "Could not save application settings."}, status=503
+            )
         updated_serializer = AppConfigSerializer(updated_config)
         return Response(updated_serializer.data)
 

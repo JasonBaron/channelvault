@@ -69,7 +69,13 @@ AUTH_LDAP_USER_ATTR_MAP = {
     "email": AUTH_LDAP_USER_ATTR_MAP_EMAIL,
 }
 
-if bool(environ.get("TA_LDAP_DISABLE_CERT_CHECK")):
+# Only an explicit opt-out may disable TLS certificate verification.
+if environ.get("TA_LDAP_DISABLE_CERT_CHECK", "").strip().lower() in (
+    "1",
+    "true",
+    "yes",
+    "on",
+):
     # pylint: disable=global-at-module-level
     global AUTH_LDAP_GLOBAL_OPTIONS
     AUTH_LDAP_GLOBAL_OPTIONS = {

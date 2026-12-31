@@ -44,6 +44,8 @@ For **direct container settings** on builds with alias support, use either colum
 
 If you pass both names directly with different values, startup stops and identifies the conflicting settings. Choose either a password or its `_FILE` source, even when mixing prefixes. Leave service variables such as `REDIS_CON`, `ES_URL` and `ELASTIC_PASSWORD` unchanged. Keep existing service names, mounts and volumes when editing a Portainer stack. Use the full browser URL including `https://` behind a proxy. Bare hostnames allow same-origin requests only. Use a file secret for passwords containing dollar signs to avoid variable expansion.
 
+LDAP deployments should leave `CV_LDAP_DISABLE_CERT_CHECK` unset. Only `1`, `true`, `yes` or `on` explicitly disable certificate checks. Older builds treated any nonempty string, including `false`, as an opt-out. If a private CA is in use, make sure the container trusts it before upgrading.
+
 ## Install with password files
 
 For a **new library** on Linux AMD64 with Docker Engine, the Docker Compose v2 plugin, Bash, OpenSSL and GNU core utilities. Use a separate host or a unique Compose project with empty storage. Already have a library? Follow the [upgrade guide](upgrade.md).

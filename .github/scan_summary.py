@@ -158,7 +158,7 @@ def main():
         "",
     ]
     verified = False
-    blocked = bool(counts["CRITICAL"])
+    blocked = bool(counts["CRITICAL"] or available)
     if len(checked) > 1:
         blocked = True
         lines.append("**Blocked.** Multiple setuptools matches require review.")
@@ -187,10 +187,12 @@ def main():
     lines.extend(review_table(rows, verified))
     if counts["CRITICAL"]:
         lines.append("**Blocked.** Critical findings require review.")
+    if available:
+        lines.append("**Blocked.** Update High findings with a listed fix.")
     if not args.summary:
         for key, level, fixed in rows:
             if level == "CRITICAL" or (
-                level == "HIGH" and fixed and (key != PIP_COPY or blocked)
+                level == "HIGH" and fixed and (key != PIP_COPY or not verified)
             ):
                 print(level, *key[1:], fixed or "no fix listed")
     summary = "\n".join(lines) + "\n"

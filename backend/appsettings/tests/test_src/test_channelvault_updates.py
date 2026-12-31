@@ -177,7 +177,8 @@ def test_upgrade_adds_auto_once_and_preserves_admin_choice(
     index = Mock()
     index.get.side_effect = lambda: ({"_source": deepcopy(saved)}, 200)
 
-    def write(document):
+    def write(document, *, print_error):
+        assert print_error is False
         saved.clear()
         saved.update(deepcopy(document))
         return {}, 200
@@ -210,3 +211,95 @@ def test_unexpected_github_response_is_not_an_update(feed, bad_response):
     updates.requests.get.side_effect = [response]
     assert updates.update_status(refresh=True)["state"] == "unavailable"
     assert "version" not in updates.update_status()
+
+
+def test_failed_settings_write_is_private_and_skips_snapshot_hooks(
+    monkeypatch, capsys, settings
+):
+    from copy import deepcopy
+
+    from appsettings.src import config
+
+    settings.TA_START = "0"
+    original = deepcopy(config.AppConfig.CONFIG_DEFAULTS)
+    original["application"]["enable_snapshot"] = True
+    saved = deepcopy(original)
+    index = Mock()
+    index.get.return_value = ({"_source": saved}, 200)
+    index.post.return_value = ({"error": "example-private-value"}, 503)
+    snapshot = Mock()
+    monkeypatch.setattr(config, "ElasticWrap", lambda path: index)
+    monkeypatch.setattr(config, "ElasticSnapshot", snapshot)
+    client = APIClient()
+    client.force_authenticate(Account(name="operator", is_staff=True))
+    result = client.post(
+        "/api/appsettings/config/",
+        {"application": {"enable_snapshot": False}},
+        format="json",
+    )
+    assert result.status_code == 503
+    assert result.json() == {"detail": "Could not save application settings."}
+    assert saved == original
+    assert index.post.call_args.kwargs == {"print_error": False}
+    snapshot.assert_not_called()
+    assert "example-private-value" not in capsys.readouterr().out
+
+
+def test_cleanup_reports_names_only_and_does_not_commit_a_failed_save(
+    monkeypatch,
+):
+    from copy import deepcopy
+
+    from appsettings.src import config
+
+    original = deepcopy(config.AppConfig.CONFIG_DEFAULTS)
+    saved = deepcopy(original)
+    saved["retired"] = {"token": "example-private-value"}
+    saved["application"]["unused"] = True
+    index = Mock()
+    index.get.return_value = ({"_source": saved}, 200)
+    index.post.side_effect = [({}, 409), ({}, 200)]
+    monkeypatch.setattr(config, "ElasticWrap", lambda path: index)
+    app = config.AppConfig()
+    with pytest.raises(config.SettingsWriteError):
+        app.clear_old_keys()
+    assert "retired" in app.config and app.config["application"]["unused"]
+    assert set(app.clear_old_keys()) == {"retired", "application.unused"}
+    assert app.config == original
+    index.post.assert_called_with(original, print_error=False)
+
+
+@pytest.mark.parametrize(
+    "enabled,action", [(True, "setup"), (False, "teardown")]
+)
+def test_snapshot_hook_follows_successful_settings_write(
+    monkeypatch, enabled, action
+):
+    from appsettings.src import config
+
+    events = []
+    index = Mock()
+    index.get.return_value = (
+        {"_source": {"application": {"enable_cast": True}}},
+        200,
+    )
+
+    def write(document, *, print_error):
+        assert not print_error
+        assert document["application"] == {
+            "enable_snapshot": enabled,
+            "enable_cast": True,
+        }
+        events.append("saved")
+        return {}, 200
+
+    index.post.side_effect = write
+    snapshot = Mock()
+    snapshot.setup.side_effect = lambda: events.append("setup")
+    snapshot.teardown.side_effect = lambda: events.append("teardown")
+    monkeypatch.setattr(config, "ElasticWrap", lambda path: index)
+    monkeypatch.setattr(config, "ElasticSnapshot", lambda: snapshot)
+    config.AppConfig().update_config(
+        {"application": {"enable_snapshot": enabled}}
+    )
+    assert events == ["saved", action]
