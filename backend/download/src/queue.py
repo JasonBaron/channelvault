@@ -130,6 +130,7 @@ class PendingList(PendingIndex):
         self.added = 0
         self._access_book = None
         self.channel_scan = False
+        self.scan_progress = None
         self.excluded = set()
 
     def parse_url_list(self, status="pending") -> int:
@@ -147,7 +148,9 @@ class PendingList(PendingIndex):
             self._group_policies()
         known = self._known_items() if self.task else {}
         total = len(self.youtube_ids)
-        for idx, entry in enumerate(self.youtube_ids, start=1):
+        entries = self._remaining_entries()
+        for idx, entry, key in entries:
+            before = self.added
             if self.task:
                 self.task.send_progress(
                     message_lines=[f"Extracting URL {idx}/{total}"],
@@ -167,12 +170,26 @@ class PendingList(PendingIndex):
             if self.task and self.task.is_stopped():
                 break
 
+            if self.scan_progress:
+                self.scan_progress.save(key, self.added - before)
+
             pacing = partial(
                 record, self.task, "pacing", current=idx, total=total
             )
             rand_sleep(self.config, before_sleep=pacing)
 
         return self.added
+
+    def _remaining_entries(self):
+        """Identify tabs after policy grouping, independent of list order."""
+        for idx, entry in enumerate(self.youtube_ids, start=1):
+            key = None
+            if self.scan_progress:
+                key = f"{entry['type']}:{entry['url']}:{entry['vid_type']}"
+                if key in self.scan_progress.done:
+                    continue
+                self.scan_progress.check()
+            yield idx, entry, key
 
     def _known_items(self):
         """Reuse the catalog already loaded for this scan."""
@@ -308,6 +325,10 @@ class PendingList(PendingIndex):
 
         return to_add
 
+    def _yield_source(self):
+        """Finish the current metadata request before a cooperative pause."""
+        return bool(self.scan_progress and self.scan_progress.yielding())
+
     def _policy_channel(self, cid):
         from channel.src.remote_query import ScanUnavailable
         from channel.src.selection import discover
@@ -320,7 +341,8 @@ class PendingList(PendingIndex):
                 self.config,
                 rules,
                 self.catalog,
-                lambda: bool(self.task and self.task.is_stopped()),
+                lambda: self._yield_source()
+                or bool(self.task and self.task.is_stopped()),
             )
         except ScanUnavailable as exc:
             record(self.task, "scan_failed", item=cid)
@@ -334,7 +356,7 @@ class PendingList(PendingIndex):
         if not handler.json_data:
             return
         for idx, item in enumerate(results, 1):
-            if self.task and self.task.is_stopped():
+            if self._yield_source() or (self.task and self.task.is_stopped()):
                 return
             value = self._parse_channel_video(
                 item, VideoTypeEnum(item["vid_type"]), handler.json_data
@@ -383,6 +405,8 @@ class PendingList(PendingIndex):
 
         total = len(video_results)
         for idx, video_data in enumerate(video_results, start=1):
+            if self._yield_source():
+                break
             to_add = self._parse_channel_video(
                 video_data, vid_type, channel_handler.json_data
             )
@@ -461,6 +485,8 @@ class PendingList(PendingIndex):
 
         total = len(video_results)
         for idx, video_data in enumerate(video_results, start=1):
+            if self._yield_source():
+                break
             video_id = video_data["id"]
             if self.task and self.task.is_stopped():
                 break

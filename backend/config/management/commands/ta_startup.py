@@ -22,13 +22,19 @@ from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.utils import dateformat
 from django_celery_beat.models import CrontabSchedule, PeriodicTasks
+from download.src import scan_state
 from download.src.download_now import DownloadRun
 from playlist.src import discovery
 from task.models import CustomPeriodicTask
 from task.src.config_schedule import ScheduleBuilder
 from task.src.job_log import interrupt_discoveries
 from task.src.task_manager import TaskManager
-from task.tasks import download_pending, index_channel_playlists, version_check
+from task.tasks import (
+    download_pending,
+    index_channel_playlists,
+    update_subscribed,
+    version_check,
+)
 from video.src.index import YoutubeVideo
 
 TOPIC = """
@@ -78,6 +84,7 @@ class Command(BaseCommand):
 
         if recovered:
             self._resume_downloads(recovered)
+        scan_state.recover(TaskManager(), update_subscribed.apply_async)
         for channel, job in scans.items():
             index_channel_playlists.apply_async(args=[channel], task_id=job)
 

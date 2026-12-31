@@ -19,6 +19,7 @@ from channel.src import coverage
 from channel.src.index import YoutubeChannel
 from common.src.ta_redis import RedisArchivist
 from common.src.urlparser import ParsedURLType, Parser
+from download.src import scan_state
 from download.src.download_now import DownloadRun
 from download.src.queue import PendingList
 from download.src.subscriptions import (
@@ -30,6 +31,7 @@ from download.src.thumbnails import ThumbValidator
 from download.src.verification import VerificationGate, VerificationRequired
 from download.src.yt_dlp_handler import VideoDownloader
 from playlist.src import discovery
+from task.src.download_window import download_window
 from task.src.job_log import record, record_id
 from task.src.notify import Notifications
 from task.src.task_config import TASK_CONFIG
@@ -43,6 +45,8 @@ def record_revoke(request=None, **kwargs):
     if request:
         if request.name == "download_pending":
             DownloadRun(request.id).release(cancel=True)
+        if request.name == "update_subscribed":
+            scan_state.cancel(request.id)
         if request.name == "index_playlists" and request.args:
             discovery.release(request.args[0], request.id)
         record_id(request.id, request.name, "cancelled")
@@ -76,6 +80,8 @@ class BaseTask(Task):
                 record(self, "skipped")
         elif getattr(self.request, "cv_stopped", False):
             record(self, "cancelled")
+        elif getattr(self.request, "cv_paused", False):
+            record(self, "paused")
         elif retval == "Queue waiting for YouTube verification.":
             record(self, "blocked")
         elif retval == "Scheduled verification retry cancelled.":
@@ -103,7 +109,7 @@ class BaseTask(Task):
             else:
                 summary = retval or "Download run finished"
             message["api_stop"] = False
-        if self.name == "check_reindex" and retval:
+        if self.name in ("check_reindex", "update_subscribed") and retval:
             summary = retval
         message.update({"messages": [summary]})
 
@@ -170,29 +176,52 @@ class BaseTask(Task):
 
 
 @shared_task(name="update_subscribed", bind=True, base=BaseTask)
-def update_subscribed(self, channel_id=None):
+def update_subscribed(self, channel_id=None, continuation=False):
     """look for missing videos and add to pending"""
     manager = TaskManager()
     if manager.is_pending(self):
+        if continuation:
+            scan_state.release_reservation(self.request.id)
         self.request.cv_skipped = True
         print(f"[task][{self.name}] rescan already running")
         self.send_progress(["Rescan already in progress."])
         return None
 
-    manager.init(self)
     if channel_id is not None:
+        manager.init(self)
         return _scan_selected(self, [channel_id])
-    handler = SubscriptionScanner(task=self)
-    added = handler.scan()
-    auto_start = handler.auto_start
-    record(self, "queued", added=added)
-    if added:
-        if auto_start:
-            download_pending.delay(auto_only=True)
 
-        return f"Found {added} videos to add to the queue."
+    progress = scan_state.ScanProgress.claim(self.request.id, continuation)
+    if not progress:
+        self.request.cv_skipped = True
+        return "Subscription scan already running or paused."
 
-    return None
+    try:
+        manager.init(self)
+        return _scan_all(self, progress)
+    except scan_state.ScanPaused:
+        self.request.cv_paused = True
+        return "Subscription scan paused."
+    except Exception:
+        progress.failed()
+        raise
+
+
+def _scan_all(task, progress):
+    """Discovery can finish at any hour. Only start transfers in-window."""
+    handler = SubscriptionScanner(task=task)
+    previous = progress.row.added
+    added = previous + handler.scan(progress=progress)
+    if getattr(task.request, "cv_stopped", False):
+        scan_state.cancel(task.request.id)
+        return "Subscription scan stopped."
+    progress.finish()
+    record(task, "queued", added=added)
+    if not added:
+        return None
+    if handler.auto_start and (download_window() or {}).get("open", True):
+        download_pending.delay(auto_only=True)
+    return f"Found {added} videos to add to the queue."
 
 
 @shared_task(

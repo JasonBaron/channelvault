@@ -204,9 +204,8 @@ def test_queue_reservations_and_playlist_exclusion(tmp_path, monkeypatch):
     monkeypatch.setattr(EnvironmentSettings, "CACHE_DIR", str(tmp_path))
     assign(saved_limit=10)
     exclude()
-    queue = object.__new__(PendingList)
-    queue.task = None
-    queue.auto_start = False
+    with patch("download.src.queue.AppConfig"):
+        queue = PendingList([])
     queue.missing_videos = [
         entry(),
         entry("new"),

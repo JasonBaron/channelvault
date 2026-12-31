@@ -47,3 +47,12 @@ class DownloadRunState(models.Model):
     """One active worker and ordered requests on the cache volume."""
 
     state = models.JSONField(default=dict)
+
+
+class SubscriptionScan(models.Model):
+    """Single full subscription scan, independent of the video worker."""
+
+    job = models.CharField(max_length=64)
+    phase = models.CharField(max_length=12)
+    completed = models.JSONField(default=list)
+    added = models.PositiveIntegerField(default=0)

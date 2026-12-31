@@ -7,12 +7,15 @@ from common.serializers import (
 )
 from common.views_base import AdminOnly, ApiBaseView
 from django.shortcuts import get_object_or_404
+from download.src import scan_state
 from drf_spectacular.utils import OpenApiResponse, extend_schema
+from kombu.exceptions import OperationalError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from task.models import CustomPeriodicTask
 from task.serializers import (
     CustomPeriodicTaskSerializer,
+    ScanControlSerializer,
     TaskCreateDataSerializer,
     TaskIDDataSerializer,
     TaskNotificationPostSerializer,
@@ -26,6 +29,7 @@ from task.src.job_log import recent, record_id
 from task.src.notify import Notifications, get_all_notifications
 from task.src.task_config import TASK_CONFIG
 from task.src.task_manager import TaskCommand, TaskManager
+from task.tasks import update_subscribed
 
 
 class JobLogView(ApiBaseView):
@@ -405,3 +409,33 @@ class NotificationTestView(ApiBaseView):
         return Response(
             {"success": success, "message": message}, status=status
         )
+
+
+class SubscriptionScanView(ApiBaseView):
+    """Pause and continue full metadata scans without touching downloads."""
+
+    permission_classes = [IsAuthenticated, AdminOnly]
+
+    @extend_schema(responses=dict)
+    def get(self, request):
+        """Show progress even if the original worker has exited."""
+        return Response(
+            scan_state.current(), headers={"Cache-Control": "no-store"}
+        )
+
+    @extend_schema(request=ScanControlSerializer, responses=dict)
+    def post(self, request):
+        """A stale tab may not pause or resume a different job."""
+        serializer = ScanControlSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        if data["action"] == "pause":
+            changed = scan_state.pause(data["job"])
+        else:
+            try:
+                changed = scan_state.resume(
+                    data["job"], update_subscribed.apply_async
+                )
+            except (OperationalError, OSError):
+                return Response({"error": "Could not queue scan."}, status=503)
+        return Response(scan_state.current(), status=200 if changed else 409)
