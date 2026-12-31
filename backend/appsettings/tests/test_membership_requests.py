@@ -68,6 +68,25 @@ def test_profile_allows_only_public_fields(remote):
 
 
 @pytest.mark.parametrize(
+    "request_view",
+    [
+        views.MembershipProfileView.get,
+        views.MembershipSubscriptionSync.post,
+    ],
+)
+def test_missing_token_never_calls_service(remote, monkeypatch, request_view):
+    monkeypatch.setattr(membership.Membership, "token", lambda *args: None)
+    channels = Mock()
+    monkeypatch.setattr(membership, "get_channels", channels)
+    result = request_view(None)
+    assert result.status_code == 400
+    assert result.data == {"error": "Membership token required."}
+    channels.assert_not_called()
+    remote.get.assert_not_called()
+    remote.post.assert_not_called()
+
+
+@pytest.mark.parametrize(
     "response,message",
     [
         (reply(403, {"detail": "denied"}), "denied"),
