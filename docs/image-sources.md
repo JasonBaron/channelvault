@@ -6,9 +6,9 @@ Use one running stack. Keep your service names, mounts, credentials, signing key
 
 | GHCR tag | What it follows |
 | --- | --- |
-| `:latest` or `:main` | Verified `main` releases. The first `:latest` tag requires a successful main promotion. |
+| `:latest` or `:main` | The last main build that passed both installers and recovery checks. This tag can move during the alpha. |
 | `:nightly` or `:develop` | Verified `develop` builds. Updated on successful pushes, with no timer. |
-| `:cv-60.1-687f9534adc0` | Example of a specific build. For exact identity use its `@sha256:…` digest. |
+| `:cv-76.1-1bee9cb72b98` | Example of a specific build. For exact identity use its `@sha256:…` digest. |
 
 In either installer, set `CHANNELVAULT_IMAGE` to the full image reference in `.env`. For a moving tag, explicitly pull before recreating the app. See [upgrade checks](upgrade.md) first. A tag change alone does not restart a container.
 

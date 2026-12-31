@@ -1,5 +1,7 @@
 # First download and scheduling
 
+[Help by page](help/README.md) · [All application settings](help/application.md) · [Troubleshooting](help/support.md)
+
 ## Start with one video
 
 1. Open **Overview → Download videos** and paste one YouTube link.

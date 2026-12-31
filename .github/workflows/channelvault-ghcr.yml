@@ -32,6 +32,7 @@ jobs:
           cache: pip
           cache-dependency-path: |
             requirements-dev.txt
+            requirements/ci.lock
             backend/requirements.txt
 
       - name: Run settings and scheduling tests
@@ -39,7 +40,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y gcc libldap2-dev libsasl2-dev libssl-dev
           sudo apt-get install -y ffmpeg
-          python -m pip install -r requirements-dev.txt
+          python -m pip install --only-binary :all: pip==26.3.1
+          python -m pip install --only-binary :all: --no-binary=python-ldap --require-hashes -r requirements/ci.lock
           python -m pytest -q backend/appsettings/tests backend/task/tests/test_src/test_download_window.py backend/stats backend/download/tests
 
   publish:

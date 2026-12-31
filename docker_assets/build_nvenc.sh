@@ -7,8 +7,8 @@ work=$(mktemp -d)
 cd "$work"
 ff=8.1.4
 headers=13.0.19.0
-curl -fsSL --retry 4 "https://ffmpeg.org/releases/ffmpeg-$ff.tar.xz" -o ff.tar.xz
-curl -fsSL --retry 4 "https://codeload.github.com/FFmpeg/nv-codec-headers/tar.gz/refs/tags/n$headers" -o nv.tgz
+curl --proto '=https' --proto-redir '=https' -fsSL --retry 4 "https://ffmpeg.org/releases/ffmpeg-$ff.tar.xz" -o ff.tar.xz
+curl --proto '=https' --proto-redir '=https' -fsSL --retry 4 "https://codeload.github.com/FFmpeg/nv-codec-headers/tar.gz/refs/tags/n$headers" -o nv.tgz
 sha256sum -c - <<'HASH'
 8155bdaf6640bfcec206d543a152832d1737a225eb64edf7d9e4f912f0f04bac  ff.tar.xz
 86d15d1a7c0ac73a0eafdfc57bebfeba7da8264595bf531cf4d8db1c22940116  nv.tgz

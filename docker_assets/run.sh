@@ -21,7 +21,7 @@ if [[ "${update_channel,,}" =~ ^(release|nightly)$ ]]; then
     preflag="--pre"
   fi
 
-  if python -m pip install \
+  if python -m pip install --only-binary :all: \
     --no-cache-dir \
     --target="$YTDLP_UPDATE_DIR" \
     --upgrade \
