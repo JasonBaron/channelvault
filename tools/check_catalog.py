@@ -222,6 +222,39 @@ def exercise_progress(drill):
     print("Queue, account progress and library totals passed")
 
 
+def exercise_playlist_links(drill):
+    """Use a real index to check link changes and repeat refreshes."""
+    from playlist.src.index import YoutubePlaylist
+
+    member = "x" * 11
+    missing = "y" * 11
+    path = f"ta_video/_doc/{member}"
+    drill.put(path, dict(drill.video(member), playlist=["PLother"]))
+    playlist = YoutubePlaylist("PLlinks")
+    playlist.json_data = {
+        "playlist_entries": [{"youtube_id": v} for v in (member, missing, member)]
+    }
+
+    def read_links():
+        _, status = drill.es("ta_video/_refresh").post()
+        assert status == 200
+        row, code = drill.es(path).get()
+        assert code == 200
+        return row["_source"]["playlist"], row["_version"]
+
+    playlist.sync_video_memberships({member})
+    links, version = read_links()
+    assert links == ["PLother", "PLlinks"]
+    with patch.object(playlist, "_write_links") as write:
+        playlist.sync_video_memberships({member})
+        write.assert_not_called()
+    assert read_links() == (links, version)
+    playlist.json_data["playlist_entries"] = []
+    playlist.sync_video_memberships(set())
+    assert read_links() == (["PLother"], version + 1)
+    print("Playlist link changes, duplicate slots and repeat refresh passed")
+
+
 def exercise_library():
     """Run the release fixture on the disposable catalog and temporary DB."""
     from django.contrib.auth import get_user_model
@@ -281,6 +314,7 @@ def exercise_library():
         exercise_queue(drill)
         exercise_progress(drill)
         exercise_resumption(drill)
+        exercise_playlist_links(drill)
 
 
 def exercise():

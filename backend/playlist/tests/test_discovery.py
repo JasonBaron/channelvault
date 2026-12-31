@@ -27,13 +27,15 @@ def test_no_saved_members(background):
     with (
         patch.object(playlist, "build_json"),
         patch.object(playlist, "upload_to_es") as save,
-        patch.object(playlist, "add_vids_to_playlist") as add,
-        patch.object(playlist, "remove_vids_from_playlist"),
+        patch.object(playlist, "sync_video_memberships") as sync,
         patch.object(playlist, "get_playlist_art"),
     ):
         assert playlist.update_playlist(skip_on_empty=background)
         assert save.call_count == (0 if background else 1)
-        add.assert_not_called()
+        if background:
+            sync.assert_not_called()
+        else:
+            sync.assert_called_once_with(set())
         assert not playlist.json_data["playlist_subscribed"]
 
 

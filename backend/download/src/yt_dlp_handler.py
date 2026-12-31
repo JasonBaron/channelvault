@@ -732,8 +732,6 @@ class DownloadPostProcess(DownloaderBase):
                 print(f"{playlist_id}: skip failed playlist import")
                 continue
 
-            playlist.add_vids_to_playlist()
-            playlist.remove_vids_from_playlist()
             playlist.match_local()
 
             if not self.task:

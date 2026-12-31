@@ -190,3 +190,90 @@ def test_restored_playlist_artwork_fallback_is_response_only(playlist):
         PlaylistSerializer(source).data["playlist_thumbnail"]
         == source["playlist_thumbnail"]
     )
+
+
+def test_refresh_deduplicates_work_without_collapsing_slots(playlist):
+    rows = playlist.youtube_meta["entries"]
+    playlist.youtube_meta["entries"] = [rows[0], rows[1], rows[0], rows[2]]
+    playlist.get_playlist_videos = Mock(
+        return_value=[{"youtube_id": "a"}, {"youtube_id": "retired"}]
+    )
+    playlist._write_links = Mock()
+    assert playlist.update_playlist()
+    assert ids(playlist) == "abac"
+    assert [
+        e["downloaded"] for e in playlist.json_data["playlist_entries"]
+    ] == [True, False, True, True]
+    terms = store.IndexPaginate.call_args.args[1]["query"]["terms"]
+    assert terms["youtube_id"] == ["a", "b", "c"]
+    assert [c.args[0] for c in playlist._write_links.call_args_list] == [
+        ["c"],
+        ["retired"],
+    ]
+
+
+def test_quick_refresh_matches_new_save_then_skips_unchanged(playlist):
+    playlist.build_json()
+    playlist.get_playlist_videos = Mock(
+        return_value=[{"youtube_id": k} for k in "acd"]
+    )
+    playlist._write_links = Mock()
+    store.IndexPaginate.return_value.get_results.return_value = [
+        {
+            "youtube_id": k,
+            "title": k.upper(),
+            "channel": {"channel_name": "owner"},
+        }
+        for k in "abcd"
+    ]
+    playlist.match_local()
+    assert playlist._write_links.call_args.args[0] == ["b"]
+    assert all(e["downloaded"] for e in playlist.json_data["playlist_entries"])
+    playlist.get_playlist_videos.return_value.append({"youtube_id": "b"})
+    playlist.match_local()
+    playlist._write_links.assert_called_once()
+    playlist.upload_to_es.assert_called_once()
+
+
+def test_changed_links_are_bounded_and_unique(playlist, monkeypatch):
+    import json
+
+    applied = []
+
+    def post(payload, *, ndjson, print_error):
+        assert ndjson and not print_error and payload.endswith("\n")
+        lines = payload.splitlines()
+        actions = [json.loads(x)["update"] for x in lines[::2]]
+        assert all(a["_index"] == "ta_video" for a in actions)
+        applied.append([a["_id"] for a in actions])
+        return {"errors": False, "items": [{} for _ in actions]}, 200
+
+    api = Mock()
+    api.return_value.post.side_effect = post
+    monkeypatch.setattr(store, "ElasticWrap", api)
+    playlist.get_playlist_videos = Mock(return_value=[])
+    keys = [str(i) for i in range(1110)]
+    playlist.json_data = {
+        "playlist_entries": [{"youtube_id": k} for k in keys + keys[:10]]
+    }
+    playlist.sync_video_memberships(keys + ["other"])
+    assert list(map(len, applied)) == [500, 500, 110]
+    assert [v for batch in applied for v in batch] == sorted(keys)
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        ({"errors": True, "items": [{"update": {"status": 409}}]}, 200),
+        ({"errors": False, "items": []}, 200),
+        ({}, 503),
+    ],
+)
+def test_failed_link_batch_is_not_success(playlist, monkeypatch, response):
+    api = Mock()
+    api.return_value.post.return_value = response
+    monkeypatch.setattr(store, "ElasticWrap", api)
+    playlist.get_playlist_videos = Mock(return_value=[])
+    playlist.json_data = {"playlist_entries": [{"youtube_id": "one"}]}
+    with pytest.raises(RuntimeError, match="membership update incomplete"):
+        playlist.sync_video_memberships({"one"})
