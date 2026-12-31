@@ -1,5 +1,7 @@
 # Install ChannelVault
 
+The alpha targets **new, private libraries on Linux AMD64**. After sign-in, [save one video](help/overview.md) or [look up a setting](help/README.md).
+
 **Already have a library?** Use the [upgrade guide](upgrade.md). Both options here create a new installation. Keep your existing cache, Redis, Elasticsearch and media directories separate.
 
 ## Choose the right files

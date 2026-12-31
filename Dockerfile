@@ -4,7 +4,7 @@
 FROM node:24.22.1-alpine AS npm-builder
 WORKDIR /frontend
 COPY frontend/package.json frontend/package-lock.json ./
-RUN npm ci --include=optional
+RUN npm ci --ignore-scripts --include=optional
 
 FROM node:24.22.1-alpine AS node-builder
 
@@ -23,7 +23,7 @@ WORKDIR /
 # Update pip's bundled trust store for all Python stages
 FROM python:3.14.11-slim-trixie AS python-base
 
-RUN pip install --no-cache-dir --upgrade 'pip>=26.2.2'
+RUN python -m pip install --only-binary :all: --no-cache-dir pip==26.3.1
 
 # First stage to build python wheel
 FROM python-base AS builder
@@ -32,22 +32,21 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         build-essential \
         gcc \
-        git \
         libldap2-dev \
         libsasl2-dev \
         libssl-dev \
     && rm -rf /var/lib/apt/lists/*
 
 # install requirements
-COPY ./backend/requirements.txt /requirements.txt
+COPY requirements/runtime.lock /runtime.lock
 ENV VIRTUAL_ENV=/opt/venv \
     PATH="/opt/venv/bin:$PATH"
 
 RUN python -m venv "$VIRTUAL_ENV" \
-    && pip install --no-cache-dir --upgrade 'pip>=26.2.2' \
+    && python -m pip install --only-binary :all: --no-cache-dir pip==26.3.1 \
     && for wait in 0 10 30; do \
         sleep "$wait"; \
-        pip install --no-cache-dir -r /requirements.txt && exit 0; \
+        python -m pip install --only-binary :all: --no-binary=python-ldap --require-hashes --no-cache-dir -r /runtime.lock && exit 0; \
     done; exit 1
 
 # build ffmpeg

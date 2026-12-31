@@ -32,6 +32,8 @@ repos:
     rev: v2.4.3
     hooks:
       - id: codespell
+        # Exact PyPI package name in generated CI pins.
+        args: ["--ignore-regex=^astroid==[0-9.]+"]
         exclude: ^frontend/package-lock.json
   - repo: https://github.com/pre-commit/mirrors-eslint
     rev: v10.12.0

@@ -1,19 +1,23 @@
 # Security review
 
-## Release candidate review
+## Main build cv-76.1-1bee9cb72b98
 
-Follow [PR #54](https://github.com/JasonBaron/channelvault/pull/54) for the current commit and its [release checks](release.md#security-snapshot). The publish workflow scans the app and the Redis and Elasticsearch images that ran during the clean install. Incomplete scans and Critical findings block promotion. Review High findings in the `trivy-*` and `companion-scans-*` artifacts for each build. Recheck all three on the published build.
+[PR #54](https://github.com/JasonBaron/channelvault/pull/54) merged at [1bee9cb72b98](https://github.com/JasonBaron/channelvault/commit/1bee9cb72b9851061a6ac8f265ed9bd3da15f99e). Review the [release checks](release.md#security-snapshot) on each new image. The publish workflow scans the app and the Redis and Elasticsearch images that ran during the clean install. Incomplete scans and Critical findings block promotion. Review High findings in the `trivy-*` and `companion-scans-*` artifacts for each build. Recheck all three on the published build.
 
 ### Linux AMD64 baseline, December 31, 2026
 
 | Image | Critical | High | Distinct High advisories |
 | --- | ---: | ---: | ---: |
-| [ChannelVault cv-64.1-d8b3a794cd20](https://github.com/JasonBaron/channelvault/actions/runs/52906416477) | 0 | 71 | 23 |
+| [ChannelVault cv-76.1-1bee9cb72b98](https://github.com/JasonBaron/channelvault/actions/runs/53046442199) | 0 | 71 | 23 |
 | Elasticsearch 9.5.5, previous default | 1 | 80 | 55 |
 | Elasticsearch 9.5.9, new installs | 0 | 10 | 10 |
 | Redis 7 Alpine | 0 | 13 | 5 |
 
-The table counts package matches from Trivy, not confirmed application defects. The app scan, installer and both recovery drills passed on the baseline. The new database default needs its own checks. Self-hosted SonarQube passed at `d8b3a794cd20` with 90.8% overall coverage, 93.8% on new code and no reported bugs, vulnerabilities or code smells.
+Trivy counts package matches. Each requires individual review for exposure. Both installation paths and the manual and scheduled recovery drills passed on disposable data. The main image was pulled anonymously and verified against the scanned image ID. Existing library upgrades remain outside this alpha’s supported scope.
+
+- **Self-hosted SonarQube** passed with 91.3% overall coverage, 91.6% on new code, 93.4% line coverage and 86.4% branch coverage. It reported zero bugs, vulnerabilities, code smells or hotspots.
+- **[SonarCloud](https://sonarcloud.io/dashboard?id=JasonBaron_channelvault)** passed the gate. The full main analysis had 17 Major findings even though the PR had none. Seven concerned Python source builds, six dependency locking, two npm lifecycle scripts and two HTTPS redirect policies. These findings concern building and updating software. Keep image builds on trusted runners and review the optional yt-dlp updater separately.
+- **GitHub** reported no open CodeQL alerts and two Moderate Dependabot alerts for the same [Pillow advisory](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9). No patch was listed in the reports at review time.
 
 - **App.** Trivy listed no fixed version for 70 Debian High matches. The remaining [setuptools match](https://github.com/advisories/GHSA-5rjg-fvgr-3xxf) is retained. Both runtime checks confirmed the affected module was absent. Rebuild and repeat the checks after base image updates.
 - **Elasticsearch.** The [certificate package finding](https://access.redhat.com/security/cve/CVE-2026-114406) cleared in 9.5.9. Five High matches list package fixes in Guava, the OWASP HTML sanitizer, shadow-utils and SQLite. Recheck the next vendor image. Keep database upgrades separate from [app updates](upgrade.md).
@@ -25,7 +29,7 @@ Use one current Trivy database. Replace the app reference with the exact release
 
 ```bash
 for image in \
-  ghcr.io/jasonbaron/channelvault@sha256:d492bcf30a01db3e80f39847dc10469cefeb71cbcefe1cf1b417930f1f997d92 \
+  ghcr.io/jasonbaron/channelvault@sha256:c381dfab098108b4d7e24e88f0ec7cc1d0267527432b929b6337d0c2388a7cc8 \
   docker.elastic.co/elasticsearch/elasticsearch:9.5.9 \
   redis:7-alpine
 do
