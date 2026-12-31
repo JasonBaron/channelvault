@@ -222,6 +222,40 @@ def exercise_progress(drill):
     print("Queue, account progress and library totals passed")
 
 
+def exercise_playlist_windows(drill):
+    """Real settings writes, permissions and metadata selection."""
+    from django.contrib.auth import get_user_model
+    from playlist.src.refresh import due_ids
+
+    users = get_user_model().objects
+    admin = drill.session(users.get(name="drill"))
+    viewer = drill.session(users.get(name="viewer"))
+    url = "/api/appsettings/config/"
+    settings = {"playlist_refresh_hours": 2, "channel_playlist_refresh_hours": 24}
+    change = {"subscriptions": settings}
+    assert viewer.post(url, change, format="json").status_code == 403
+    assert admin.post(url, change, format="json").status_code == 200
+    cfg = admin.get(url).json()
+    for key, value in settings.items():
+        assert cfg["subscriptions"][key] == value
+    for pid, subscribed in [("PLsub", True), ("PLcreator", False)]:
+        drill.put(f"ta_playlist/_doc/{pid}", {
+            "playlist_id": pid,
+            "playlist_active": True,
+            "playlist_subscribed": subscribed,
+            "playlist_last_refresh": int(time.time()) - 10800,
+        })
+    assert drill.es("ta_playlist/_refresh").post()[1] == 200
+    ids = ["PLcreator", "PLsub", "PLnew", "PLsub"]
+    assert due_ids(ids, cfg) == ["PLsub", "PLnew"]
+    reset = {"subscriptions": {"channel_playlist_refresh_hours": None}}
+    assert admin.post(url, reset, format="json").status_code == 200
+    cfg = admin.get(url).json()
+    assert cfg["subscriptions"]["playlist_refresh_hours"] == 2
+    assert due_ids(ids, cfg) == ids[:3]
+    print("Playlist refresh windows and settings permissions passed")
+
+
 def exercise_playlist_links(drill):
     """Use a real index to check link changes and repeat refreshes."""
     from playlist.src.index import YoutubePlaylist
@@ -315,6 +349,7 @@ def exercise_library():
         exercise_progress(drill)
         exercise_resumption(drill)
         exercise_playlist_links(drill)
+        exercise_playlist_windows(drill)
 
 
 def exercise():

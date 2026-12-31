@@ -31,6 +31,12 @@ class AppConfigSubSerializer(
         required=False, allow_null=True
     )
     playlist_size = serializers.IntegerField(required=False, allow_null=True)
+    playlist_refresh_hours = serializers.IntegerField(
+        required=False, allow_null=True, min_value=0, max_value=720
+    )
+    channel_playlist_refresh_hours = serializers.IntegerField(
+        required=False, allow_null=True, min_value=0, max_value=720
+    )
     auto_start = serializers.BooleanField(required=False)
     extract_flat = serializers.BooleanField(required=False)
 

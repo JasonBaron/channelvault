@@ -31,6 +31,7 @@ from download.src.queue import PendingList
 from download.src.queue_interact import PendingInteract
 from download.src.yt_dlp_base import YtWrap
 from playlist.src.index import YoutubePlaylist
+from playlist.src.refresh import due_ids
 from task.src.download_window import download_window
 from task.src.job_log import record
 from video.src.comments import CommentList
@@ -673,18 +674,22 @@ class DownloadPostProcess(DownloaderBase):
             message = ["Post Processing Playlists", "Scanning for Playlists"]
             self.task.send_progress(message)
 
-        self._add_playlist_sub()
-        self._add_channel_playlists()
+        playlists = get_playlists(subscribed_only=True, source=["playlist_id"])
+        subscribed = [row["playlist_id"] for row in playlists]
+        queue = RedisQueue(self.PLAYLIST_QUEUE)
+        queue.add_list(due_ids(subscribed, self.config))
+        seen = set(subscribed)
+        # Persist each channel before fetching the next one.
+        for group in self._channel_playlists():
+            ids = [pid for pid in group if pid not in seen]
+            if ids:
+                queue.add_list(due_ids(ids, self.config))
+                seen.update(ids)
+        # Keep matching new downloads against cached playlists.
         self._add_video_playlists()
 
-    def _add_playlist_sub(self):
-        """add subscribed playlists to refresh"""
-        playlists = get_playlists(subscribed_only=True, source=["playlist_id"])
-        to_add = [i["playlist_id"] for i in playlists]
-        RedisQueue(self.PLAYLIST_QUEUE).add_list(to_add)
-
-    def _add_channel_playlists(self):
-        """add playlists from channels to refresh"""
+    def _channel_playlists(self):
+        """Discover new IDs even when existing lists are still fresh."""
         queue = RedisQueue(self.CHANNEL_QUEUE)
         while True:
             channel_id, _ = queue.get_next()
@@ -700,8 +705,7 @@ class DownloadPostProcess(DownloaderBase):
             overwrites = channel.get_overwrites()
             if overwrites.get("index_playlists"):
                 channel.get_all_playlists()
-                to_add = [i[0] for i in channel.all_playlists]
-                RedisQueue(self.PLAYLIST_QUEUE).add_list(to_add)
+                yield [item[0] for item in channel.all_playlists]
 
     def _add_video_playlists(self):
         """add other playlists for quick sync"""

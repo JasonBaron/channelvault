@@ -19,6 +19,8 @@ class SubscriptionsConfigType(TypedDict):
     live_channel_size: int
     shorts_channel_size: int
     playlist_size: int
+    playlist_refresh_hours: int | None
+    channel_playlist_refresh_hours: int | None
     auto_start: bool
     extract_flat: bool
 
@@ -78,6 +80,8 @@ class AppConfig:
             "live_channel_size": 50,
             "shorts_channel_size": 50,
             "playlist_size": 50,
+            "playlist_refresh_hours": None,
+            "channel_playlist_refresh_hours": None,
             "auto_start": False,
             "extract_flat": False,
         },
