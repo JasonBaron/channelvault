@@ -322,3 +322,23 @@ def test_silent_catalog_failure_preserves_status(method, capsys):
         result = getattr(client, method)(print_error=False)
     assert result == ({"error": "conflict"}, 409)
     assert capsys.readouterr().out == ""
+
+
+@pytest.mark.parametrize("method", ["post", "put", "delete"])
+@pytest.mark.parametrize(
+    "path,seconds",
+    [("ta_config/_doc/notify", 120), ("_reindex?refresh=true", 1800)],
+)
+def test_database_writes_bound_idle_time_without_replaying(
+    method, path, seconds
+):
+    from requests.exceptions import ReadTimeout
+
+    client = ElasticWrap(path)
+    with patch(
+        "common.src.es_connect.requests." + method, side_effect=ReadTimeout
+    ) as send:
+        with pytest.raises(ReadTimeout):
+            getattr(client, method)()
+    send.assert_called_once()
+    assert send.call_args.kwargs["timeout"] == (5, seconds)

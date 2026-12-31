@@ -280,9 +280,11 @@ class YoutubePlaylist(YouTubeItem):
         if skip_on_empty and not local_ids:
             return True
 
-        self.upload_to_es()
+        # Publish the new freshness timestamp only after dependent work
+        # succeeds. Link updates are idempotent on a later retry.
         self.sync_video_memberships(local_ids)
         self.get_playlist_art(reuse=skip_on_empty)
+        self.upload_to_es()
         return True
 
     def change_sort_order(self, new_sort_order):

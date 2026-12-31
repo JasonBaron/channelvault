@@ -34,7 +34,10 @@ def client(settings, monkeypatch, tmp_path):
     folder = tmp_path / CHANNEL
     folder.mkdir()
     (folder / f"{VIDEO}.mp4").write_bytes(b"0123456789")
-    with patch("config.middleware.record_api"):
+    with (
+        patch("config.middleware.record_api"),
+        patch("user.views.reserve", return_value=0),
+    ):
         yield APIClient(enforce_csrf_checks=True)
 
 
@@ -535,3 +538,150 @@ def test_suggestion_failure_keeps_catalog_details_private(client):
         response = client.get(POLICIES, {"suggestion": CHANNEL})
     assert response.status_code == 400
     assert response.json() == {"error": "Profile suggestions unavailable."}
+
+
+# Keep a separate policy inventory. Discovering protected views alone would
+# silently skip the very view whose permission was accidentally removed.
+ADMIN_ROUTES = {
+    "api/refresh/": "get post",
+    "api/video/<slug:video_id>/audio/": "post",
+    "api/video/<slug:video_id>/": "delete",
+    "api/channel/<slug:channel_id>/inventory/missing/": "post",
+    "api/channel/<slug:channel_id>/inventory/missing/<slug:video_id>/": "post",
+    "api/channel/<slug:channel_id>/cleanup/": "post",
+    "api/channel/<slug:channel_id>/comments/": "post",
+    "api/channel/<slug:channel_id>/inventory/": "get post",
+    "api/channel/policies/": "get post",
+    "api/channel/": "post",
+    "api/channel/<slug:channel_id>/": "post delete",
+    "api/playlist/<slug:playlist_id>/remove/": "post",
+    "api/playlist/": "post",
+    "api/playlist/custom/": "post",
+    "api/playlist/custom/<slug:playlist_id>/": "post",
+    "api/playlist/<slug:playlist_id>/missing/<slug:video_id>/": "post",
+    "api/playlist/<slug:playlist_id>/missing/": "post",
+    "api/playlist/<slug:playlist_id>/": "post delete",
+    "api/download/": "get patch post delete",
+    "api/download/<slug:video_id>/now/": "post",
+    "api/download/order/": "patch post",
+    "api/download/<slug:video_id>/": "get patch post delete",
+    "api/task/subscription-scan/": "get post",
+    "api/task/history/": "get",
+    "api/task/by-name/": "get",
+    "api/task/by-name/<slug:task_name>/": "get post",
+    "api/task/by-id/<slug:task_id>/": "get post",
+    "api/task/schedule/": "get",
+    "api/task/schedule/<slug:task_name>/": "get post delete",
+    "api/task/notification/": "get post delete",
+    "api/task/notification/test/": "post",
+    "api/appsettings/updates/": "get post",
+    "api/appsettings/features/": "get patch",
+    "api/appsettings/speed-test/": "post",
+    "api/appsettings/config/": "post",
+    "api/appsettings/snapshot/": "get post",
+    "api/appsettings/snapshot/<slug:snapshot_id>/": "get post delete",
+    "api/appsettings/backup/": "get post",
+    "api/appsettings/backup/<str:filename>/": "get post delete",
+    "api/appsettings/cookie/": "get put post delete",
+    "api/appsettings/token/": "get delete",
+    "api/appsettings/rescan-filesystem/": "get post",
+    "api/appsettings/manual-import/": "post",
+    "api/appsettings/membership/profile/": "get",
+    "api/appsettings/membership/sync/": "post",
+    "api/appsettings/membership/token/": "get post delete",
+    "api/stats/performance/live/": "get",
+    "api/stats/performance/": "get patch delete",
+    "api/stats/takeout/": "get",
+    "api/stats/processing/": "get post",
+    "api/stats/media-audit/": "get post",
+    "api/stats/history/": "get",
+}
+
+
+def test_admin_route_inventory():
+    from common.views_base import AdminOnly, AdminWriteOnly
+    from django.urls import URLResolver, get_resolver
+
+    def restricted(resolver, prefix=""):
+        for entry in resolver.url_patterns:
+            path = prefix + str(entry.pattern)
+            if isinstance(entry, URLResolver):
+                yield from restricted(entry, path)
+                continue
+            cls = getattr(entry.callback, "cls", None)
+            permissions = getattr(cls, "permission_classes", ())
+            if AdminOnly in permissions or AdminWriteOnly in permissions:
+                methods = [
+                    method
+                    for method in ("get", "put", "patch", "post", "delete")
+                    if hasattr(cls, method)
+                    and (method != "get" or AdminOnly in permissions)
+                ]
+                yield path, " ".join(methods)
+
+    assert dict(restricted(get_resolver())) == ADMIN_ROUTES
+
+
+def test_every_admin_operation_rejects_viewer_before_dispatch(client):
+    from django.urls import resolve
+
+    sign_in(client)
+    values = {
+        "<slug:channel_id>": CHANNEL,
+        "<slug:video_id>": VIDEO,
+        "<slug:playlist_id>": "PL" + "x" * 32,
+        "<slug:task_name>": "update_subscribed",
+        "<slug:task_id>": "abc",
+        "<slug:snapshot_id>": "nightly",
+        "<str:filename>": "example.zip",
+    }
+    for route, methods in ADMIN_ROUTES.items():
+        url = "/" + route
+        for token, value in values.items():
+            url = url.replace(token, value)
+        view = resolve(url).func.cls
+        for method in methods.split():
+            with patch.object(view, method, side_effect=AssertionError(url)):
+                response = getattr(client, method)(url)
+                assert response.status_code == 403, (method, url)
+
+
+@pytest.mark.parametrize("flag", [True, False])
+def test_only_admin_can_mark_entire_collections(accounts, flag):
+    staff, viewer = accounts
+    with patch("common.views.WatchState") as state:
+        for collection in (CHANNEL, "PL" + "c" * 32):
+            data = {"id": collection, "is_watched": flag}
+            assert (
+                viewer.post("/api/watched/", data, format="json").status_code
+                == 403
+            )
+            state.assert_not_called()
+            assert (
+                staff.post("/api/watched/", data, format="json").status_code
+                == 200
+            )
+            state.return_value.change.assert_called_once()
+            state.reset_mock()
+        data["id"] = VIDEO
+        assert (
+            viewer.post("/api/watched/", data, format="json").status_code
+            == 200
+        )
+        state.return_value.change.assert_called_once()
+
+
+def test_login_limits_checked_before_authentication(client):
+    from redis.exceptions import ConnectionError as RedisUnavailable
+
+    data = {"username": "viewer", "password": secrets.token_urlsafe(25)}
+    with (
+        patch("user.views.authenticate") as auth,
+        patch("user.views.reserve", side_effect=[17, RedisUnavailable()]),
+    ):
+        response = client.post(LOGIN, data, format="json")
+        assert response.status_code == 429
+        assert response["Retry-After"] == "17"
+        assert client.post(LOGIN, data, format="json").status_code == 503
+        auth.assert_not_called()
+        assert "_auth_user_id" not in client.session

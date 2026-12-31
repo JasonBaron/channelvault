@@ -644,10 +644,10 @@ class DownloadPostProcess(DownloaderBase):
                 if not playlist.json_data:
                     raise ValueError("no json data extracted for playlist")
 
-            except ValueError as err:
+            except (ValueError, RuntimeError, OSError) as err:
                 message = [
                     f"{playlist_id}: skip failed playlist import",
-                    str(err),
+                    type(err).__name__,
                 ]
                 print(message)
                 if self.task:

@@ -4,8 +4,6 @@ functionality:
 - reusable search_after to extract total index
 """
 
-# pylint: disable=missing-timeout
-
 import json
 import re
 from typing import Any
@@ -84,6 +82,18 @@ class ElasticWrap:
 
     def __init__(self, path: str):
         self.url: str = _endpoint(path)
+        # Bound connect and idle read time separately. A timeout does not
+        # cancel a server-side write, so never retry it automatically.
+        maintenance = (
+            "_reindex",
+            "_snapshot/",
+            "_update_by_query",
+            "_delete_by_query",
+        )
+        self.write_timeout = (
+            5,
+            1800 if any(op in path for op in maintenance) else 120,
+        )
         self.auth: tuple[str, str] = (
             EnvironmentSettings.ES_USER,
             EnvironmentSettings.ES_PASS,
@@ -146,7 +156,12 @@ class ElasticWrap:
         if EnvironmentSettings.ES_DISABLE_VERIFY_SSL:
             kwargs["verify"] = False
 
-        response = requests.post(self.url, allow_redirects=False, **kwargs)
+        response = requests.post(
+            self.url,
+            allow_redirects=False,
+            timeout=self.write_timeout,
+            **kwargs,
+        )
 
         if print_error and not response.ok:
             print(f"Elasticsearch POST failed (HTTP {response.status_code})")
@@ -170,7 +185,9 @@ class ElasticWrap:
         if EnvironmentSettings.ES_DISABLE_VERIFY_SSL:
             kwargs["verify"] = False
 
-        response = requests.put(url, allow_redirects=False, **kwargs)
+        response = requests.put(
+            url, allow_redirects=False, timeout=self.write_timeout, **kwargs
+        )
 
         if not response.ok:
             print(f"Elasticsearch PUT failed (HTTP {response.status_code})")
@@ -196,7 +213,9 @@ class ElasticWrap:
         if EnvironmentSettings.ES_DISABLE_VERIFY_SSL:
             kwargs["verify"] = False
 
-        response = requests.delete(url, allow_redirects=False, **kwargs)
+        response = requests.delete(
+            url, allow_redirects=False, timeout=self.write_timeout, **kwargs
+        )
 
         if print_error and not response.ok:
             print(f"Elasticsearch DELETE failed (HTTP {response.status_code})")

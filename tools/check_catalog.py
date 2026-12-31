@@ -222,6 +222,68 @@ def exercise_progress(drill):
     print("Queue, account progress and library totals passed")
 
 
+def exercise_login_limits():
+    """Real API and Redis, including a second web client and clock expiry."""
+    from common.src.ta_redis import RedisArchivist
+    from rest_framework.test import APIClient
+    from user.src.login_limit import ACCOUNT_LIMIT, WINDOW
+
+    cache = RedisArchivist()
+    prefix = cache.NAME_SPACE + "login:"
+    clients = [APIClient(HTTP_HOST="localhost:8000") for _ in range(2)]
+    path = "/api/user/login/"
+    data = {"username": "fixture", "password": "invalid"}
+    with patch("user.views.authenticate", return_value=None) as auth:
+        for attempt in range(ACCOUNT_LIMIT):
+            response = clients[attempt % 2].post(path, data, format="json")
+            assert response.status_code == 400 and response.json()["error"] == "Invalid credentials"
+        keys = list(cache.conn.scan_iter(match=prefix + "*"))
+        assert len(keys) == 2 and all("fixture" not in k for k in keys)
+        assert all(0 < cache.conn.ttl(key) <= WINDOW for key in keys)
+        response = clients[0].post(
+            path, dict(data, username="Fixture"), format="json",
+            HTTP_X_FORWARDED_FOR="192.0.2.55",
+        )
+        assert response.status_code == 429
+        assert 0 < int(response["Retry-After"]) <= WINDOW
+        assert auth.call_count == ACCOUNT_LIMIT
+        assert clients[1].post(path, data, format="json", REMOTE_ADDR="192.0.2.1").status_code == 400
+        for key in keys:
+            cache.conn.expire(key, 0)
+        assert clients[0].post(path, data, format="json").status_code == 400
+    print("Shared login budget, expiry and independent peers passed")
+
+
+def exercise_caption_removal(drill):
+    """Deleting one clip must remove only its caption hits."""
+    from video.src.index import YoutubeVideo
+
+    vid = "caption0001"
+    subtitle = f"{drill.CHANNEL}/{vid}.en.vtt"
+    media = drill.MEDIA / drill.CHANNEL / f"{vid}.mp4"
+    text = drill.MEDIA / subtitle
+    media.write_bytes(b"fixture")
+    text.write_text("WEBVTT\n")
+    doc = drill.video(vid)
+    doc["subtitles"] = [{"media_url": subtitle}]
+    drill.put(f"ta_video/_doc/{vid}", doc)
+    for key in (vid, drill.VIDEO):
+        drill.put(f"ta_subtitle/_doc/{key}", {"youtube_id": key})
+    assert drill.es("ta_subtitle/_refresh").post()[1] == 200
+
+    def hits():
+        data = {"query": {"terms": {"youtube_id": [vid, drill.VIDEO]}}}
+        result, status = drill.es("ta_subtitle/_search").post(data=data)
+        assert status == 200
+        return {hit["_source"]["youtube_id"] for hit in result["hits"]["hits"]}
+
+    assert hits() == {vid, drill.VIDEO}
+    YoutubeVideo(vid).delete_media_file()
+    assert hits() == {drill.VIDEO}
+    assert not media.exists() and not text.exists()
+    print("Video removal dropped only the matching searchable captions")
+
+
 def exercise_replay(drill):
     """An unfinished replay belongs to its viewer, even just after ending."""
     from common.src.ta_redis import RedisArchivist
@@ -401,6 +463,8 @@ def exercise_library():
         exercise_playlist_links(drill)
         exercise_playlist_windows(drill)
         exercise_replay(drill)
+        exercise_login_limits()
+        exercise_caption_removal(drill)
 
 
 def exercise_statistics(client, base):

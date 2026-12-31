@@ -310,3 +310,25 @@ def test_scheduled_cleanup_limits_channel_rules_and_preserves_unwatched(batch):
     assert {"term": {"channel.channel_id": {"value": "enabled"}}} in conditions
     assert {"term": {"player.watched": True}} in conditions
     assert {"range": {"player.watched_date": {"lte": "827200"}}} in conditions
+
+
+@pytest.mark.parametrize("failure", [RuntimeError, TimeoutError])
+def test_bad_playlist_does_not_stop_remaining_refreshes(batch, failure):
+    queue = batch.queues[batch.PLAYLIST_QUEUE]
+    queue.max_score.return_value = 2
+    queue.get_next.side_effect = [("bad", 1), ("valid", 2), (None, 0)]
+    bad = MagicMock()
+    bad.update_playlist.side_effect = failure("private details")
+    good = MagicMock(
+        json_data={"playlist_name": "Title", "playlist_channel": "Owner"}
+    )
+    with (
+        patch.object(batch, "add_playlists_to_refresh"),
+        patch.object(handler, "YoutubePlaylist", side_effect=[bad, good]),
+        patch.object(handler, "rand_sleep"),
+    ):
+        batch.refresh_playlist()
+    good.update_playlist.assert_called_once_with(skip_on_empty=True)
+    messages = str(batch.task.send_progress.call_args_list)
+    assert "private details" not in messages
+    assert "bad" in messages and "Title" in messages

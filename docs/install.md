@@ -13,7 +13,7 @@
 
 ## Quick start
 
-Use Docker Engine with Compose v2 on Linux AMD64. Choose a new directory with a unique name so Docker creates a separate project. The default image is `ghcr.io/jasonbaron/channelvault:latest`. Until the first [release](https://github.com/JasonBaron/channelvault/releases) is published, uncomment `CHANNELVAULT_IMAGE=ghcr.io/jasonbaron/channelvault:nightly` in `.env` for a verified development build.
+Use Docker Engine with Compose v2 on Linux AMD64. Choose a new directory with a unique name so Docker creates a separate project. The default image is `ghcr.io/jasonbaron/channelvault:latest`. To test the development channel, uncomment `CHANNELVAULT_IMAGE=ghcr.io/jasonbaron/channelvault:nightly` in `.env`.
 
 1. Download [compose.yaml](../quickstart/compose.yaml) and [.env.example](../quickstart/.env.example) using **Download raw file**. Save them together as `compose.yaml` and `.env`.
 2. In `.env`, set `CV_PASSWORD` for the first admin login and `DATABASE_PASSWORD` for Elasticsearch. Generate a different random value for each with at least 24 letters and digits. Keep the file private. These values are visible to Docker administrators. For passwords stored in separate files, use the [release bundle](#install-with-password-files).
@@ -56,7 +56,7 @@ bash channelvault-install/deploy.sh init "$HOME/channelvault"
 
 #### Testing from a checkout
 
-If there is no release yet, testers with this revision checked out can run `bash deploy.sh init "$HOME/channelvault"` from the repository root **instead**. This copies the sample configuration. It does not build your checkout. Set `CHANNELVAULT_IMAGE` to a matching published digest before starting. During development, choose a verified `:nightly` digest if `:latest` is unavailable. Check the matching source revision before using it. See [image choices](image-sources.md).
+From a checkout, you can run `bash deploy.sh init "$HOME/channelvault"` from the repository root **instead**. This copies the sample configuration. It does not build your checkout. Set `CHANNELVAULT_IMAGE` to a matching published digest before starting. Check the matching source revision before using it. See [image choices](image-sources.md).
 
 ### 3. Choose where to store videos
 
@@ -112,6 +112,14 @@ For **direct container settings** on builds with alias support, use either colum
 If you pass both names directly with different values, startup stops and identifies the conflicting settings. Choose either a password or its `_FILE` source, even when mixing prefixes. Leave service variables such as `REDIS_CON`, `ES_URL` and `ELASTIC_PASSWORD` unchanged. Keep existing service names, mounts and volumes when editing a Portainer stack. Use the full browser URL including `https://` behind a proxy. Bare hostnames allow same-origin requests only. Use a file secret for passwords containing dollar signs to avoid variable expansion.
 
 LDAP deployments should leave `CV_LDAP_DISABLE_CERT_CHECK` unset. Only `1`, `true`, `yes` or `on` explicitly disable certificate checks. Older builds treated any nonempty string, including `false`, as an opt-out. If a private CA is in use, make sure the container trusts it before upgrading.
+
+### Login and proxy access
+
+ChannelVault allows 10 password attempts per username and source address each minute, up to 60 attempts per address across usernames. Successful logins count too. A limited request returns HTTP 429 with a `Retry-After` delay. The web workers share these counters in Redis. If Redis is unavailable, password login returns HTTP 503.
+
+**Enable proxy authentication only when the proxy is the sole route to the app.** Anyone who can reach the app port directly can supply the trusted user header. Block direct access and have the proxy strip incoming identity headers, authenticate the user and set the header itself. Keep proxy authentication disabled for the standard install.
+
+Watched badges are shared. Only admins can change a whole channel or playlist at once. Each viewer keeps a separate replay position. Leave automatic deletion off if another viewer's activity should never affect your archive.
 
 ## Configuration notes
 

@@ -14,7 +14,7 @@ Use Linux AMD64 with Docker Compose v2 and an **empty library**. Already running
 2. Set `CV_PASSWORD` and `DATABASE_PASSWORD` to different random values. Use at least 24 letters and digits each. Keep `.env` private.
 3. Create an empty `videos` folder writable by UID 1000. From the folder containing `compose.yaml`, run the commands below.
 
-> **Before the first release** the default `:latest` tag is unavailable. To test the verified development build, uncomment the `CHANNELVAULT_IMAGE` line for `:nightly` in `.env` before starting.
+The quick start uses `:latest`. For development builds, uncomment the `:nightly` image setting in `.env`.
 
 ```bash
 docker compose config --quiet && docker compose up -d

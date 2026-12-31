@@ -488,6 +488,53 @@ function playlistResponse(route, path) {
     return route.fulfill({ json: [] });
 }
 
+test('leaving saves playback and ending bookmarks the next item before autoplay', async t => {
+  const [first, second] = videos;
+  const path = '/video/' + first.youtube_id;
+  const completion = Promise.withResolvers();
+  const { page } = await libraryPage(t, (route, url) => {
+    if (url.pathname === '/api' + path + '/progress/' && route.request().method() === 'POST') {
+      if (route.request().postDataJSON().ended)
+        return completion.promise.then(() => route.fulfill({ json: { watched: true } }));
+      return route.fulfill({ json: { watched: false } });
+    }
+    if (url.pathname === '/api/playlist/PLtest/resume/') return route.fulfill({ status: 204 });
+    return playlistResponse(route, url.pathname);
+  });
+  await page.addInitScript(monitor, 'native');
+  await page.goto(origin + path + '?playlist=PLtest');
+  const media = page.locator('video');
+  await media.evaluate(v => v.play());
+  await assertPlaying(page, 0);
+  const saved = page.waitForRequest(r => r.url().endsWith('/progress/') && r.method() === 'POST');
+  await media.evaluate(v => {
+    v.currentTime = 7;
+    window.dispatchEvent(new PageTransitionEvent('pagehide'));
+  });
+  const progress = (await saved).postDataJSON();
+  assert.equal(progress.playlist_id, 'PLtest');
+  assert.ok(progress.position >= 7 && progress.position < 8 && !progress.ended);
+  const bookmark = page.waitForRequest(
+    r =>
+      r.url().endsWith('/PLtest/resume/') &&
+      r.method() === 'POST' &&
+      r.postDataJSON().video === second.youtube_id,
+  );
+  try {
+    await media.evaluate(v => {
+      v.currentTime = v.duration - 0.4;
+    });
+    const next = (await bookmark).postDataJSON();
+    assert.equal(next.seconds, 0);
+    assert.equal(next.position, 1);
+    assert.ok(await media.evaluate(v => v.ended));
+  } finally {
+    completion.resolve();
+  }
+  await assertPlaying(page, 1);
+  await collectCoverage(page);
+});
+
 test('watched replay reopens at the saved position unless the playlist link specifies a time', async t => {
   const video = videos[1];
   const path = '/video/' + video.youtube_id;

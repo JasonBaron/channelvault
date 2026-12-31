@@ -294,6 +294,12 @@ jobs:
           fi
           bash tools/check-clean-install.sh "$RUNNER_TEMP/channelvault-kit" "$DIGEST" "$GITHUB_SHA"
 
+      - name: Start and recreate the two-file quick start on the same digest
+        env:
+          CV_TEST_QUICKSTART: "1"
+          DIGEST: ${{ needs.publish.outputs.digest }}
+        run: bash tools/check-clean-install.sh quickstart "$DIGEST" "$GITHUB_SHA"
+
       - name: Scan the installed Redis and Elasticsearch images
         env:
           TRIVY: aquasec/trivy@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
