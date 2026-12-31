@@ -298,7 +298,7 @@ const Playlist = () => {
                 {playlist.playlist_sort_order === 'bottom' ? 'Original order' : 'Reverse order'}
               </button>
             )}
-            {!!saved.length && (
+            {isAdmin && !!saved.length && (
               <button
                 disabled={!verified || pending}
                 onClick={() =>

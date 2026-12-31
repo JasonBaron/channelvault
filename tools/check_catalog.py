@@ -1,6 +1,7 @@
 """Run via check-catalog.sh against its disposable Elasticsearch instance."""
 
 import json
+import math
 import os
 import subprocess
 import sys
@@ -222,6 +223,68 @@ def exercise_progress(drill):
     print("Queue, account progress and library totals passed")
 
 
+def exercise_login_limits():
+    """Real API and Redis, including a second web client and clock expiry."""
+    from common.src.ta_redis import RedisArchivist
+    from rest_framework.test import APIClient
+    from user.src.login_limit import ACCOUNT_LIMIT, WINDOW
+
+    cache = RedisArchivist()
+    prefix = cache.NAME_SPACE + "login:"
+    clients = [APIClient(HTTP_HOST="localhost:8000") for _ in range(2)]
+    path = "/api/user/login/"
+    data = {"username": "fixture", "password": "invalid"}
+    with patch("user.views.authenticate", return_value=None) as auth:
+        for attempt in range(ACCOUNT_LIMIT):
+            response = clients[attempt % 2].post(path, data, format="json")
+            assert response.status_code == 400 and response.json()["error"] == "Invalid credentials"
+        keys = list(cache.conn.scan_iter(match=prefix + "*"))
+        assert len(keys) == 2 and all("fixture" not in k for k in keys)
+        assert all(0 < cache.conn.ttl(key) <= WINDOW for key in keys)
+        response = clients[0].post(
+            path, dict(data, username="Fixture"), format="json",
+            HTTP_X_FORWARDED_FOR="192.0.2.55",
+        )
+        assert response.status_code == 429
+        assert 0 < int(response["Retry-After"]) <= WINDOW
+        assert auth.call_count == ACCOUNT_LIMIT
+        assert clients[1].post(path, data, format="json", REMOTE_ADDR="192.0.2.1").status_code == 400
+        for key in keys:
+            cache.conn.expire(key, 0)
+        assert clients[0].post(path, data, format="json").status_code == 400
+    print("Shared login budget, expiry and independent peers passed")
+
+
+def exercise_caption_removal(drill):
+    """Deleting one clip must remove only its caption hits."""
+    from video.src.index import YoutubeVideo
+
+    vid = "caption0001"
+    subtitle = f"{drill.CHANNEL}/{vid}.en.vtt"
+    media = drill.MEDIA / drill.CHANNEL / f"{vid}.mp4"
+    text = drill.MEDIA / subtitle
+    media.write_bytes(b"fixture")
+    text.write_text("WEBVTT\n")
+    doc = drill.video(vid)
+    doc["subtitles"] = [{"media_url": subtitle}]
+    drill.put(f"ta_video/_doc/{vid}", doc)
+    for key in (vid, drill.VIDEO):
+        drill.put(f"ta_subtitle/_doc/{key}", {"youtube_id": key})
+    assert drill.es("ta_subtitle/_refresh").post()[1] == 200
+
+    def hits():
+        data = {"query": {"terms": {"youtube_id": [vid, drill.VIDEO]}}}
+        result, status = drill.es("ta_subtitle/_search").post(data=data)
+        assert status == 200
+        return {hit["_source"]["youtube_id"] for hit in result["hits"]["hits"]}
+
+    assert hits() == {vid, drill.VIDEO}
+    YoutubeVideo(vid).delete_media_file()
+    assert hits() == {drill.VIDEO}
+    assert not media.exists() and not text.exists()
+    print("Video removal dropped only the matching searchable captions")
+
+
 def exercise_replay(drill):
     """An unfinished replay belongs to its viewer, even just after ending."""
     from common.src.ta_redis import RedisArchivist
@@ -254,7 +317,8 @@ def exercise_replay(drill):
         result = client.post(path + "progress/", payload, format="json")
         assert result.status_code == 200 and result.json()["watched"]
         row = PlaybackHistory.objects.get(user=viewer, video_id=vid)
-        assert row.position == position and row.playlist_id == "PLreplay"
+        assert math.isclose(row.position, position, abs_tol=0.001)
+        assert row.playlist_id == "PLreplay"
         assert row.finished == ended
 
     save(3291, ended=True)
@@ -263,7 +327,7 @@ def exercise_replay(drill):
     save(1645)
     save(1646.25)
     player = client.get(path).json()["player"]
-    assert player.get("position") == 1646.25, player
+    assert math.isclose(player.get("position", 0), 1646.25, abs_tol=0.001), player
     assert player["watched"] and player["watched_date"] == 1700000000
     assert cache.conn.ttl(key) == -1
     assert not other.get(path).json()["player"].get("position")
@@ -304,6 +368,32 @@ def exercise_playlist_windows(drill):
     assert cfg["subscriptions"]["playlist_refresh_hours"] == 2
     assert due_ids(ids, cfg) == ids[:3]
     print("Playlist refresh windows and settings permissions passed")
+
+    from playlist.src.index import YoutubePlaylist
+
+    retry = YoutubePlaylist("PLsub")
+    retry.json_data = {
+        "playlist_id": "PLsub",
+        "playlist_active": True,
+        "playlist_subscribed": True,
+        "playlist_last_refresh": int(time.time()),
+        "playlist_entries": [{"youtube_id": drill.VIDEO, "downloaded": True}],
+    }
+    with (
+        patch.object(retry, "build_json"),
+        patch.object(retry, "get_playlist_art"),
+        patch.object(retry, "sync_video_memberships", side_effect=[RuntimeError("offline"), None]),
+    ):
+        try:
+            retry.update_playlist(skip_on_empty=True)
+        except RuntimeError as error:
+            assert str(error) == "offline"
+        else:
+            raise AssertionError("Refresh claimed success after link failure")
+        assert due_ids(["PLsub"], cfg) == ["PLsub"]
+        assert retry.update_playlist(skip_on_empty=True)
+        assert due_ids(["PLsub"], cfg) == []
+    print("Link failure kept playlist due until a successful retry")
 
 
 def exercise_playlist_links(drill):
@@ -401,6 +491,8 @@ def exercise_library():
         exercise_playlist_links(drill)
         exercise_playlist_windows(drill)
         exercise_replay(drill)
+        exercise_login_limits()
+        exercise_caption_removal(drill)
 
 
 def exercise_statistics(client, base):

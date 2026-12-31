@@ -6,6 +6,7 @@ from django.contrib.auth import authenticate, login, logout
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_exempt
 from drf_spectacular.utils import OpenApiResponse, extend_schema
+from redis.exceptions import RedisError
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -15,6 +16,7 @@ from user.serializers import (
     LoginSerializer,
     UserMeConfigSerializer,
 )
+from user.src.login_limit import reserve
 from user.src.user_config import UserConfig
 
 
@@ -83,7 +85,11 @@ class LoginApiView(APIView):
 
     @extend_schema(
         request=LoginSerializer(),
-        responses={204: OpenApiResponse(description="login successful")},
+        responses={
+            204: OpenApiResponse(description="login successful"),
+            429: OpenApiResponse(description="too many login attempts"),
+            503: OpenApiResponse(description="login temporarily unavailable"),
+        },
     )
     def post(self, request, *args, **kwargs):
         """login with username and password"""
@@ -95,6 +101,19 @@ class LoginApiView(APIView):
         username = validated_data["username"]
         password = validated_data["password"]
         remember_me = validated_data.get("remember_me")
+
+        try:
+            wait = reserve(request, username)
+        except RedisError:
+            return Response(
+                {"error": "Login temporarily unavailable."}, status=503
+            )
+        if wait:
+            return Response(
+                {"error": f"Too many attempts. Retry in {wait}s."},
+                status=429,
+                headers={"Retry-After": str(wait)},
+            )
 
         user = authenticate(request, username=username, password=password)
         if user is None:

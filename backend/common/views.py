@@ -19,7 +19,7 @@ from common.src.readiness import checks
 from common.src.searching import SearchForm, SearchUnavailable
 from common.src.ta_redis import RedisArchivist
 from common.src.watched import WatchState
-from common.views_base import AdminOnly, ApiBaseView
+from common.views_base import AdminOnly, ApiBaseView, check_admin
 from django.conf import settings
 from django.http import JsonResponse
 from django.views.decorators.cache import never_cache
@@ -181,6 +181,15 @@ class WatchedView(ApiBaseView):
                 {"error": "missing id or is_watched"}
             )
             return Response(error.data, status=400)
+
+        # A single viewer must not mark an entire collection for retention.
+        if not re.fullmatch(
+            r"[a-zA-Z0-9_-]{11}", youtube_id
+        ) and not check_admin(request.user):
+            return Response(
+                {"error": "Administrator required for bulk watched changes."},
+                status=403,
+            )
 
         WatchState(youtube_id, is_watched, request.user.id).change()
         return Response(data_serializer.data)

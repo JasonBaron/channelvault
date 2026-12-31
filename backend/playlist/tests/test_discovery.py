@@ -76,3 +76,27 @@ def test_discover_without_changing_settings(admin):
         else:
             assert response.status_code == 403
             launch.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "failure", ["sync_video_memberships", "get_playlist_art"]
+)
+def test_failed_refresh_does_not_publish_fresh_timestamp(failure):
+    playlist = object.__new__(YoutubePlaylist)
+    playlist.json_data = {
+        "playlist_entries": [{"youtube_id": "item", "downloaded": True}],
+        "playlist_last_refresh": 123456,
+    }
+    with (
+        patch.object(playlist, "build_json"),
+        patch.object(playlist, "upload_to_es") as save,
+        patch.object(playlist, "sync_video_memberships"),
+        patch.object(playlist, "get_playlist_art"),
+    ):
+        method = getattr(playlist, failure)
+        method.side_effect = [RuntimeError("interrupted"), None]
+        with pytest.raises(RuntimeError):
+            playlist.update_playlist(skip_on_empty=True)
+        save.assert_not_called()
+        assert playlist.update_playlist(skip_on_empty=True)
+        save.assert_called_once_with()
