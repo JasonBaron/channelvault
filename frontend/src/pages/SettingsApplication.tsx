@@ -52,7 +52,7 @@ const SettingsApplication = () => {
   const [playlistHours, setPlaylistHours] = useState<number | null>(null);
   const [channelHours, setChannelHours] = useState<number | null>(null);
   const [isAutostart, setIsAutostart] = useState<boolean>(false);
-  const [isExtractFlat, setIsExtractFlat] = useState<boolean>(false);
+  const [isExtractFlat, setIsExtractFlat] = useState<boolean>(true);
 
   // Downloads
   const [currentScrapingSleep, setCurrentScrapingSleep] = useState<number | null>(null);
@@ -108,7 +108,7 @@ const SettingsApplication = () => {
     setPlaylistHours(appSettingsConfigData?.subscriptions.playlist_refresh_hours ?? null);
     setChannelHours(appSettingsConfigData?.subscriptions.channel_playlist_refresh_hours ?? null);
     setIsAutostart(appSettingsConfigData?.subscriptions.auto_start || false);
-    setIsExtractFlat(appSettingsConfigData?.subscriptions.extract_flat || false);
+    setIsExtractFlat(appSettingsConfigData?.subscriptions.extract_flat ?? true);
 
     // Downloads
     setCurrentScrapingSleep(appSettingsConfigData?.downloads.sleep_interval || null);
@@ -383,7 +383,10 @@ const SettingsApplication = () => {
               />
               {userConfig.show_help_text && (
                 <div className="help-text">
-                  <p>The wait varies by roughly 50% around your interval.</p>
+                  <p>
+                    This wait applies to video transfers and manual imports. Subscription scans pace
+                    metadata requests separately and back off when the provider is busy.
+                  </p>
                 </div>
               )}
               <div className="settings-box-wrapper">

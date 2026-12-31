@@ -23,6 +23,7 @@ from common.src.helper import (
 )
 from common.src.urlparser import ParsedURLType
 from download.serializers import DownloadItemSerializer
+from download.src import scan_pacing
 from download.src.queue_interact import PendingInteract
 from download.src.thumbnails import ThumbManager
 from playlist.src.index import YoutubePlaylist
@@ -161,6 +162,7 @@ class PendingList(PendingIndex):
                 self.task,
                 "scan",
                 item=entry.get("url"),
+                tab=self._scan_tab(entry),
                 current=idx,
                 total=total,
             )
@@ -176,9 +178,22 @@ class PendingList(PendingIndex):
             pacing = partial(
                 record, self.task, "pacing", current=idx, total=total
             )
-            rand_sleep(self.config, before_sleep=pacing)
+            if not scan_pacing.active.get():
+                rand_sleep(self.config, before_sleep=pacing)
 
         return self.added
+
+    def _scan_tab(self, entry):
+        """Label repeated sources without exposing arbitrary input."""
+        if entry["type"] == "playlist":
+            return "playlist"
+        if entry["type"] != "channel":
+            return ""
+        if self.channel_scan and entry["url"] in getattr(
+            self, "policy_groups", {}
+        ):
+            return "policy"
+        return str(entry.get("vid_type", ""))
 
     def _remaining_entries(self):
         """Identify tabs after policy grouping, independent of list order."""
@@ -325,8 +340,10 @@ class PendingList(PendingIndex):
 
         return to_add
 
-    def _yield_source(self):
+    def _yield_source(self, current=None, total=None):
         """Finish the current metadata request before a cooperative pause."""
+        if current and (pacer := scan_pacing.active.get()):
+            pacer.report(current, total, self.flat)
         return bool(self.scan_progress and self.scan_progress.yielding())
 
     def _policy_channel(self, cid):
@@ -356,7 +373,9 @@ class PendingList(PendingIndex):
         if not handler.json_data:
             return
         for idx, item in enumerate(results, 1):
-            if self._yield_source() or (self.task and self.task.is_stopped()):
+            if self._yield_source(idx, len(results)) or (
+                self.task and self.task.is_stopped()
+            ):
                 return
             value = self._parse_channel_video(
                 item, VideoTypeEnum(item["vid_type"]), handler.json_data
@@ -405,7 +424,7 @@ class PendingList(PendingIndex):
 
         total = len(video_results)
         for idx, video_data in enumerate(video_results, start=1):
-            if self._yield_source():
+            if self._yield_source(idx, total):
                 break
             to_add = self._parse_channel_video(
                 video_data, vid_type, channel_handler.json_data
@@ -485,7 +504,7 @@ class PendingList(PendingIndex):
 
         total = len(video_results)
         for idx, video_data in enumerate(video_results, start=1):
-            if self._yield_source():
+            if self._yield_source(idx, total):
                 break
             video_id = video_data["id"]
             if self.task and self.task.is_stopped():
@@ -561,7 +580,8 @@ class PendingList(PendingIndex):
             return None
 
         ThumbManager(item_id=url).download_video_thumb(to_add["vid_thumb_url"])
-        rand_sleep(self.config)
+        if not scan_pacing.active.get():
+            rand_sleep(self.config)
 
         return to_add
 

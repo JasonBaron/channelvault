@@ -190,9 +190,10 @@ def test_manual_force_keeps_pending_and_ignored_work(catalog):
 
 @pytest.mark.parametrize("limit", [0, 1])
 def test_capacity_enforced_before_refresh(catalog, limit):
-    with patch.object(
-        admission, "limits", return_value={"creator": 2}
-    ), patch.object(admission, "capacity", return_value=limit):
+    with (
+        patch.object(admission, "limits", return_value={"creator": 2}),
+        patch.object(admission, "capacity", return_value=limit),
+    ):
         added = queue.PendingList(
             [entry("series", type="playlist")], task=catalog.task, flat=True
         ).parse_url_list()
@@ -312,9 +313,11 @@ def test_policy_scan_keeps_matches_from_the_requested_channel(catalog):
         metadata("wrong", channel_id="other", vid_type="videos"),
         metadata("right", vid_type="videos"),
     ]
-    with patch("channel.src.policies.read_book", return_value=book), patch(
-        "channel.src.policies.scan_rules", return_value=rules
-    ), patch("channel.src.selection.discover", return_value=(items, items)):
+    with (
+        patch("channel.src.policies.read_book", return_value=book),
+        patch("channel.src.policies.scan_rules", return_value=rules),
+        patch("channel.src.selection.discover", return_value=(items, items)),
+    ):
         assert scan.parse_url_list() == 1
     assert catalog.writes == [("_bulk", "right")]
 
@@ -478,3 +481,38 @@ def test_pause_flushes_partial_source_and_resume_skips_admitted_items(
         assert scan_state.current()["added"] == 2
         assert second.parse_url_list() == 0
         assert [vid for _, vid in catalog.writes] == ["one", "two"]
+
+
+def test_flat_subscription_batch_has_no_per_video_fetch_or_transfer_sleep(
+    catalog,
+):
+    from download.src import scan_pacing
+
+    rows = [metadata(f"item{i}") for i in range(100)]
+    batch = queue.PendingList(
+        [entry("creator", type="channel", limit=100)],
+        task=catalog.task,
+        flat=True,
+    )
+    with (
+        patch.object(queue, "get_last_channel_videos", return_value=rows),
+        patch.object(queue, "rand_sleep") as sleep,
+        patch.object(scan_pacing, "record") as events,
+        scan_pacing.subscription_requests(catalog.task),
+    ):
+        assert batch.parse_url_list() == 100
+        assert len(catalog.writes) == 100
+        assert batch.parse_url_list() == 0
+        assert len(catalog.writes) == 100
+        assert events.call_args.kwargs == {
+            "current": 100,
+            "total": 100,
+            "flat": True,
+        }
+        catalog.video.assert_not_called()
+        sleep.assert_not_called()
+    with patch.object(queue, "rand_sleep") as sleep:
+        queue.PendingList([entry("manual")], flat=True).parse_url_list()
+        # Direct video requests retain their two existing pacing points.
+        assert sleep.call_count == 2
+        assert "before_sleep" in sleep.call_args.kwargs

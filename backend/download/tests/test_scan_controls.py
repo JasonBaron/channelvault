@@ -242,3 +242,23 @@ def test_pause_wins_at_completion_boundary():
         scan.finish()
     assert state.current()["phase"] == "paused"
     assert state.current()["completed"] == 1
+
+
+def test_throttled_run_fails_without_starting_media_or_losing_next_run(
+    manager,
+):
+    from download.src import scan_pacing
+
+    with (
+        patch.object(tasks, "SubscriptionScanner") as scanner,
+        patch.object(tasks.download_pending, "delay") as media,
+    ):
+        scanner.return_value.scan.side_effect = (
+            scan_pacing.ScanUnavailableError("Scan stopped")
+        )
+        with pytest.raises(scan_pacing.ScanUnavailableError):
+            deliver("failed")
+        media.assert_not_called()
+        assert scan_pacing.active.get() is None
+        assert state.current() == {"phase": "idle"}
+        assert state.ScanProgress.claim("next", False)

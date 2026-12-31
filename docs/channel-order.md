@@ -26,6 +26,16 @@ On **Downloads**, admins can choose **Pause scan** during a full subscription ch
 
 The download window controls automatic video transfers. A scan can still collect metadata and queue videos while the window is closed. **Download now** remains a separate manual action.
 
+### Scan speed and provider limits
+
+**Settings > Application > Subscription Scan > Fast add** uses listing metadata in bulk. New installations enable it by default. Existing choices are preserved. Turn it off if you need more detail before downloading. Some playlists still need a lookup to identify the uploader.
+
+The transfer delay no longer adds a pause after each subscription source. Scans leave one second between metadata extractions. Inside an extraction, yt-dlp spaces webpage requests by 0.75 seconds after the first page.
+
+On temporary provider errors, the scanner retries up to three times with increasing waits and a small random delay. A provider's requested wait takes precedence if longer. A wait over five minutes or a fourth consecutive failure stops the job with an error. A provider cooldown stored in Redis carries over to a new subscription scan while it lasts. Previously queued videos stay queued.
+
+Under **Jobs**, Videos, Shorts and Streams can appear separately for the same channel. During a long source check the video counter shows your position within that source. The outer progress bar counts sources, including channel tabs.
+
 A less frequent scan still checks the configured number of recent videos, shorts and streams. A busy channel can publish more than that between checks. Increase the scan depth before a manual rescan to catch missed uploads.
 
 ## Subscribed playlist priority

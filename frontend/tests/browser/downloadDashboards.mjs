@@ -18,6 +18,47 @@ export function dashboardTests({ libraryPage, origin, videos, channel }) {
     return page;
   }
 
+  test('live scan shows the tab, source position, inner video count and cooldown', async t => {
+    const detail = 'Checking subscription or URL · Shorts · creator · 9/128';
+    const job = {
+      id: 'scan',
+      title: 'Rescan your Subscriptions',
+      status: 'active',
+      started: '100',
+      updated: '120',
+      detail,
+      event_count: '2',
+      percent: '6',
+      video: '19',
+      video_total: '100',
+      scan_mode: 'Full metadata',
+      retry_at: String(Date.now() / 1000 + 60),
+    };
+    const page = await open(t, '/jobs/?job=scan', (route, url) => {
+      if (url.pathname === '/api/task/history/')
+        return send(route, {
+          jobs: [job],
+          events: [
+            {
+              stage: 'scan',
+              at: 100,
+              current: 9,
+              total: 128,
+              tab: 'Shorts',
+              item: 'creator',
+              text: detail,
+            },
+            { stage: 'scan_backoff', at: 120, text: 'Provider busy', seconds: 60 },
+          ],
+        });
+    });
+    await page.getByText('Full metadata · Video 19 of 100').waitFor();
+    await page.getByText(/Provider busy · Retrying in/).waitFor();
+    await page.locator('.cv-outcome').filter({ hasText: detail }).waitFor();
+    assert.equal(await page.getByLabel('Current phase').getAttribute('value'), '6');
+    await collectCoverage(page);
+  });
+
   test('job history keeps interrupted steps during refresh failures and exports only matching events', async t => {
     const job = {
       id: 'run-1',

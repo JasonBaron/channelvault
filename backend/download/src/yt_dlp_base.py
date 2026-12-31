@@ -16,6 +16,7 @@ from common.src.env_settings import EnvironmentSettings
 from common.src.helper import deep_merge
 from common.src.ta_redis import RedisArchivist
 from django.conf import settings
+from download.src import scan_pacing
 from download.src.verification import VerificationRequired
 from yt_dlp.networking.exceptions import RequestError
 
@@ -137,35 +138,48 @@ class YtWrap:
         make extract request
         returns response, error
         """
-        with yt_dlp.YoutubeDL(self.obs) as ydl:
-            try:
-                response = ydl.extract_info(url)
-            except cookiejar.LoadError:
-                # Parser errors can include an entire cookie line.
-                return None, "Invalid YouTube cookie file."
-            except yt_dlp.utils.ExtractorError as err:
-                if any(m in str(err).lower() for m in self.BOT_MESSAGES):
-                    raise VerificationRequired(self.BOT_ERROR_LOG) from None
-                print(f"{url}: failed to extract: {err}, continue...")
-                return None, str(err)
-            except yt_dlp.utils.DownloadError as err:
-                if "This channel does not have a" in str(err):
-                    return None, None
+        pacer = scan_pacing.active.get()
+        options = self.obs
+        if pacer:
+            # The built-in delay applies after the first webpage request.
+            # Only the scan worker retries, so cooldowns cannot multiply.
+            options = {
+                **options,
+                "retries": 0,
+                "extractor_retries": 0,
+                "sleep_interval_requests": 0.75,
+            }
 
-                if "Temporary failure in name resolution" in str(err):
-                    raise ConnectionError("lost the internet, abort!") from err
-                if any(m in str(err).lower() for m in self.BOT_MESSAGES):
-                    print(self.BOT_ERROR_LOG)
-                    raise VerificationRequired(self.BOT_ERROR_LOG) from None
+        def request():
+            with yt_dlp.YoutubeDL(options) as ydl:
+                return ydl.extract_info(url)
 
-                print(f"{url}: failed to get info from youtube: {err}")
-                return None, str(err)
+        try:
+            response = pacer.extract(request) if pacer else request()
+        except cookiejar.LoadError:
+            # Parser errors can include an entire cookie line.
+            return None, "Invalid YouTube cookie file."
+        except (
+            yt_dlp.utils.ExtractorError,
+            yt_dlp.utils.DownloadError,
+        ) as err:
+            return self._extraction_error(err)
 
         # A candidate session must stay private until validation succeeds.
         if "cookiefile" not in self.obs_request:
             self._validate_cookie()
 
         return response, None
+
+    def _extraction_error(self, err):
+        """Keep unavailable tabs and verification separate from throttling."""
+        if "This channel does not have a" in str(err):
+            return None, None
+        if "Temporary failure in name resolution" in str(err):
+            raise ConnectionError("lost the internet, abort!") from err
+        if any(m in str(err).lower() for m in self.BOT_MESSAGES):
+            raise VerificationRequired(self.BOT_ERROR_LOG) from None
+        return None, str(err)
 
     def _validate_cookie(self):
         """check cookie and write it back for next use"""

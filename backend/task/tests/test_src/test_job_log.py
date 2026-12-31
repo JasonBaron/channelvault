@@ -337,3 +337,47 @@ def test_handled_download_failure_is_not_reported_as_saved():
         "level": "error",
         "messages": ["Video not saved · Private video"],
     }
+
+
+@patch.object(log, "connection")
+def test_live_video_count_does_not_displace_source_events(connection):
+    pipe = connection.return_value.pipeline.return_value
+    key = log.ROOT + "run:demo"
+    log.record_id(
+        "demo",
+        "update_subscribed",
+        "metadata",
+        current=43,
+        total=100,
+        flat=True,
+    )
+    data = pipe.hset.call_args.kwargs["mapping"]
+    assert (data["video"], data["video_total"], data["scan_mode"]) == (
+        43,
+        100,
+        "Fast add",
+    )
+    assert "percent" not in data and "detail" not in data
+    pipe.rpush.assert_not_called()
+    log.record_id(
+        "demo",
+        "update_subscribed",
+        "scan_backoff",
+        seconds=32,
+        current=1,
+        total=3,
+    )
+    pipe.hincrby.assert_any_call(key, "retry", 1)
+    data = pipe.hset.call_args.kwargs["mapping"]
+    assert data["retry_at"] == data["updated"] + 32
+    assert "percent" not in data and "detail" not in data
+    log.record_id("demo", "update_subscribed", "scanned", current=9, total=128)
+    assert pipe.hset.call_args.kwargs["mapping"]["video"] == ""
+    log.record_id("demo", "update_subscribed", "scan_aborted", seconds=600)
+    pipe.hincrby.assert_any_call(key, "issues", 1)
+    assert "600s" in pipe.hset.call_args.args[-1]
+
+
+def test_source_labels_are_allowlisted():
+    assert log.event("scan", tab="streams")["tab"] == "Streams"
+    assert "private" not in str(log.event("scan", tab="private"))
