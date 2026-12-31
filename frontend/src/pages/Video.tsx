@@ -655,7 +655,7 @@ export default function VideoPage(props: VideoProps) {
         key={videoId + search}
         video={videoId}
         id={playlist}
-        offset={Number.isFinite(seconds) && seconds > 0 ? seconds : 0}
+        offset={params.has('t') && Number.isFinite(seconds) && seconds >= 0 ? seconds : undefined}
       />
     );
   }
@@ -667,7 +667,7 @@ function RestoreQueue({
   id,
   offset,
   ...props
-}: VideoProps & { video: string; id: string; offset: number }) {
+}: VideoProps & { video: string; id: string; offset?: number }) {
   const [queue, setQueue] = useState<Playback | null>();
   useEffect(() => {
     let active = true;

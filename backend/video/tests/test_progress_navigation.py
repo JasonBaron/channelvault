@@ -23,6 +23,7 @@ VIDEO = "abcdefghijk"
         (89, False, False),
         (90, False, True),
         (20, True, True),
+        (99, True, True),
     ],
 )
 def test_progress_expiry_and_watched_transition(position, prior, watched):
@@ -33,19 +34,15 @@ def test_progress_expiry_and_watched_transition(position, prior, watched):
     view = views.VideoProgressView()
     view.get_document = Mock()
     view.response = {
-        "player": {"duration": 100, "duration_str": "1:40", "watched": False}
+        "player": {"duration": 100, "duration_str": "1:40", "watched": prior}
     }
     key = f"17:progress:{VIDEO}"
     with patch.object(views, "RedisArchivist") as redis, patch.object(
         views, "WatchState"
     ) as state, patch.object(views, "record") as history:
         cache = redis.return_value
-        cache.get_message_dict.return_value = (
-            {**view.response["player"], "watched": True} if prior else {}
-        )
         response = view.post(request, VIDEO)
         assert response.data["watched"] is watched
-        cache.get_message_dict.assert_called_once_with(key)
         if watched and not prior:
             state.assert_called_once_with(VIDEO, True, 17)
             state.return_value.change.assert_called_once_with()
@@ -58,12 +55,32 @@ def test_progress_expiry_and_watched_transition(position, prior, watched):
             cache.set_message.assert_called_once()
             assert cache.set_message.call_args.args[0] == key
             assert cache.set_message.call_args.args[1]["position"] == position
+            finished = position >= 90
+            assert cache.set_message.call_args.args[1]["watched"] is finished
             assert cache.set_message.call_args.kwargs["expire"] == (
-                60 if watched else False
+                60 if finished else False
             )
             history.assert_called_once_with(
                 viewer, VIDEO, position, position >= 90, "PLone"
             )
+
+
+def test_end_without_position_clears_stale_replay_for_this_viewer():
+    viewer = SimpleNamespace(id=17)
+    request = SimpleNamespace(user=viewer, data={"ended": True})
+    view = views.VideoProgressView()
+    view.get_document = Mock()
+    view.response = {
+        "player": {"duration": 100, "duration_str": "1:40", "watched": True}
+    }
+    with patch.object(views, "RedisArchivist") as redis, patch.object(
+        views, "record"
+    ) as history:
+        assert view.post(request, VIDEO).data["watched"]
+        redis.return_value.del_message.assert_called_once_with(
+            f"17:progress:{VIDEO}"
+        )
+        history.assert_called_once_with(viewer, VIDEO, 0, True, "")
 
 
 def test_clear_only_viewers_own_progress():

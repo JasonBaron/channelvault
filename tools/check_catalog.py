@@ -222,6 +222,56 @@ def exercise_progress(drill):
     print("Queue, account progress and library totals passed")
 
 
+def exercise_replay(drill):
+    """An unfinished replay belongs to its viewer, even just after ending."""
+    from common.src.ta_redis import RedisArchivist
+    from django.contrib.auth import get_user_model
+    from video.models import PlaybackHistory
+
+    users = get_user_model().objects
+    viewer = users.get(name="viewer")
+    client = drill.session(viewer)
+    other = drill.session(users.get(name="drill"))
+    vid = "replay00001"
+    path = f"/api/video/{vid}/"
+    doc = drill.video(vid)
+    doc.update(
+        active=True, category=[], date_downloaded=1700000000,
+        published="2023-11-14", vid_last_refresh=1700000000, streams=[], tags=[],
+    )
+    doc["channel"].update(
+        channel_active=True, channel_subscribed=False, channel_last_refresh=1700000000,
+    )
+    doc["player"].update(
+        duration=3291, duration_str="54:51", watched_date=1700000000,
+    )
+    drill.put(f"ta_video/_doc/{vid}", doc)
+    cache = RedisArchivist()
+    key = f"{cache.NAME_SPACE}{viewer.id}:progress:{vid}"
+
+    def save(position, ended=False):
+        payload = {"position": position, "ended": ended, "playlist_id": "PLreplay"}
+        result = client.post(path + "progress/", payload, format="json")
+        assert result.status_code == 200 and result.json()["watched"]
+        row = PlaybackHistory.objects.get(user=viewer, video_id=vid)
+        assert row.position == position and row.playlist_id == "PLreplay"
+        assert row.finished == ended
+
+    save(3291, ended=True)
+    assert 0 < cache.conn.ttl(key) <= 60
+    assert not client.get(path).json()["player"].get("position")
+    save(1645)
+    save(1646.25)
+    player = client.get(path).json()["player"]
+    assert player.get("position") == 1646.25, player
+    assert player["watched"] and player["watched_date"] == 1700000000
+    assert cache.conn.ttl(key) == -1
+    assert not other.get(path).json()["player"].get("position")
+    save(3291, ended=True)
+    assert not client.get(path).json()["player"].get("position")
+    print("Watched replay, completion, retention and viewer isolation passed")
+
+
 def exercise_playlist_windows(drill):
     """Real settings writes, permissions and metadata selection."""
     from django.contrib.auth import get_user_model
@@ -350,6 +400,7 @@ def exercise_library():
         exercise_resumption(drill)
         exercise_playlist_links(drill)
         exercise_playlist_windows(drill)
+        exercise_replay(drill)
 
 
 def exercise_statistics(client, base):

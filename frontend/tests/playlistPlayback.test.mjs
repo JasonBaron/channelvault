@@ -100,6 +100,8 @@ test('a shuffled or selected run resumes only its remaining available members', 
 });
 
 test('resume the right video and step over a missing item', () => {
+  assert.equal(queueForVideo(playlist, 'first').offset, undefined);
+  assert.equal(queueForVideo(playlist, 'first', 0).offset, 0);
   const run = queueForVideo(playlist, 'first', 32);
   assert.equal(run.offset, 32);
   const next = stepPlayback(run, 1);

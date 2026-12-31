@@ -488,6 +488,43 @@ function playlistResponse(route, path) {
     return route.fulfill({ json: [] });
 }
 
+test('watched replay reopens at the saved position unless the playlist link specifies a time', async t => {
+  const video = videos[1];
+  const path = '/video/' + video.youtube_id;
+  const player = { ...video.player, watched: true };
+  const { page } = await libraryPage(t, (route, url) => {
+    if (url.pathname === '/api' + path + '/') return route.fulfill({ json: { ...video, player } });
+    if (url.pathname === '/api' + path + '/progress/' && route.request().method() === 'POST') {
+      const body = route.request().postDataJSON();
+      player.position = body.position;
+      return route.fulfill({ json: player });
+    }
+    return playlistResponse(route, url.pathname);
+  });
+  await page.addInitScript(monitor, 'native');
+  const open = async suffix => {
+    await page.goto(origin + path + '?playlist=PLtest' + suffix);
+    await page.locator('video').evaluate(v => v.play());
+    await assertPlaying(page, 1);
+    return page.locator('video').evaluate(v => v.currentTime);
+  };
+  await open('');
+  const saved = page.waitForResponse(
+    r => r.url().endsWith('/progress/') && r.request().postDataJSON()?.position >= 12,
+  );
+  await page.locator('video').evaluate(v => {
+    v.currentTime = 12;
+  });
+  const body = (await saved).request().postDataJSON();
+  assert.equal(body.playlist_id, 'PLtest');
+  assert.ok(!body.ended);
+  const resumed = await open('');
+  assert.ok(resumed >= 11.9 && resumed < 16, 'reopened at ' + resumed);
+  const explicit = await open('&t=3');
+  assert.ok(explicit >= 2.9 && explicit < 7, 'explicit start at ' + explicit);
+  await collectCoverage(page);
+});
+
 test('mini player advances the playlist without navigating the page being browsed', async t => {
   const browser = await chromium.launch({
     channel: 'chrome',
