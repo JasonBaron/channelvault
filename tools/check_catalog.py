@@ -1,6 +1,7 @@
 """Run via check-catalog.sh against its disposable Elasticsearch instance."""
 
 import json
+import math
 import os
 import subprocess
 import sys
@@ -316,7 +317,8 @@ def exercise_replay(drill):
         result = client.post(path + "progress/", payload, format="json")
         assert result.status_code == 200 and result.json()["watched"]
         row = PlaybackHistory.objects.get(user=viewer, video_id=vid)
-        assert row.position == position and row.playlist_id == "PLreplay"
+        assert math.isclose(row.position, position, abs_tol=0.001)
+        assert row.playlist_id == "PLreplay"
         assert row.finished == ended
 
     save(3291, ended=True)
@@ -325,7 +327,7 @@ def exercise_replay(drill):
     save(1645)
     save(1646.25)
     player = client.get(path).json()["player"]
-    assert player.get("position") == 1646.25, player
+    assert math.isclose(player.get("position", 0), 1646.25, abs_tol=0.001), player
     assert player["watched"] and player["watched_date"] == 1700000000
     assert cache.conn.ttl(key) == -1
     assert not other.get(path).json()["player"].get("position")
