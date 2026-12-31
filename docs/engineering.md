@@ -22,7 +22,7 @@ Checked items describe implementation. The release checklist tracks verification
 
 ### Verification still required
 
-- [ ] Run CodeQL, Compose validation, the frontend tests and build, Python tests and Trivy on the exact alpha candidate. Save the SHA, image ID, digest, scan report and disposition of open findings. A local trial build does not run the GHCR publication checks.
+- [ ] Run CodeQL, Compose validation, the frontend tests and build, Python tests and Trivy on the exact release candidate. Save the SHA, image ID, digest, scan report and disposition of open findings. A local trial build does not run the GHCR publication checks.
 - [ ] Verify the new frontend unit suite and build steps on GitHub. Include the browser smoke test with isolated fixtures. Ensure release promotion waits for all required checks on the same SHA.
 - [ ] Confirm Dependabot opens update PRs after the config reaches `main`. Verify the public security policy link and private reporting workflow.
 - [ ] Track [Pillow GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9). Both manifests resolve to the same 13.0.0 pin. No patched release was listed at the December 27 review. Retest runtime and development installs when a fix ships and confirm both alerts close.
@@ -326,7 +326,7 @@ See [Channel profiles and archive protection](channel-policies.md) for setup and
 
 - [ ] Finish the channel settings, downloads, search and mobile layouts. Improve keyboard navigation, contrast and empty states across themes. Keep advanced options available behind plain-language controls.
 - [x] Run private Portainer trial builds with a visible build ID. Preserve the existing cache, Redis, search and media mounts in the deployment workflow.
-- [ ] Validate clean install, restore, migration, rollback and permission checks on the exact alpha image with a sample library.
+- [ ] Validate clean install, restore, migration, rollback and permission checks on the exact release image with a sample library.
 See [CI/CD, testing and security](#cicd-testing-and-security) for automation, hardening and remaining verification.
 - [x] Link JeTreL Labs from About and the footer, and distinguish upstream sponsorship in the README. Link [r/ChannelVault](https://www.reddit.com/r/ChannelVault/) in the footer.
 - [ ] Decide how to present direct project support in the README and whether to change inherited funding destinations. Keep the current upstream attribution.

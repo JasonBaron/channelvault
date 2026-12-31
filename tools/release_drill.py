@@ -274,6 +274,21 @@ class Drill:
             self.wait("curl", "-fsS", "--max-time", "7", url)
             print(name, "outage and recovery passed", flush=True)
 
+    def prepare_app_copy(self, image):
+        owner = docker("image", "inspect", image, "--format", "{{.Config.User}}")
+        if owner in ("", "0", "root", "0:0"):
+            return
+        if owner != "1000:1000":
+            raise RuntimeError("Check the candidate image user")
+        for key in ("cache", "media"):
+            volume = self.volume("candidate", key)
+            if volume != f"{self.name}-candidate-{key}":
+                raise RuntimeError("Expected a disposable candidate volume")
+            docker(
+                "run", "--rm", "--network", "none",
+                "-v", volume + ":/copy", REDIS, "chown", "-Rh", owner, "/copy"
+            )
+
     def exercise(self, old, new):
         for key in ("cache", "media", "es", "redis"):
             for generation in ("baseline", "candidate"):
@@ -307,6 +322,9 @@ class Drill:
                 "/src/.",
                 "/dst/",
             )
+        # Older images wrote root-owned keys. Only prepare these two new,
+        # isolated copies for the candidate UID. Keep rollback data intact.
+        self.prepare_app_copy(new)
         self.stores("candidate")
         self.start("candidate", new)
         self.fixture("upgrade")

@@ -1,10 +1,10 @@
 # Security review
 
-## Quick start preview cv-59.1-bce97266092c
+## Previous preview cv-59.1-bce97266092c
 
 [Source revision](https://github.com/JasonBaron/channelvault/commit/bce97266092c89acad0d1636c486c6ef57ed9c5f) · [Build, Trivy and recovery checks](https://github.com/JasonBaron/channelvault/actions/runs/52875647059)
 
-The quick start pins the Linux AMD64 development image `ghcr.io/jasonbaron/channelvault@sha256:c00737d697acd7b08b8fec62f28bc3698bdb99984ceea6bf910c20697a0afe01`. The installer checksum and revision matched. Fresh installation, restart and both recovery drills passed on disposable data. A populated library restore remains unverified.
+This historical review covers the Linux AMD64 development image `ghcr.io/jasonbaron/channelvault@sha256:c00737d697acd7b08b8fec62f28bc3698bdb99984ceea6bf910c20697a0afe01`. The installer checksum and revision matched. Fresh installation, restart and both recovery drills passed on disposable data. A populated library restore remains unverified.
 
 - Self-hosted SonarQube passed with 90.3% overall coverage, 92.8% on new code and zero new issues. Two Minor security findings remain. Review the default container user (S6471) and use an explicit HTTPS URL behind a proxy because bare hostnames default to HTTP (S5332).
 - Trivy reported **0 Critical, 71 High, 160 Medium, 169 Low and 33 Unknown**. The High findings cover 23 advisories, unchanged from build #47. The report lists no fixed version for 70 Debian matches. The remaining match is CVE-2025-47273 in pip’s bundled setuptools metadata (70.3.0). The image check verified that the affected `package_index` module was absent. Keep the match visible and recheck it on rebuild.

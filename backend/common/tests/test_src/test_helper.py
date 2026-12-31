@@ -195,7 +195,24 @@ def test_legacy_host_origin():
     """A bare local address remains compatible with existing installations."""
     hosts, origins = ta_host_parser("nas.local")
     assert hosts[-1] == "nas.local"
-    assert origins[-1] == "http://nas.local"
+    assert all("nas.local" not in origin for origin in origins)
+
+
+def test_host_trust_requires_an_explicit_scheme():
+    hosts, origins = ta_host_parser(
+        "archive.example:8443 https://[::1]:8443 http://nas.local:8000"
+    )
+    assert hosts[-3:] == ["archive.example", "[::1]", "nas.local"]
+    assert origins[2:] == ["https://[::1]:8443", "http://nas.local:8000"]
+
+
+@pytest.mark.parametrize(
+    "host", ["ftp://nas", "https://", "nas:bad", "http://user@nas", "[::"]
+)
+def test_invalid_host_does_not_echo_settings(host):
+    with pytest.raises(ValueError, match="Invalid CV_HOST") as error:
+        ta_host_parser(host)
+    assert host not in str(error.value)
 
 
 def test_media_listing_skips_system_files():

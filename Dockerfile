@@ -118,7 +118,12 @@ COPY --from=node-builder ./frontend/dist /app/static
 RUN CHANNELVAULT_SECRET_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(48))')" \
     python /app/manage.py collectstatic --noinput -c
 
-# volumes
+# New Docker volumes inherit ownership from these empty mount points.
+# Existing mounts are never rewritten by the entrypoint.
+RUN groupadd --gid 1000 cvapp \
+    && useradd --no-create-home --uid 1000 --gid 1000 --shell /usr/sbin/nologin cvapp \
+    && chown 1000:1000 /cache /youtube
+USER 1000:1000
 VOLUME ["/cache", "/youtube"]
 
 # start

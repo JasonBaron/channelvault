@@ -80,7 +80,7 @@ jobs:
                 .services.tubearchivist |
                 .image == $image and .pull_policy == $policy and .build == null'
           }
-          check_image ghcr.io/jasonbaron/channelvault:main missing
+          check_image ghcr.io/jasonbaron/channelvault:latest missing
           export CHANNELVAULT_IMAGE="channelvault-local:trial-${GITHUB_SHA:0:12}"
           export CHANNELVAULT_PULL_POLICY=never
           check_image "$CHANNELVAULT_IMAGE" never

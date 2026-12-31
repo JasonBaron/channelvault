@@ -23,17 +23,22 @@ cp quickstart/.env.example "$work/quick/.env"
   check_quick() {
     docker compose config --format json | jq -e '
       .services as $s |
-      ($s.channelvault.image | test("@sha256:[a-f0-9]{64}$")) and
+      ($s.channelvault.image == (env.CHANNELVAULT_IMAGE // "ghcr.io/jasonbaron/channelvault:latest")) and
       ($s.channelvault.ports[0].host_ip == "127.0.0.1") and
       (($s.redis.ports // []) == []) and (($s.elasticsearch.ports // []) == []) and
-      ($s.channelvault.environment.TA_PASSWORD == (env.CV_PASSWORD // env.TA_PASSWORD)) and
-      ($s.channelvault.environment.TA_USERNAME == (env.CV_USERNAME // env.TA_USERNAME // "admin")) and
-      ($s.channelvault.environment.TA_HOST == (env.CV_HOST // env.TA_HOST // "http://localhost:8000")) and
+      ($s.channelvault.environment.CV_PASSWORD == (env.CV_PASSWORD // env.TA_PASSWORD)) and
+      ($s.channelvault.environment.CV_USERNAME == (env.CV_USERNAME // env.TA_USERNAME // "admin")) and
+      ($s.channelvault.environment.CV_HOST == (env.CV_HOST // env.TA_HOST // "http://localhost:8000")) and
       ($s.channelvault.environment.ELASTIC_PASSWORD == $s.elasticsearch.environment.ELASTIC_PASSWORD) and
       (any($s.channelvault.volumes[]; .target == "/youtube" and .type == "bind" and .bind.create_host_path != true))
     ' >/dev/null
   }
   check_quick
+  export CHANNELVAULT_IMAGE=ghcr.io/jasonbaron/channelvault:nightly
+  check_quick
+  export CHANNELVAULT_IMAGE=ghcr.io/jasonbaron/channelvault@sha256:$(printf '%064d' 1)
+  check_quick
+  unset CHANNELVAULT_IMAGE
   export CV_USERNAME=tester CV_HOST=http://localhost:8100
   check_quick
   export TA_PASSWORD="$CV_PASSWORD" TA_USERNAME=legacy TA_HOST=http://localhost:8200
@@ -66,9 +71,9 @@ docker compose config --format json | jq -e --arg digest "$digest" '
   ($s.tubearchivist.ports[0].host_ip == "127.0.0.1") and
   (($s["archivist-redis"].ports // []) == []) and
   (($s["archivist-es"].ports // []) == []) and
-  ($s.tubearchivist.environment.TA_PASSWORD_FILE == "/run/secrets/admin_password") and
+  ($s.tubearchivist.environment.CV_PASSWORD_FILE == "/run/secrets/admin_password") and
   ($s["archivist-es"].environment.ELASTIC_PASSWORD_FILE == $s.tubearchivist.environment.ELASTIC_PASSWORD_FILE) and
-  (all($s[]; .environment.TA_PASSWORD == null and .environment.ELASTIC_PASSWORD == null)) and
+  (all($s[]; .environment.TA_PASSWORD == null and .environment.CV_PASSWORD == null and .environment.ELASTIC_PASSWORD == null)) and
   (all($s.tubearchivist.volumes[]; .type == "volume"))
 ' >/dev/null
 mkdir media

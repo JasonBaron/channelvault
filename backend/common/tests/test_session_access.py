@@ -435,3 +435,25 @@ def test_history_progress_and_dismissals_are_private(accounts):
             assert query == (
                 {"ids": {"values": [VIDEO]}} if client is staff else None
             )
+
+
+def test_bare_host_supports_same_origin_without_cross_origin_trust(
+    client, settings
+):
+    from common.src.helper import ta_host_parser
+
+    hosts, trusted = ta_host_parser("archive.example nas.local")
+    settings.ALLOWED_HOSTS = hosts + ["testserver"]
+    settings.CSRF_TRUSTED_ORIGINS = trusted
+    sign_in(client)
+    url = "/api/user/logout/"
+    for origin in ("http://nas.local", "https://nas.local"):
+        response = client.post(
+            url, HTTP_HOST="archive.example", HTTP_ORIGIN=origin
+        )
+        assert response.status_code == 403
+        assert "_auth_user_id" in client.session
+    response = client.post(
+        url, HTTP_HOST="archive.example", HTTP_ORIGIN="http://archive.example"
+    )
+    assert response.status_code == 204

@@ -126,8 +126,8 @@ export default function UpdateSettings({ initial }: { initial: Choice }) {
           onChange={e => check(e.target.value as Choice)}
         >
           <option value="auto">Automatic{status ? ' (' + status.default + ')' : ''}</option>
-          <option value="main">Main · public alpha</option>
-          <option value="develop">Develop · testing</option>
+          <option value="main">Main · latest</option>
+          <option value="develop">Develop · nightly</option>
           <option value="off">Off</option>
         </select>
         <button type="button" disabled={busy || choice === 'off'} onClick={() => check()}>
