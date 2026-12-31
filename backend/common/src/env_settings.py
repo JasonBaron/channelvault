@@ -7,6 +7,7 @@ Functionality:
 from os import environ
 
 from common.src.credentials import secret
+from common.src.environment_aliases import apply_aliases
 
 try:
     from dotenv import load_dotenv
@@ -15,6 +16,9 @@ try:
     load_dotenv(".env")
 except ModuleNotFoundError:
     pass
+
+
+apply_aliases(environ)
 
 
 class EnvironmentSettings:
@@ -73,9 +77,9 @@ class EnvironmentSettings:
         print(f"""
             TZ: {self.TZ}
             DISABLE_STATIC_AUTH: {self.DISABLE_STATIC_AUTH}
-            TA_PORT: {self.TA_PORT}
-            TA_USERNAME: {self.TA_USERNAME}
-            TA_PASSWORD: *****""")
+            CV_PORT: {self.TA_PORT}
+            CV_USERNAME: {self.TA_USERNAME}
+            CV_PASSWORD: *****""")
 
     def print_paths(self):
         """debug paths set"""

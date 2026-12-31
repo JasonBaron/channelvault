@@ -297,3 +297,141 @@ def test_admin_snapshot_success_and_failure_responses(client):
         assert client.delete(url).status_code == 400
         service.delete_single_snapshot.assert_called_once_with("nightly")
         assert client.delete(url).status_code == 204
+
+
+@pytest.fixture
+def accounts(client):
+    """Separate cookie jars, real logins, CSRF checks and database rows."""
+    sign_in(client, "staff")
+    viewer = APIClient(enforce_csrf_checks=True)
+    sign_in(viewer)
+    return client, viewer
+
+
+def test_viewer_cannot_manage_shared_library_or_reuse_staff_session(accounts):
+    staff, viewer = accounts
+    assert staff.get("/api/user/account/").json()["is_staff"]
+    assert not viewer.get("/api/user/account/").json()["is_staff"]
+    with patch("appsettings.views.TaskCommand.start") as start:
+        start.return_value = {"task_id": "one"}
+        assert staff.post(BACKUPS).status_code == 200
+        assert viewer.post(BACKUPS).status_code == 403
+        start.assert_called_once_with("run_backup")
+    assert viewer.delete(f"/api/video/{VIDEO}/").status_code == 403
+    assert viewer.post("/api/playlist/PL1/remove/").status_code == 403
+    assert viewer.post("/api/user/logout/").status_code == 204
+    assert viewer.get(MEDIA).status_code == 403
+    assert staff.get(MEDIA).status_code == 200
+
+
+def test_playlist_resumes_are_private_across_sessions(accounts):
+    from playlist.tests.test_resume import MARK, playlist
+
+    staff, viewer = accounts
+    url = "/api/playlist/PL1/"
+    resume = url + "resume/"
+    with (
+        patch("common.views_base.ApiBaseView.get_document", playlist),
+        patch(
+            "playlist.views.PlaylistMissingView.availability", return_value={}
+        ),
+        patch("playlist.views.add_saved_upload_dates"),
+    ):
+        assert staff.post(resume, MARK, format="json").status_code == 204
+        assert "resume" not in viewer.get(url + "?availability=1").json()
+        other = dict(MARK, seconds=31, user=staff.session["_auth_user_id"])
+        assert viewer.post(resume, other, format="json").status_code == 204
+        assert staff.get(url + "?availability=1").json()["resume"] == MARK
+        assert (
+            viewer.get(url + "?availability=1").json()["resume"]["seconds"]
+            == 31
+        )
+        assert staff.delete(resume).status_code == 204
+        assert "resume" not in staff.get(url + "?availability=1").json()
+        assert (
+            viewer.get(url + "?availability=1").json()["resume"]["seconds"]
+            == 31
+        )
+
+
+def test_hiding_and_voting_do_not_change_the_other_account(accounts):
+    from playlist.models import HiddenPlaylist
+    from video.models import VideoRating
+
+    staff, viewer = accounts
+    url = f"/api/video/{VIDEO}/rating/"
+    visibility = "/api/playlist/visibility/"
+    data = dict(kind="playlist", target="PL1", playlist="PL1", hide=True)
+    doc = {"_source": {"playlist_id": "PL1", "playlist_name": "Shared"}}
+    with (
+        patch("playlist.management_api.imported", return_value=doc),
+        patch(
+            "video.src.comments.video_fields", return_value={"title": "Shared"}
+        ),
+    ):
+        for client, rating in [(staff, "like"), (viewer, "dislike")]:
+            assert (
+                client.post(visibility, data, format="json").status_code == 204
+            )
+            assert client.post(url, {"rating": rating}).status_code == 200
+    assert VideoRating.objects.count() == HiddenPlaylist.objects.count() == 2
+    assert viewer.post(url, {"rating": "none"}).status_code == 200
+    assert (
+        staff.post(
+            visibility, dict(data, hide=False), format="json"
+        ).status_code
+        == 204
+    )
+    assert HiddenPlaylist.objects.get().user.name == "viewer"
+    vote = VideoRating.objects.get()
+    assert (vote.user.name, vote.rating) == ("staff", "like")
+
+
+def test_history_progress_and_dismissals_are_private(accounts):
+    from video.src.query_building import QueryBuilder
+
+    staff, viewer = accounts
+    url = f"/api/video/{VIDEO}/progress/"
+    history = "/api/video/history/"
+    cache = {}
+
+    def document(view, video_id):
+        view.status_code = 200
+        view.response = {
+            "player": dict(duration=200, duration_str="3:20", watched=False)
+        }
+
+    with (
+        patch("video.views.VideoProgressView.get_document", document),
+        patch("video.views.RedisArchivist") as redis,
+        patch("video.history.RedisArchivist", redis),
+        patch("video.src.query_building.RedisArchivist", redis),
+        patch("video.history.ElasticWrap") as catalog,
+    ):
+        store = redis.return_value
+        store.get_message_dict.side_effect = cache.get
+        store.set_message.side_effect = lambda key, row, expire: cache.update(
+            {key: row.copy()}
+        )
+        store.list_items.side_effect = lambda prefix: [
+            row for key, row in cache.items() if key.startswith(prefix)
+        ]
+        catalog.return_value.post.return_value = ({"docs": []}, 200)
+        for client, position, pid in [(staff, 31, "PL1"), (viewer, 62, "PL2")]:
+            assert client.get(history).json()["total"] == 0
+            data = {"position": position, "playlist_id": pid}
+            assert client.post(url, data, format="json").status_code == 200
+        assert viewer.patch(url).status_code == 204
+        for client, position, pid in [(staff, 31, "PL1"), (viewer, 62, "PL2")]:
+            (item,) = client.get(history).json()["items"]
+            assert (item["id"], item["position"], item["playlist"]) == (
+                VIDEO,
+                position,
+                pid,
+            )
+            uid = int(client.session["_auth_user_id"])
+            assert cache[f"{uid}:progress:{VIDEO}"]["position"] == position
+            query = QueryBuilder(uid).parse_watch("continue")
+            assert query == (
+                {"ids": {"values": [VIDEO]}} if client is staff else None
+            )

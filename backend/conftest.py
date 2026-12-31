@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 # Settings read the cache path at import time. Give worker tests a real,
 # isolated parent for channel locks before Django loads any app modules.
 _cache = TemporaryDirectory(prefix="channelvault-tests-")
+os.environ.pop("CV_CACHE_DIR", None)
 os.environ["TA_CACHE_DIR"] = _cache.name
 
 os.environ.pop("CHANNELVAULT_SECRET_KEY_FILE", None)

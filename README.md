@@ -1,10 +1,39 @@
 # ChannelVault by JeTreL Labs
 
-A self-hosted YouTube archive and player. Choose what to save, schedule downloads and find the part of a video you remember by searching its captions.
+Save a YouTube video now, catch up on a channel overnight or search your archive for something you remember hearing. ChannelVault runs on your own server and plays your saved videos in a browser.
 
-**[Install with Docker Compose](docs/install.md)** · [Upgrade](docs/upgrade.md) · [Screenshots](SHOWCASE.MD) · [Roadmap](ROADMAP.md) · [Community](https://www.reddit.com/r/ChannelVault/)
+[Install](docs/install.md) · [Upgrade](docs/upgrade.md) · [Screenshots](SHOWCASE.MD) · [Roadmap](ROADMAP.md) · [Community](https://www.reddit.com/r/ChannelVault/)
 
 ![ChannelVault download queue with sample data](assets/channelvault-downloads.png)
+
+## Trying the public alpha
+
+I use ChannelVault daily. The goal of the alpha is to see how it holds up on other servers, storage layouts and browsers. The quick start uses a tested **develop preview** while the public release is pending.
+
+**Start with an empty library.** If you already run ChannelVault or Tube Archivist, follow the [upgrade guide](docs/upgrade.md) to keep your existing data and settings.
+
+### Run with Docker Compose
+
+On Linux AMD64 with Docker Compose v2, create a new folder for your installation.
+
+1. Save [compose.yaml](quickstart/compose.yaml) and [the settings template](quickstart/.env.example) in that folder. Use GitHub’s **Download raw file** button. Rename the template to `.env`.
+2. Set `CV_PASSWORD` and `DATABASE_PASSWORD` to different random passwords. Create an empty, writable `videos` folder alongside the two files, or point `VIDEO_FOLDER` at one.
+3. From the installation folder, run
+
+```bash
+docker compose up -d
+```
+
+Give it a few minutes, then open [localhost:8000](http://localhost:8000) on the Docker host. Sign in as `admin` with `CV_PASSWORD`. Keep `.env` private. Anyone with Docker access can read these settings.
+
+For a remote server, file-based passwords or startup help, see the [install guide](docs/install.md).
+
+## Try it out
+
+- **Save one video.** On Overview, choose **Download videos**, paste a link and click **Download now**. You can leave the rest of the channel alone.
+- **Follow a channel.** Choose **Download channel** or set [channel rules](docs/channel-policies.md). Use an [overnight window](docs/getting-started.md#overnight-downloads) to control when the queue runs.
+- **Find your place.** Search [indexed captions](docs/library.md), switch to audio or keep watching in the small player as you browse. Resume a playlist the next day.
+- **Use Plex.** [Preview a playlist export or import playback](docs/plex.md). Automatic sync is experimental and off by default.
 
 ## Why I built it
 
@@ -16,26 +45,9 @@ I’m grateful to the Tube Archivist team for the foundation. I built ChannelVau
 
 I’ve spent more than 20 years working in SaaS and software development, mostly on the DevOps side. I used AI to help with a lot of the changes in ChannelVault. It let me move faster, try things on my own server and spend more time working through what did and didn’t fit the way I use my library.
 
-## What I’ve added
+## Testing and security
 
-- **Channel rules.** Keep just the Shorts from one channel and audio from another. Set comment indexing separately and [preview cleanup](docs/channel-policies.md) before removing media.
-- **Overnight downloads.** Choose a [download window](docs/getting-started.md#overnight-downloads), rotate between channels and check what finished in the morning.
-- **Playlists and history.** Play or listen in order, queue missing videos and resume the next day. Dismiss a suggestion without losing your place in [Watch history](docs/library.md).
-- **Search.** Filter the library by channel or jump to [spoken words](docs/library.md) in indexed captions.
-- **Optional Plex sync.** [Preview an ordered playlist export or import playback](docs/plex.md). Automatic playlist pushes and playback imports are experimental and disabled by default.
-- **Maintenance and security.** Automated tests, dependency updates, CodeQL and Trivy image scans accompany changes to [credential storage](docs/credentials.md). See [how releases are checked](docs/release.md).
-
-## Trying the public alpha
-
-ChannelVault builds on a mature archive. The first public alpha is about testing the changes across different servers, storage layouts and browsers. Anyone is welcome to try it. Use an empty library first.
-
-Check [GitHub Releases](https://github.com/JasonBaron/channelvault/releases) for a tested installer. Until one is posted, the [source checkout](docs/install.md#testing-from-a-checkout) is for development testing. The first target is Linux AMD64 with Docker Compose. YouTube is the supported source.
-
-After setup, [save one video](docs/getting-started.md) before adding subscriptions. Already running ChannelVault or Tube Archivist? Read the [upgrade and recovery steps](docs/upgrade.md) before changing anything.
-
-## Security checks
-
-The [December 30, 2026 review](docs/security-review.md) covers the develop image at `72145be3`. Trivy reported **0 Critical and 70 High package matches across 22 CVEs**. Self-hosted SonarQube reported zero new issues and failed the coverage gate with 58.7% on new code against 80% required. See the [release checklist](docs/release.md#security-snapshot) and [current checks](https://github.com/JasonBaron/channelvault/actions).
+See the [preview scan results and open findings](docs/security-review.md), [release checklist](docs/release.md) and [GitHub checks](https://github.com/JasonBaron/channelvault/actions). Please keep test deployments private.
 
 ## Feedback and support
 

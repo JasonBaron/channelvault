@@ -37,3 +37,5 @@ frontend/dist
 **/.channelvault-credentials/
 **/secrets/
 /channelvault-install/
+
+/quickstart/videos/

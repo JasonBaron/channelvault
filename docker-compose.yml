@@ -9,8 +9,8 @@ services:
     ports:
       - "${CHANNELVAULT_BIND:-127.0.0.1}:${CHANNELVAULT_PORT:-8000}:8000"
     environment:
-      TA_HOST: "${TA_HOST:-http://localhost:8000}"
-      TA_USERNAME: "${TA_USERNAME:-admin}"
+      TA_HOST: "${CV_HOST:-${TA_HOST:-http://localhost:8000}}"
+      TA_USERNAME: "${CV_USERNAME:-${TA_USERNAME:-admin}}"
       TA_PASSWORD_FILE: /run/secrets/admin_password
       ELASTIC_PASSWORD_FILE: /run/secrets/elastic_password
       ES_URL: http://archivist-es:9200

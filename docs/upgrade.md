@@ -14,7 +14,7 @@ The check does not deploy images or verify your private SonarQube gate, backups 
 
 ## Shutdown and readiness
 
-For an existing Compose or Portainer stack, add `stop_grace_period: 75s` to the **app service**, alongside `image` and `restart`. Keep its current service name, networks and volumes. For a manual stop use `docker stop -t 75 <app-container>`. The first redeploy still stops the previous image using its previous timeout.
+For an existing Compose or Portainer stack, set or update `stop_grace_period: 75s` to the **app service**, alongside `image` and `restart`. Keep its current service name, networks and volumes. For a manual stop use `docker stop -t 75 <app-container>`. The first redeploy still stops the previous image using its previous timeout.
 
 Once startup completes, the supervisor sends TERM to the scheduler, web server and Celery worker parent on shutdown. It allows 45 seconds for current work, then requests a cold worker stop. After another 10 seconds it kills remaining parents. A forced shutdown returns a failure status. Long jobs may still need restart recovery. Avoid interrupting migrations and restores.
 
@@ -33,7 +33,7 @@ On startup the app checks locked staging records in the cache. It can reclaim in
 
 ## 2. Update one service
 
-From the existing installation directory, check `docker compose config --services`. The sample uses `tubearchivist`. Substitute your actual service name if different. Copy the complete `ghcr.io/jasonbaron/channelvault@sha256:…` reference from the chosen [release](https://github.com/JasonBaron/channelvault/releases) into `CHANNELVAULT_IMAGE` in `.env`. Keep `CHANNELVAULT_PULL_POLICY=missing` for a registry image. For older stacks with a literal `image:` line, edit that line instead.
+From the existing installation directory, check `docker compose config --services`. The file-based installer uses `tubearchivist`. For the two-file quick start, edit the `image:` line under `channelvault` in `compose.yaml` and use `channelvault` in both commands below. For any other stack, substitute its actual service name. For the file-based installer, copy the complete `ghcr.io/jasonbaron/channelvault@sha256:…` reference from the chosen [release](https://github.com/JasonBaron/channelvault/releases) into `CHANNELVAULT_IMAGE` in `.env`. Keep `CHANNELVAULT_PULL_POLICY=missing` for a registry image. For older stacks with a literal `image:` line, edit that line instead.
 
 ```bash
 docker compose config --quiet &&

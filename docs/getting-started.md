@@ -2,11 +2,17 @@
 
 ## Start with one video
 
-1. Sign in, open **Downloads**, choose **Add to download queue** and paste a YouTube link.
-2. In **Settings → Application**, choose a quality preset. **Maximum quality** uses `bv*+ba/b`. **Custom** keeps the yt-dlp format and sort fields available. Channel overrides take priority.
-3. Set a limit in Mbps or KiB/s, or test server speed and choose a percentage. The test averages two 25 MB downloads from Cloudflare. A 10% limit uses a tenth of the measured speed. Save the change. Actual YouTube speeds can vary.
-4. Start the queue and check **Library** for playback. If a video lands in **Needs attention**, open its details and check account access before retrying.
-5. Add subscriptions in **Channels** once the first download works.
+1. Open **Overview → Download videos** and paste one YouTube link.
+2. Click **Download now** to start it outside your usual schedule. This does not subscribe you to the channel.
+3. Check **Downloads** for progress and open **Library** to play it. If the video lands in **Needs attention**, check account access before retrying.
+
+For a full channel, choose **Download channel**. A scan can add many videos to the queue.
+
+### Optional download settings
+
+In **Settings → Application**, choose a quality preset. **Maximum quality** uses `bv*+ba/b`. **Custom** keeps the yt-dlp format and sort fields available. Channel overrides take priority.
+
+Set a bandwidth limit in Mbps or KiB/s, or test server speed and choose a percentage. The test averages two 25 MB downloads from Cloudflare. Actual YouTube speeds can vary.
 
 ### Overnight downloads
 
@@ -20,7 +26,7 @@ See the [library guide](../docs/library.md) for search, caption matches, channel
 
 ## Troubleshooting
 
-- **App won't open.** Check `docker compose ps` and `docker compose logs --tail 100 tubearchivist archivist-es archivist-redis` with the sample service names. Verify `TA_HOST`, the published port and `/api/health/`.
+- **App won't open.** Check `docker compose ps` and `docker compose logs --tail 100`. Verify `CV_HOST` (formerly `TA_HOST`), the published port and `/api/health/`.
 - **Downloads are waiting.** Check the saved window, time zone and queue filters. An empty **Ready** list can mean the remaining videos need attention.
 - **YouTube asks for verification.** The video stays queued. During a daily window, ChannelVault waits 30 minutes and resumes once if the window is still open. A second challenge pauses downloads until the next window. [See how retries work](../docs/channel-order.md#youtube-verification-during-a-download-window).
 - **Write or indexing errors.** Check free space and permissions on the cache, media and Elasticsearch mounts separately. A large media pool won't help if the cache disk is full. Check the [host setup notes](install.md) if Elasticsearch reports a map count error.

@@ -27,4 +27,4 @@ if [[ $(id -u) != 1000 ]]; then
   echo "For standard Linux Docker, run in the new directory before starting:"
   echo "sudo chown 1000:0 secrets/elastic_password"
 fi
-echo "Sign in with TA_USERNAME and the password in secrets/admin_password."
+echo "Sign in with CV_USERNAME (formerly TA_USERNAME) and the password in secrets/admin_password."
