@@ -170,3 +170,95 @@ def test_notification_scope(operator, group):
         assert operator.get(path, params).json() == []
         key = f"message:{group}" if group else "message"
         store.return_value.list_items.assert_called_once_with(key)
+
+
+@pytest.fixture
+def destinations(tmp_path, monkeypatch):
+    from common.src import credentials
+    from common.src.env_settings import EnvironmentSettings
+
+    monkeypatch.delenv(credentials.KEY, raising=False)
+    monkeypatch.delenv(credentials.KEY + "_FILE", raising=False)
+    monkeypatch.setattr(EnvironmentSettings, "CACHE_DIR", str(tmp_path))
+    with patch("task.src.notify.ElasticWrap") as store:
+        yield store
+
+
+def test_notification_round_trip_and_repeat(operator, destinations):
+    from common.src.credentials import PREFIX
+    from task.src.notify import Notifications
+
+    task = "download_pending"
+    payload = {"task_name": task, "url": URL}
+    db = destinations.return_value
+    doc = {"_source": {}, "_seq_no": 6, "_primary_term": 2}
+    db.get.side_effect = [({"found": False}, 404), (doc, 200)]
+    db.post.return_value = ({}, 201)
+
+    def persist(groups, print_error):
+        assert not print_error
+        doc["_source"] = groups
+        return {}, 201
+
+    db.post.side_effect = persist
+    created = operator.post(NOTIFY, payload, format="json")
+    assert created.status_code == 200
+    assert URL.encode() not in created.content
+    assert URL not in str(doc)
+    assert doc["_source"][task][0].startswith(PREFIX)
+    destinations.assert_any_call("ta_config/_create/notify")
+    db.get.side_effect = None
+    db.get.return_value = doc, 200
+    repeated = operator.post(NOTIFY, payload, format="json")
+    assert repeated.json() == created.json()
+    db.post.assert_called_once()
+
+    with (
+        patch("task.src.notify.apprise.Apprise") as transport,
+        patch("task.src.notify.TaskManager") as tasks,
+    ):
+        tasks.return_value.get_task.return_value = {
+            "status": "SUCCESS",
+            "result": "Complete",
+        }
+        Notifications(task).send("run", "Download")
+        transport.return_value.add.assert_called_once_with(URL)
+        transport.return_value.notify.assert_called_once()
+        message = transport.return_value.notify.call_args.kwargs
+        assert message["body"] == "Complete"
+        assert "SUCCESS" in message["title"]
+        assert URL not in str(message)
+
+    db.post.side_effect = None
+    payload["url"] = created.json()[task]["urls"][0]
+    assert operator.delete(NOTIFY, payload, format="json").status_code == 204
+    destinations.assert_called_with(
+        "ta_config/_update/notify?if_seq_no=6&if_primary_term=2"
+    )
+    update = db.post.call_args.args[0]
+    assert update["script"]["params"]["groups"] == {}
+
+
+@pytest.mark.parametrize("status", [404, 409, 503])
+def test_notification_outages_never_overwrite_or_echo(
+    operator, destinations, status, capsys
+):
+    db = destinations.return_value
+    if status == 409:
+        db.get.return_value = (
+            {"_source": {}, "_seq_no": 7, "_primary_term": 1},
+            200,
+        )
+        db.post.return_value = ({"reason": URL}, status)
+    else:
+        db.get.return_value = ({"reason": URL}, status)
+    data = {"task_name": "download_pending", "url": URL}
+    response = operator.post(NOTIFY, data, format="json")
+    assert response.status_code == 500
+    assert URL.encode() not in response.content
+    assert URL not in str(capsys.readouterr())
+    if status == 409:
+        db.post.assert_called_once()
+        assert db.post.call_args.kwargs["print_error"] is False
+    else:
+        db.post.assert_not_called()

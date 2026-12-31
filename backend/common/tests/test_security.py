@@ -282,3 +282,43 @@ def test_subtitle_response_headers(tmp_path, monkeypatch):
     assert "default-src 'none'" in response["Content-Security-Policy"]
     assert response["Content-Disposition"].startswith("inline")
     assert b"".join(response.streaming_content) == data
+
+
+@pytest.mark.parametrize("method", ["get", "post", "put", "delete"])
+def test_catalog_errors_do_not_log_payloads(method, capsys):
+    """An indexing rejection can echo a document with private fields."""
+    from requests import Response
+
+    response = Response()
+    response.status_code = 400
+    response._content = b'{"error":"private-response-marker"}'
+    client = ElasticWrap("ta_config/_doc/notify")
+    payload = {"destination": "private-request-marker"}
+    request = getattr(client, method)
+    with patch(
+        "common.src.es_connect.requests." + method, return_value=response
+    ):
+        if method == "put":
+            with pytest.raises(ValueError, match="failed to add"):
+                request(data=payload)
+        else:
+            result, status = request(data=payload)
+            assert status == 400
+            assert result == response.json()
+    captured = capsys.readouterr()
+    output = captured.out + captured.err
+    assert "private-" not in output
+    assert "400" in output
+    assert method.upper() in output
+
+
+@pytest.mark.parametrize("method", ["get", "post", "delete"])
+def test_silent_catalog_failure_preserves_status(method, capsys):
+    client = ElasticWrap("ta_config/_doc/notify")
+    with patch("common.src.es_connect.requests." + method) as request:
+        request.return_value.ok = False
+        request.return_value.status_code = 409
+        request.return_value.json.return_value = {"error": "conflict"}
+        result = getattr(client, method)(print_error=False)
+    assert result == ({"error": "conflict"}, 409)
+    assert capsys.readouterr().out == ""

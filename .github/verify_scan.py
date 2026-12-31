@@ -7,7 +7,7 @@ from pathlib import Path
 import tarfile
 
 
-def verify_scan(archive, report, revision):
+def scanned_config(archive, report):
     # Docker may identify an image by its index. Trivy uses the config digest.
     with tarfile.open(archive, "r:") as bundle:
         entries = json.load(bundle.extractfile("manifest.json"))
@@ -21,10 +21,15 @@ def verify_scan(archive, report, revision):
     config = json.loads(raw)
     if config["os"] != "linux" or config["architecture"] != "amd64":
         raise ValueError("Expected a Linux AMD64 image")
-    if config["config"]["Labels"]["org.opencontainers.image.revision"] != revision:
-        raise ValueError("Image revision does not match the workflow commit")
     if report["Metadata"]["ImageID"] != digest:
         raise ValueError("Trivy scanned a different image configuration")
+    return digest, config
+
+
+def verify_scan(archive, report, revision):
+    digest, config = scanned_config(archive, report)
+    if config["config"]["Labels"]["org.opencontainers.image.revision"] != revision:
+        raise ValueError("Image revision does not match the workflow commit")
     return digest
 
 
