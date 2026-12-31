@@ -49,6 +49,8 @@ const SettingsApplication = () => {
   const [livePageSize, setLivePageSize] = useState<number | null>(null);
   const [shortPageSize, setShortPageSize] = useState<number | null>(null);
   const [playlistPageSize, setPlaylistPageSize] = useState<number | null>(null);
+  const [playlistHours, setPlaylistHours] = useState<number | null>(null);
+  const [channelHours, setChannelHours] = useState<number | null>(null);
   const [isAutostart, setIsAutostart] = useState<boolean>(false);
   const [isExtractFlat, setIsExtractFlat] = useState<boolean>(false);
 
@@ -103,6 +105,8 @@ const SettingsApplication = () => {
     setLivePageSize(appSettingsConfigData?.subscriptions.live_channel_size ?? null);
     setShortPageSize(appSettingsConfigData?.subscriptions.shorts_channel_size ?? null);
     setPlaylistPageSize(appSettingsConfigData?.subscriptions.playlist_size || null);
+    setPlaylistHours(appSettingsConfigData?.subscriptions.playlist_refresh_hours ?? null);
+    setChannelHours(appSettingsConfigData?.subscriptions.channel_playlist_refresh_hours ?? null);
     setIsAutostart(appSettingsConfigData?.subscriptions.auto_start || false);
     setIsExtractFlat(appSettingsConfigData?.subscriptions.extract_flat || false);
 
@@ -293,6 +297,44 @@ const SettingsApplication = () => {
                   value={playlistPageSize}
                   setValue={setPlaylistPageSize}
                   oldValue={appSettingsConfig?.subscriptions.playlist_size}
+                  updateCallback={handleUpdateConfig}
+                />
+              </div>
+              <div className="settings-box-wrapper">
+                <div>
+                  <label htmlFor="playlist-hours">Subscribed playlists (hours)</label>
+                  <p id="playlist-interval-help">
+                    Minimum time between YouTube checks during channel discovery and after
+                    downloads. Use 0 or Reset to check every time. Enter whole hours up to 720.
+                  </p>
+                </div>
+                <InputConfig
+                  id="playlist-hours"
+                  describedBy="playlist-interval-help"
+                  type="number"
+                  name="subscriptions.playlist_refresh_hours"
+                  value={playlistHours}
+                  setValue={setPlaylistHours}
+                  oldValue={appSettingsConfig.subscriptions.playlist_refresh_hours ?? null}
+                  updateCallback={handleUpdateConfig}
+                />
+              </div>
+              <div className="settings-box-wrapper">
+                <div>
+                  <label htmlFor="channel-playlist-hours">Other channel playlists (hours)</label>
+                  <p id="channel-interval-help">
+                    New playlists and saved videos are still matched. Subscription scans and
+                    individual playlist reindexing always check YouTube.
+                  </p>
+                </div>
+                <InputConfig
+                  id="channel-playlist-hours"
+                  describedBy="playlist-interval-help channel-interval-help"
+                  type="number"
+                  name="subscriptions.channel_playlist_refresh_hours"
+                  value={channelHours}
+                  setValue={setChannelHours}
+                  oldValue={appSettingsConfig.subscriptions.channel_playlist_refresh_hours ?? null}
                   updateCallback={handleUpdateConfig}
                 />
               </div>

@@ -277,3 +277,28 @@ def test_failed_link_batch_is_not_success(playlist, monkeypatch, response):
     playlist.json_data = {"playlist_entries": [{"youtube_id": "one"}]}
     with pytest.raises(RuntimeError, match="membership update incomplete"):
         playlist.sync_video_memberships({"one"})
+
+
+def test_art_cache_only_reuses_recent_unchanged_files(playlist, tmp_path):
+    thumb = store.ThumbManager.return_value
+    art = tmp_path / "cover.jpg"
+    thumb.playlist_art_path.return_value = str(art)
+    playlist.json_data = {"playlist_thumbnail": "cover"}
+    playlist._previous_thumbnail = "cover"
+    playlist.get_playlist_art(reuse=True)
+    thumb.download.assert_called_once_with("cover")
+    art.write_bytes(b"image")
+    playlist.get_playlist_art(reuse=True)
+    thumb.download.assert_called_once()
+    playlist.get_playlist_art()
+    playlist.json_data["playlist_thumbnail"] = "new"
+    playlist.get_playlist_art(reuse=True)
+    playlist._previous_thumbnail = "new"
+    os.utime(art, (1, 1))
+    playlist.get_playlist_art(reuse=True)
+    assert [c.args[0] for c in thumb.download.call_args_list] == [
+        "cover",
+        "cover",
+        "new",
+        "new",
+    ]

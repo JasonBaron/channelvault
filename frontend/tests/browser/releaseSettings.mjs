@@ -17,6 +17,7 @@ export function settingsTests({ libraryPage, origin }) {
       autodelete_days: null,
     };
     const writes = [];
+    const subscriptions = {};
     const { page } = await libraryPage(t, (route, url) => {
       const path = url.pathname;
       if (path === '/api/user/account/') return send(route, { id: 1, is_staff: true, groups: [] });
@@ -26,8 +27,9 @@ export function settingsTests({ libraryPage, origin }) {
           const change = route.request().postDataJSON();
           writes.push(change);
           Object.assign(downloads, change.downloads);
+          Object.assign(subscriptions, change.subscriptions);
         }
-        return send(route, { downloads, subscriptions: {}, application: { enable_cast: false } });
+        return send(route, { downloads, subscriptions, application: { enable_cast: false } });
       }
       return intercept(route, path, route.request().method());
     });
@@ -35,6 +37,39 @@ export function settingsTests({ libraryPage, origin }) {
     await page.goto(origin + '/settings/application/');
     return { page, writes };
   }
+
+  test('playlist refresh windows persist separately and reset without changing page size', async t => {
+    const { page, writes } = await settings(t, () => undefined);
+    const panel = page.locator('#subscriptions');
+    await panel.locator('summary').click();
+    const subscribed = panel.getByLabel('Subscribed playlists (hours)');
+    const other = panel.getByLabel('Other channel playlists (hours)');
+    for (const [field, hours] of [
+      [subscribed, '2'],
+      [other, '24'],
+    ]) {
+      await field.fill(hours);
+      await button(panel, 'Update').click();
+      await button(panel, 'Update').waitFor({ state: 'hidden' });
+    }
+    await page.reload();
+    await panel.locator('summary').click();
+    assert.equal(await subscribed.inputValue(), '2');
+    assert.equal(await other.inputValue(), '24');
+    const row = panel
+      .locator('.settings-box-wrapper')
+      .filter({ has: page.locator('#playlist-hours') });
+    await button(row, 'Reset').click();
+    await button(row, 'Reset').waitFor({ state: 'hidden' });
+    assert.equal(await subscribed.inputValue(), '');
+    assert.equal(await other.inputValue(), '24');
+    assert.deepEqual(writes, [
+      { subscriptions: { playlist_refresh_hours: 2 } },
+      { subscriptions: { channel_playlist_refresh_hours: 24 } },
+      { subscriptions: { playlist_refresh_hours: null } },
+    ]);
+    await collectCoverage(page);
+  });
 
   test('bandwidth samples reject invalid measurements and retain the verified cap across failed retests', async t => {
     const samples = [

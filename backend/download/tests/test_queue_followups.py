@@ -183,3 +183,64 @@ def test_cleanup_protects_archived_channels_and_ignores_only_removed_items(
     pending.return_value.parse_url_list.assert_called_once_with(
         status="ignore"
     )
+
+
+def test_recent_subscription_still_matches_new_downloads_locally(batch):
+    batch.config["subscriptions"] = {"playlist_refresh_hours": 2}
+    batch._channel_playlists = MagicMock(return_value=[["sub", "sub"]])
+    full = batch.queues[batch.PLAYLIST_QUEUE]
+    quick = batch.queues[batch.PLAYLIST_QUICK]
+    full.get_all.return_value = []
+    full.get_next.return_value = (None, None)
+    quick.get_next.side_effect = [("sub", 1), (None, None)]
+    quick.max_score.return_value = 1
+    meta = {
+        "playlist_id": "sub",
+        "playlist_last_refresh": 10000,
+        "playlist_active": True,
+        "playlist_subscribed": True,
+    }
+    with (
+        patch.object(handler, "get_playlists", return_value=[meta]),
+        patch("playlist.src.refresh.time", return_value=10005),
+        patch("playlist.src.refresh.ElasticWrap") as api,
+        patch.object(handler, "IndexPaginate") as search,
+        patch.object(handler, "YoutubePlaylist") as playlist,
+        patch.object(handler, "rand_sleep") as delay,
+    ):
+        api.return_value.get.return_value = (
+            {"hits": {"hits": [{"_source": meta}]}},
+            200,
+        )
+        search.return_value.get_results.return_value = [{"playlist_id": "sub"}]
+        batch.refresh_playlist()
+        batch.match_videos()
+    full.add_list.assert_called_once_with([])
+    assert search.call_args.args[1]["query"]["bool"]["must_not"] == [
+        {"terms": {"playlist_id": []}}
+    ]
+    quick.add_list.assert_called_once_with(["sub"])
+    playlist.return_value.match_local.assert_called_once()
+    playlist.return_value.update_playlist.assert_not_called()
+    delay.assert_not_called()
+
+
+def test_discovery_keeps_completed_channels_when_next_lookup_fails(batch):
+    def channels():
+        yield ["sub", "first", "first"]
+        yield ["first", "second"]
+        raise ConnectionError("failed channel")
+
+    batch._channel_playlists = channels
+    with (
+        patch.object(
+            handler, "get_playlists", return_value=[{"playlist_id": "sub"}]
+        ),
+        pytest.raises(ConnectionError, match="failed channel"),
+    ):
+        batch.add_playlists_to_refresh()
+    assert batch.queues[batch.PLAYLIST_QUEUE].add_list.call_args_list == [
+        call(["sub"]),
+        call(["first"]),
+        call(["second"]),
+    ]

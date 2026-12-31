@@ -16,7 +16,7 @@ from common.src.helper import rand_sleep
 from common.src.index_generic import YouTubeItem
 from download.src.thumbnails import ThumbManager
 from download.src.yt_dlp_base import YtWrap
-from playlist.src import discovery
+from playlist.src import discovery, refresh
 from video.src.constants import VideoTypeEnum
 
 
@@ -245,7 +245,9 @@ class YoutubeChannel(YouTubeItem):
             name = self.json_data["channel_name"]
             self.task.send_progress([f"Finding playlists for {name}"])
             self.get_all_playlists()
-            ids = list(dict.fromkeys(p[0] for p in self.all_playlists))
+            ids = refresh.due_ids(
+                (p[0] for p in self.all_playlists), self.config
+            )
             discovery.checkpoint(self.youtube_id, job, ids=ids)
 
         for idx in range(state["next"], len(ids)):

@@ -6,6 +6,8 @@ functionality:
 
 import json
 from datetime import datetime, timezone
+from pathlib import Path
+from time import time
 
 from common.src.es_connect import ElasticWrap, IndexPaginate
 from common.src.index_generic import YouTubeItem
@@ -28,11 +30,13 @@ class YoutubePlaylist(YouTubeItem):
         super().__init__(youtube_id)
         self.all_members = False
         self.nav = False
+        self._previous_thumbnail = None
 
     def build_json(self, scrape=False):
         """collection to create json_data"""
         self.get_from_es()
         if self.json_data:
+            self._previous_thumbnail = self.json_data.get("playlist_thumbnail")
             subscribed = self.json_data.get("playlist_subscribed")
             playlist_sort_order = self.json_data.get("playlist_sort_order")
         else:
@@ -154,10 +158,18 @@ class YoutubePlaylist(YouTubeItem):
 
         self.all_members = all_members
 
-    def get_playlist_art(self):
-        """download artwork of playlist"""
+    def get_playlist_art(self, reuse=False):
+        """Recheck same-URL images daily and on explicit reindex."""
         url = self.json_data["playlist_thumbnail"]
-        ThumbManager(self.youtube_id, item_type="playlist").download(url)
+        thumb = ThumbManager(self.youtube_id, item_type="playlist")
+        if reuse and url and url == self._previous_thumbnail:
+            try:
+                info = Path(thumb.playlist_art_path()).stat()
+                if info.st_size and 0 <= time() - info.st_mtime < 86400:
+                    return
+            except FileNotFoundError:
+                pass
+        thumb.download(url)
 
     def change_subscribe(self, new_subscribe_state: bool):
         """change subscribe status"""
@@ -270,7 +282,7 @@ class YoutubePlaylist(YouTubeItem):
 
         self.upload_to_es()
         self.sync_video_memberships(local_ids)
-        self.get_playlist_art()
+        self.get_playlist_art(reuse=skip_on_empty)
         return True
 
     def change_sort_order(self, new_sort_order):

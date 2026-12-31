@@ -598,7 +598,7 @@ def discovery_provider():
 
     index.YtWrap.extract = listing
     YoutubePlaylist.get_from_youtube = metadata
-    YoutubePlaylist.get_playlist_art = lambda self: None
+    YoutubePlaylist.get_playlist_art = lambda self, reuse=False: None
     index.rand_sleep = after_checkpoint
 
 
