@@ -3,6 +3,7 @@
 import json
 import math
 import os
+import secrets
 import subprocess
 import sys
 import time
@@ -233,7 +234,7 @@ def exercise_login_limits():
     prefix = cache.NAME_SPACE + "login:"
     clients = [APIClient(HTTP_HOST="localhost:8000") for _ in range(2)]
     path = "/api/user/login/"
-    data = {"username": "fixture", "password": "invalid"}
+    data = {"username": "fixture", "password": secrets.token_urlsafe(24)}
     with patch("user.views.authenticate", return_value=None) as auth:
         for attempt in range(ACCOUNT_LIMIT):
             response = clients[attempt % 2].post(path, data, format="json")
