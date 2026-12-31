@@ -2,7 +2,7 @@
 
 ## Release candidate review
 
-Follow [PR #54](https://github.com/JasonBaron/channelvault/pull/54) for the current commit and its [release checks](release.md#security-snapshot). The app and its two companion images have separate scan results. Recheck all three on the published build.
+Follow [PR #54](https://github.com/JasonBaron/channelvault/pull/54) for the current commit and its [release checks](release.md#security-snapshot). The publish workflow scans the app and the Redis and Elasticsearch images that ran during the clean install. Incomplete scans and Critical findings block promotion. Review High findings in the `trivy-*` and `companion-scans-*` artifacts for each build. Recheck all three on the published build.
 
 ### Linux AMD64 baseline, December 31, 2026
 

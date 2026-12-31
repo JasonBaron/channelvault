@@ -457,3 +457,81 @@ def test_bare_host_supports_same_origin_without_cross_origin_trust(
         url, HTTP_HOST="archive.example", HTTP_ORIGIN="http://archive.example"
     )
     assert response.status_code == 204
+
+
+POLICIES = "/api/channel/policies/"
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        {"inventory": CHANNEL},
+        {"queue": "1"},
+        {"suggestion": CHANNEL},
+        {"channels": "1"},
+        {"exclusions": "1"},
+    ],
+)
+def test_channel_policy_reads_are_private(client, query):
+    with patch("channel.policy_api.ElasticWrap.get") as catalog:
+        assert client.get(POLICIES, query).status_code == 403
+        sign_in(client)
+        assert client.get(POLICIES, query).status_code == 403
+        catalog.assert_not_called()
+
+
+def test_channel_policy_inventory_distinguishes_empty_from_outage(client):
+    sign_in(client, "staff")
+    empty = {"aggregations": {"channels": {"buckets": []}}}
+    with patch("channel.policy_api.ElasticWrap.get") as search:
+        invalid = client.get(POLICIES, {"inventory": "bad-id"})
+        assert invalid.status_code == 400
+        search.assert_not_called()
+        search.side_effect = [
+            (empty, 200),
+            ({"timed_out": True}, 200),
+            ({"_shards": {"failed": 1}}, 200),
+            (empty, 200),
+        ]
+        query = {"inventory": CHANNEL}
+        first = client.get(POLICIES, query)
+        second = client.get(POLICIES, query)
+    assert first.status_code == second.status_code == 200
+    assert first.json()["inventory"] == {"saved": 0, "media_size": 0}
+    assert second.json()["inventory"] == {"queued": 0, "ignored": 0}
+    assert first.json()["revision"] == second.json()["revision"]
+
+
+def test_channel_policy_queue_keeps_unsaved_channels(client):
+    sign_in(client, "staff")
+    library = {
+        "channel_id": CHANNEL,
+        "channel_name": "Archived",
+        "channel_subscribed": True,
+    }
+    pending = {"id": "UC" + "b" * 22, "count": 2, "name": "New"}
+    with (
+        patch("channel.policy_api.get_channels", return_value=[library]),
+        patch("download.src.channel_order.candidates", return_value=[pending]),
+    ):
+        queue = client.get(POLICIES, {"queue": "1"})
+        channels = client.get(POLICIES, {"channels": "1"})
+    assert queue.status_code == 200
+    assert "no-store" in queue["Cache-Control"]
+    first, second = queue.json()["channels"]
+    assert first == pending
+    assert second["subscribed"] is True
+    assert second["count"] == 0
+    assert second["id"] == CHANNEL
+    assert channels.json()["channels"] == [library]
+
+
+def test_suggestion_failure_keeps_catalog_details_private(client):
+    sign_in(client, "staff")
+    with patch(
+        "channel.policy_api.ElasticWrap.get",
+        side_effect=OSError("private catalog address"),
+    ):
+        response = client.get(POLICIES, {"suggestion": CHANNEL})
+    assert response.status_code == 400
+    assert response.json() == {"error": "Profile suggestions unavailable."}

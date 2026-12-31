@@ -114,7 +114,7 @@ class ElasticWrap:
         response = requests.get(self.url, allow_redirects=False, **kwargs)
 
         if print_error and not response.ok:
-            print(response.text)
+            print(f"Elasticsearch GET failed (HTTP {response.status_code})")
 
         return response.json(), response.status_code
 
@@ -149,7 +149,7 @@ class ElasticWrap:
         response = requests.post(self.url, allow_redirects=False, **kwargs)
 
         if print_error and not response.ok:
-            print(response.text)
+            print(f"Elasticsearch POST failed (HTTP {response.status_code})")
 
         return response.json(), response.status_code
 
@@ -173,8 +173,7 @@ class ElasticWrap:
         response = requests.put(url, allow_redirects=False, **kwargs)
 
         if not response.ok:
-            print(response.text)
-            print(data)
+            print(f"Elasticsearch PUT failed (HTTP {response.status_code})")
             raise ValueError("failed to add item to index")
 
         return response.json(), response.status_code
@@ -200,7 +199,7 @@ class ElasticWrap:
         response = requests.delete(url, allow_redirects=False, **kwargs)
 
         if print_error and not response.ok:
-            print(response.text)
+            print(f"Elasticsearch DELETE failed (HTTP {response.status_code})")
 
         return response.json(), response.status_code
 

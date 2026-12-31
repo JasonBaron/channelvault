@@ -253,7 +253,7 @@ jobs:
     needs: publish
     if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - name: Check out the pushed commit
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -267,12 +267,42 @@ jobs:
 
       - name: Verify the packaged installer and recreate the application
         env:
+          CV_SCAN_DIR: ${{ runner.temp }}/companions
           DIGEST: ${{ needs.publish.outputs.digest }}
         run: |
           if (( $(sysctl -n vm.max_map_count) < 1048576 )); then
             sudo sysctl -w vm.max_map_count=1048576
           fi
           bash tools/check-clean-install.sh "$RUNNER_TEMP/channelvault-kit" "$DIGEST" "$GITHUB_SHA"
+
+      - name: Scan the installed Redis and Elasticsearch images
+        env:
+          TRIVY: aquasec/trivy@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/companions"
+          for service in archivist-redis archivist-es; do
+            image_id=$(cat "$root/$service.id")
+            [[ "$image_id" =~ ^sha256:[0-9a-f]{64}$ ]]
+            docker save --platform linux/amd64 -o "$root/$service.tar" "$image_id"
+            docker run --rm --platform linux/amd64 \
+              --mount "type=bind,src=$root/$service.tar,dst=/image.tar,readonly" \
+              "$TRIVY" image --input /image.tar --scanners vuln --no-progress \
+              --timeout 8m --format json > "$root/$service.json"
+          done
+          python3 .github/scan_companions.py "$root" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Preserve companion scan evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: companion-scans-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/companions/*.id
+            ${{ runner.temp }}/companions/*.json
+          if-no-files-found: warn
+          retention-days: 30
 
       - name: Save installer for release review
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

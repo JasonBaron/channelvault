@@ -299,6 +299,8 @@ def test_recovery_rechecks_eligibility(eligible):
     worker = object.__new__(handler.VideoDownloader)
     worker.resume_candidate = "partial"
     worker.policy_start = "23:00"
+    worker.skipped_ids = {"failed"}
+    worker.paused_channels = {"paused"}
     candidate = {"youtube_id": "partial"}
     with (
         patch.object(handler.policies, "read_book", return_value={}),
@@ -325,9 +327,30 @@ def test_recovery_rechecks_eligibility(eligible):
     query, ids, _ = pick.call_args.args
     assert ids == [{"ids": {"values": ["partial"]}}]
     assert {"terms": {"channel_id": ["allowed"]}} in query["bool"]["must"]
-    assert {"terms": {"channel_id": ["closed"]}} in query["bool"]["must_not"]
+    excluded = query["bool"]["must_not"]
+    assert {"terms": {"channel_id": ["closed", "paused"]}} in excluded
+    assert {"ids": {"values": ["failed"]}} in excluded
     assert {"term": {"auto_start": {"value": True}}} in query["bool"]["must"]
     assert next_item.call_count == int(not eligible)
+    if not eligible:
+        assert worker.resume_candidate is None
+        assert next_item.call_args.args[0] == query
+
+
+def test_removed_window_does_not_resume_or_start_another_download():
+    worker = object.__new__(handler.VideoDownloader)
+    worker.policy_start = "23:00"
+    worker.resume_candidate = "partial"
+    with (
+        patch.object(
+            handler.policies, "read_book", return_value={"links": {}}
+        ),
+        patch.object(handler.channel_order, "pick") as pick,
+        patch.object(handler.scheduled, "next_item") as next_item,
+    ):
+        assert worker._get_next(True) is False
+        pick.assert_not_called()
+        next_item.assert_not_called()
 
 
 def test_scheduled_archive_move_before_restart():

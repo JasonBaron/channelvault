@@ -105,4 +105,11 @@ docker compose up -d --no-deps --force-recreate --wait --wait-timeout 300 tubear
 app sha256sum --check --status < "$work/key-checks"
 verify_install
 app python manage.py protect_credentials
+# Capture only the immutable image IDs used by this disposable installation.
+if [[ -n ${CV_SCAN_DIR:-} ]]; then
+  mkdir -m 700 "$CV_SCAN_DIR"
+  for service in archivist-redis archivist-es; do
+    docker inspect --format '{{.Image}}' "$(docker compose ps -q "$service")" > "$CV_SCAN_DIR/$service.id"
+  done
+fi
 echo "Clean install and recreation passed for $image at $revision"

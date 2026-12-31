@@ -144,3 +144,84 @@ def test_failed_backup_prevents_rebuild_then_one_backup_covers_all_indexes(
     else:
         backups.assert_called_with(reason="update")
         snaps.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "old,new,action",
+    [
+        ({"type": "text"}, {"type": "text"}, "NOOP"),
+        ({"type": "text"}, {"type": "keyword"}, "REINDEX"),
+        ({"type": "keyword"}, {"type": "keyword", "index": False}, "REINDEX"),
+        ({"type": "keyword", "index": False}, {"type": "keyword"}, "REINDEX"),
+        (
+            {"type": "date"},
+            {"type": "date", "format": "epoch_second"},
+            "REINDEX",
+        ),
+        (
+            {"type": "text"},
+            {"type": "text", "meta": {"unit": "s"}},
+            "PUT_MAPPING",
+        ),
+    ],
+)
+def test_schema_changes_preserve_the_removal_plan(client, old, new, action):
+    previous = {"title": old, "retired": {"type": "keyword"}}
+    current = {"mappings": {"properties": previous}}
+    client.return_value.get.return_value = ({"ta_video_v8": current}, 200)
+    handler = setup.ElasticIndex("video", {"title": new})
+    assert handler.validate() == (setup.MappingAction[action], {"retired"})
+    client.return_value.delete.assert_not_called()
+    client.return_value.put.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "expected,action",
+    [
+        ({"number_of_replicas": "2"}, "NOOP"),
+        ({"number_of_shards": "1"}, "NOOP"),
+        ({"number_of_shards": "2"}, "REINDEX"),
+        ({"refresh_interval": "5s"}, "REINDEX"),
+    ],
+)
+def test_index_settings_only_rebuild_for_material_changes(
+    client, expected, action
+):
+    settings = {"number_of_replicas": "0", "number_of_shards": "1"}
+    current = {"settings": {"index": settings}}
+    client.return_value.get.return_value = ({"ta_video": current}, 200)
+    handler = setup.ElasticIndex("video", {}, expected)
+    assert handler.validate() == (setup.MappingAction[action], set())
+
+
+@pytest.mark.parametrize("snapshots", [True, False])
+def test_backup_failure_is_retried_before_any_migration(
+    monkeypatch, snapshots
+):
+    from appsettings.src import backup, config, snapshot
+
+    settings = {"application": {"enable_snapshot": snapshots}}
+    monkeypatch.setattr(config.AppConfig, "get_config", lambda self: settings)
+    manual, automatic = Mock(), Mock()
+    monkeypatch.setattr(backup, "ElasticBackup", manual)
+    monkeypatch.setattr(snapshot, "ElasticSnapshot", automatic)
+    target = (
+        automatic.return_value.take_snapshot_now
+        if snapshots
+        else manual.return_value.backup_all_indexes
+    )
+    target.side_effect = [RuntimeError("storage full"), None]
+    wrapper = setup.ElasticIndexWrap()
+    with pytest.raises(RuntimeError, match="storage full"):
+        wrapper._check_backup()
+    assert not wrapper.backup_run
+    wrapper._check_backup()
+    wrapper._check_backup()
+    assert wrapper.backup_run
+    assert target.call_count == 2
+    if snapshots:
+        target.assert_called_with(wait=True)
+        manual.assert_not_called()
+    else:
+        manual.assert_called_with(reason="update")
+        automatic.assert_not_called()

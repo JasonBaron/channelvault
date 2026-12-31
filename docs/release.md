@@ -10,7 +10,7 @@ Keep one checklist in the release PR. Record the source revision, image digest a
 ### Security snapshot
 
 - [ ] Confirm both Sonar revisions and the CI image label. Record the gates, coverage, new issues and remaining security findings. Investigate High and Blocker issues before approval.
-- [ ] Review the app Trivy artifact **and scan the Redis and Elasticsearch images separately** for Linux AMD64. Record digests, Critical and High counts, distinct advisories, listed fixes and decisions. Stop for incomplete scans or unresolved Critical findings.
+- [ ] Review the Linux AMD64 app report in `trivy-*` and the Redis and Elasticsearch reports in `companion-scans-*` from the same workflow run. Record digests, Critical and High counts, distinct advisories, listed fixes and decisions. Stop for incomplete scans or unresolved Critical findings.
 
 ### Installer and recovery
 
