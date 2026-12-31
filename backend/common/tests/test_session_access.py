@@ -622,10 +622,13 @@ def test_admin_route_inventory():
     assert dict(restricted(get_resolver())) == ADMIN_ROUTES
 
 
-def test_every_admin_operation_rejects_viewer_before_dispatch(client):
+@pytest.mark.parametrize("role", ["anonymous", "viewer", "staff"])
+def test_every_admin_operation_checks_access_before_dispatch(client, role):
     from django.urls import resolve
+    from rest_framework.response import Response
 
-    sign_in(client)
+    if role != "anonymous":
+        sign_in(client, role)
     values = {
         "<slug:channel_id>": CHANNEL,
         "<slug:video_id>": VIDEO,
@@ -641,9 +644,18 @@ def test_every_admin_operation_rejects_viewer_before_dispatch(client):
             url = url.replace(token, value)
         view = resolve(url).func.cls
         for method in methods.split():
-            with patch.object(view, method, side_effect=AssertionError(url)):
+            # Replace only the endpoint action. Keep middleware, auth,
+            # CSRF, URL dispatch and permission checks in the request path.
+            with patch.object(
+                view, method, return_value=Response(status=204)
+            ) as action:
                 response = getattr(client, method)(url)
-                assert response.status_code == 403, (method, url)
+                if role == "staff":
+                    assert response.status_code == 204, (method, url)
+                    action.assert_called_once()
+                else:
+                    assert response.status_code == 403, (method, url)
+                    action.assert_not_called()
 
 
 @pytest.mark.parametrize("flag", [True, False])

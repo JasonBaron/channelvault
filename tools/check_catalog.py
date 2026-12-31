@@ -369,6 +369,32 @@ def exercise_playlist_windows(drill):
     assert due_ids(ids, cfg) == ids[:3]
     print("Playlist refresh windows and settings permissions passed")
 
+    from playlist.src.index import YoutubePlaylist
+
+    retry = YoutubePlaylist("PLsub")
+    retry.json_data = {
+        "playlist_id": "PLsub",
+        "playlist_active": True,
+        "playlist_subscribed": True,
+        "playlist_last_refresh": int(time.time()),
+        "playlist_entries": [{"youtube_id": drill.VIDEO, "downloaded": True}],
+    }
+    with (
+        patch.object(retry, "build_json"),
+        patch.object(retry, "get_playlist_art"),
+        patch.object(retry, "sync_video_memberships", side_effect=[RuntimeError("offline"), None]),
+    ):
+        try:
+            retry.update_playlist(skip_on_empty=True)
+        except RuntimeError as error:
+            assert str(error) == "offline"
+        else:
+            raise AssertionError("Refresh claimed success after link failure")
+        assert due_ids(["PLsub"], cfg) == ["PLsub"]
+        assert retry.update_playlist(skip_on_empty=True)
+        assert due_ids(["PLsub"], cfg) == []
+    print("Link failure kept playlist due until a successful retry")
+
 
 def exercise_playlist_links(drill):
     """Use a real index to check link changes and repeat refreshes."""

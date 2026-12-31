@@ -935,11 +935,15 @@ test('playlist fallback starts at a timestamp and respects autoplay through the 
   await page.addInitScript(monitor, 'native');
   await page.goto(origin + '/video/' + videos[0].youtube_id + '?playlist=unavailable&t=4');
   await page.getByText(/Playlist unavailable/).waitFor();
+  // Wait for the source and initial seek before clicking below the player.
+  await page.waitForFunction(() => {
+    const video = document.querySelector('video');
+    return video?.readyState >= 2 && !video.seeking && video.currentTime >= 3.9;
+  });
   const autoplay = page.getByRole('checkbox', { name: /Autoplay/ });
   await autoplay.check();
   await autoplay.uncheck();
   await autoplay.check();
-  await page.waitForFunction(() => document.querySelector('video')?.currentTime >= 3.9);
   async function finish() {
     await page.locator('video').evaluate(el => {
       el.currentTime = el.duration - 0.4;

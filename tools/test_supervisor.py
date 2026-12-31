@@ -5,6 +5,7 @@ import signal
 import subprocess
 import sys
 import time
+from threading import Timer
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -56,15 +57,21 @@ signal.pause()
 
 def test_failure_stops_siblings(tmp_path):
     sup = svc.Supervisor(tmp_path)
-    assert (
-        sup.run(
+    # Break the monitor loop even if a regression ignores the dead child.
+    deadline = Timer(10, sup.stop)
+    deadline.start()
+    try:
+        result = sup.run(
             {
                 "worker": [sys.executable, "-c", "import time;time.sleep(15)"],
                 "web": [sys.executable, "-c", "raise SystemExit(8)"],
             }
         )
-        == 1
-    )
+        assert not sup.stopping, "Supervisor ignored a dead child for 10 seconds"
+        assert result == 1
+    finally:
+        deadline.cancel()
+        deadline.join()
     assert all(p.poll() is not None for p in sup.children.values())
 
 
