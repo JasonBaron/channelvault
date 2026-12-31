@@ -9,23 +9,32 @@ from datetime import datetime
 from random import randint
 from time import sleep
 
-from appsettings.src.config import AppConfig, ReleaseVersion
+from appsettings.src.config import AppConfig
 from appsettings.src.index_setup import ElasticIndexWrap
 from appsettings.src.snapshot import ElasticSnapshot
 from channel.src.index import YoutubeChannel
 from common.src.env_settings import EnvironmentSettings
 from common.src.es_connect import ElasticWrap, IndexPaginate
 from common.src.helper import clear_dl_cache, get_channels
+from common.src.staging import sweep
 from common.src.ta_redis import RedisArchivist
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.utils import dateformat
 from django_celery_beat.models import CrontabSchedule, PeriodicTasks
+from download.src import scan_state
 from download.src.download_now import DownloadRun
+from playlist.src import discovery
 from task.models import CustomPeriodicTask
 from task.src.config_schedule import ScheduleBuilder
+from task.src.job_log import interrupt_discoveries
 from task.src.task_manager import TaskManager
-from task.tasks import download_pending, version_check
+from task.tasks import (
+    download_pending,
+    index_channel_playlists,
+    update_subscribed,
+    version_check,
+)
 from video.src.index import YoutubeVideo
 
 TOPIC = """
@@ -44,16 +53,22 @@ class Command(BaseCommand):
         """run all commands"""
         self.stdout.write(TOPIC)
         self._make_folders()
+        self.stdout.write(f"Cleared {sweep()} abandoned staging records")
         self._clear_redis_keys()
         recovered = DownloadRun.prepare_restart()
+        scans = discovery.prepare_restart()
         self._clear_tasks()
-        self._clear_dl_cache(recovered["active"] if recovered else None)
+        self._clear_dl_cache(
+            (recovered.get("interrupted") or recovered["active"])
+            if recovered
+            else None
+        )
         self._version_check()
         self._index_setup()
         self._init_app_config()
         self._snapshot_check()
         self._create_default_schedules()
-        if os.getenv("CV_PLEX_PULL") == "1":
+        if os.getenv("CV_PLEX_PULL") == "1" or os.getenv("CV_PLEX_PUSH"):
             from stats.src.processing import wake
 
             wake()
@@ -69,10 +84,14 @@ class Command(BaseCommand):
 
         if recovered:
             self._resume_downloads(recovered)
+        scan_state.recover(TaskManager(), update_subscribed.apply_async)
+        for channel, job in scans.items():
+            index_channel_playlists.apply_async(args=[channel], task_id=job)
 
     def _resume_downloads(self, recovered):
         """The worker starts after index setup, migration and cache cleanup."""
         kwargs = {"single_id": recovered["active"], "recovered": True}
+        kwargs.update(recovered.get("scope", {}))
         options = {}
         if retry := recovered.get("retry"):
             kwargs["resume"] = retry["key"]
@@ -82,6 +101,11 @@ class Command(BaseCommand):
         download_pending.apply_async(
             kwargs=kwargs, task_id=recovered["job"], **options
         )
+        if "scope" in recovered:
+            self.stdout.write(
+                "[DOWNLOAD] Restored queue with original filters."
+            )
+            return
         count = 1 + len(recovered["waiting"])
         self.stdout.write(
             f"[DOWNLOAD] Restored {count} Download now request(s)."
@@ -167,6 +191,7 @@ class Command(BaseCommand):
         """clear tasks and messages"""
         self.stdout.write("[3] clear task leftovers")
         TaskManager().fail_pending()
+        interrupt_discoveries()
         redis_con = RedisArchivist()
         to_delete = redis_con.list_keys("message:")
         if to_delete:
@@ -191,16 +216,7 @@ class Command(BaseCommand):
             self.stdout.write(self.style.SUCCESS("    no files found"))
 
     def _version_check(self):
-        """remove new release key if updated now"""
-        self.stdout.write("[5] check for first run after update")
-        new_version = ReleaseVersion().is_updated()
-        if new_version:
-            self.stdout.write(
-                self.style.SUCCESS(f"    ✓ update to {new_version} completed")
-            )
-        else:
-            self.stdout.write(self.style.SUCCESS("    no new update found"))
-
+        """Schedule the first update check on existing installations."""
         version_task = CustomPeriodicTask.objects.filter(name="version_check")
         if not version_task.exists():
             return
@@ -217,7 +233,9 @@ class Command(BaseCommand):
     def _init_app_config(self) -> None:
         """init default app config to ES"""
         self.stdout.write("[7] Check AppConfig")
-        response, status_code = ElasticWrap("ta_config/_doc/appsettings").get()
+        _, status_code = ElasticWrap("ta_config/_doc/appsettings").get(
+            print_error=False
+        )
         if status_code in [200, 201]:
             self.stdout.write(
                 self.style.SUCCESS("    skip completed appsettings init")
@@ -239,12 +257,13 @@ class Command(BaseCommand):
         if status_code != 404:
             message = "    🗙 ta_config index lookup failed"
             self.stdout.write(self.style.ERROR(message))
-            self.stdout.write(response)
             sleep(60)
             raise CommandError(message)
 
         handler = AppConfig.__new__(AppConfig)
         _, status_code = handler.sync_defaults()
+        if status_code not in (200, 201):
+            raise CommandError("Could not create default appsettings.")
         self.stdout.write(
             self.style.SUCCESS("    ✓ Created default appsettings.")
         )
@@ -359,20 +378,30 @@ class Command(BaseCommand):
             "view_count",
             "dislike_count",
         ]
-        for field in fields:
-            self._run_migration(
-                index_name="ta_video",
-                desc=f"fix missing stats field {field}",
-                query={
-                    "bool": {
-                        "must_not": [{"exists": {"field": f"stats.{field}"}}]
+        missing = [
+            {"bool": {"must_not": [{"exists": {"field": f"stats.{field}"}}]}}
+            for field in fields
+        ]
+        # Repair all missing values in a single write per legacy video.
+        self._run_migration(
+            index_name="ta_video",
+            desc="fix missing video statistics",
+            query={"bool": {"should": missing, "minimum_should_match": 1}},
+            script={
+                "lang": "painless",
+                "params": {"fields": fields},
+                "source": """
+                    if (ctx._source.stats == null) {
+                        ctx._source.stats = [:];
                     }
-                },
-                script={
-                    "source": f"ctx._source.stats.{field} = 0",
-                    "lang": "painless",
-                },
-            )
+                    for (def field : params.fields) {
+                        if (ctx._source.stats[field] == null) {
+                            ctx._source.stats[field] = 0;
+                        }
+                    }
+                """,
+            },
+        )
 
     def _mig_fix_channel_art_types(self) -> None:
         """migrate from 0.5.8 to 0.5.9, fix channel artwork types"""
@@ -463,7 +492,11 @@ class Command(BaseCommand):
         path = f"{index_name}/_update_by_query?wait_for_completion=true"
         data = {"query": query, "script": script}
         response, status_code = ElasticWrap(path).post(data)
-        if status_code in [200, 201]:
+        if (
+            status_code in [200, 201]
+            and not response.get("failures")
+            and not response.get("timed_out")
+        ):
             updated = response.get("updated")
             if updated:
                 suc_msg = f"    ✓ updated {updated} docs in {index_name}"
@@ -478,6 +511,5 @@ class Command(BaseCommand):
 
         message = f"    🗙 failed to run {desc} on index {index_name}"
         self.stdout.write(self.style.ERROR(message))
-        self.stdout.write(response)
         sleep(60)
         raise CommandError(message)

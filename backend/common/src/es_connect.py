@@ -4,8 +4,6 @@ functionality:
 - reusable search_after to extract total index
 """
 
-# pylint: disable=missing-timeout
-
 import json
 import re
 from typing import Any
@@ -46,9 +44,11 @@ _FIXED = frozenset(
 )
 _INDEX = r"ta_[a-z0-9_]+"
 _ROUTES = (
+    rf"{_INDEX}_v\*/_settings\?expand_wildcards=all&allow_no_indices=true",
     r"ta_config/_update/notify\?if_seq_no=[0-9]+&if_primary_term=[0-9]+",
     rf"{_INDEX}(?:,{_INDEX})*/_(?:search/?|pit\?keep_alive=[1-9][0-9]*m)",
-    rf"{_INDEX}(?:/_(?:alias|count|mapping|refresh))?",
+    rf"{_INDEX}(?:/_(?:alias|count|mapping|refresh|block/write|settings))?",
+    rf"{_INDEX}/_clone/{_INDEX}\?wait_for_active_shards=1",
     rf"{_INDEX}/_(?:doc|update)/[A-Za-z0-9_-]+/?(?:\?refresh=true)?",
     (
         rf"{_INDEX}/_(?:update|delete)_by_query"
@@ -58,7 +58,8 @@ _ROUTES = (
     r"ta_video/_update_by_query\?pipeline=watch_[A-Za-z0-9_-]+"
     r"(?:&refresh=true)?",
     r"_ingest/pipeline/watch_[A-Za-z0-9_-]+",
-    r"_snapshot/ta_snapshot/[A-Za-z0-9_-][A-Za-z0-9_.-]*(?:/_restore)?",
+    r"_snapshot/ta_snapshot/[A-Za-z0-9_-][A-Za-z0-9_.-]*"
+    r"(?:/_restore(?:\?wait_for_completion=true)?)?",
 )
 
 
@@ -81,6 +82,18 @@ class ElasticWrap:
 
     def __init__(self, path: str):
         self.url: str = _endpoint(path)
+        # Bound connect and idle read time separately. A timeout does not
+        # cancel a server-side write, so never retry it automatically.
+        maintenance = (
+            "_reindex",
+            "_snapshot/",
+            "_update_by_query",
+            "_delete_by_query",
+        )
+        self.write_timeout = (
+            5,
+            1800 if any(op in path for op in maintenance) else 120,
+        )
         self.auth: tuple[str, str] = (
             EnvironmentSettings.ES_USER,
             EnvironmentSettings.ES_PASS,
@@ -111,7 +124,7 @@ class ElasticWrap:
         response = requests.get(self.url, allow_redirects=False, **kwargs)
 
         if print_error and not response.ok:
-            print(response.text)
+            print(f"Elasticsearch GET failed (HTTP {response.status_code})")
 
         return response.json(), response.status_code
 
@@ -143,16 +156,21 @@ class ElasticWrap:
         if EnvironmentSettings.ES_DISABLE_VERIFY_SSL:
             kwargs["verify"] = False
 
-        response = requests.post(self.url, allow_redirects=False, **kwargs)
+        response = requests.post(
+            self.url,
+            allow_redirects=False,
+            timeout=self.write_timeout,
+            **kwargs,
+        )
 
         if print_error and not response.ok:
-            print(response.text)
+            print(f"Elasticsearch POST failed (HTTP {response.status_code})")
 
         return response.json(), response.status_code
 
     def put(
         self,
-        data: bool | dict = False,
+        data: bool | dict | None = False,
         refresh: bool = False,
     ) -> tuple[dict, Any]:
         """put data to es"""
@@ -167,11 +185,12 @@ class ElasticWrap:
         if EnvironmentSettings.ES_DISABLE_VERIFY_SSL:
             kwargs["verify"] = False
 
-        response = requests.put(url, allow_redirects=False, **kwargs)
+        response = requests.put(
+            url, allow_redirects=False, timeout=self.write_timeout, **kwargs
+        )
 
         if not response.ok:
-            print(response.text)
-            print(data)
+            print(f"Elasticsearch PUT failed (HTTP {response.status_code})")
             raise ValueError("failed to add item to index")
 
         return response.json(), response.status_code
@@ -194,10 +213,12 @@ class ElasticWrap:
         if EnvironmentSettings.ES_DISABLE_VERIFY_SSL:
             kwargs["verify"] = False
 
-        response = requests.delete(url, allow_redirects=False, **kwargs)
+        response = requests.delete(
+            url, allow_redirects=False, timeout=self.write_timeout, **kwargs
+        )
 
         if print_error and not response.ok:
-            print(response.text)
+            print(f"Elasticsearch DELETE failed (HTTP {response.status_code})")
 
         return response.json(), response.status_code
 

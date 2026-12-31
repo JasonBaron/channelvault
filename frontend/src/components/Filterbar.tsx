@@ -1,3 +1,4 @@
+import { saveFailed } from '../stores/RequestNotice';
 import { type VideoType } from '../pages/Home';
 import ConfirmAction from './ConfirmAction';
 import deleteVideo from '../api/actions/deleteVideo';
@@ -294,7 +295,7 @@ const Filterbar = ({
                       handleUserConfigUpdate({
                         [hideWatched]:
                           event.target.value === '' ? null : event.target.value === 'true',
-                      });
+                      }).catch(saveFailed);
                     }}
                   >
                     <option value="">All watched state</option>
@@ -310,7 +311,7 @@ const Filterbar = ({
                         handleUserConfigUpdate({
                           vid_type_filter:
                             event.target.value === '' ? null : (event.target.value as VideoTypes),
-                        });
+                        }).catch(saveFailed);
                       }}
                     >
                       <option value="">All Types</option>
@@ -341,7 +342,9 @@ const Filterbar = ({
                     id="sort"
                     value={userConfig.sort_by}
                     onChange={event => {
-                      handleUserConfigUpdate({ sort_by: event.target.value as SortByType });
+                      handleUserConfigUpdate({ sort_by: event.target.value as SortByType }).catch(
+                        saveFailed,
+                      );
                     }}
                   >
                     {Object.entries(SortByEnum).map(([key, value], idx) => {
@@ -357,7 +360,9 @@ const Filterbar = ({
                     id="sort-order"
                     value={userConfig.sort_order}
                     onChange={event => {
-                      handleUserConfigUpdate({ sort_order: event.target.value as SortOrderType });
+                      handleUserConfigUpdate({
+                        sort_order: event.target.value as SortOrderType,
+                      }).catch(saveFailed);
                     }}
                   >
                     {Object.entries(SortOrderEnum).map(([key, value], idx) => {
@@ -386,7 +391,9 @@ const Filterbar = ({
                     <img
                       src={iconAdd}
                       onClick={() => {
-                        handleUserConfigUpdate({ grid_items: userConfig.grid_items + 1 });
+                        handleUserConfigUpdate({ grid_items: userConfig.grid_items + 1 }).catch(
+                          saveFailed,
+                        );
                       }}
                       alt="grid plus row"
                     />
@@ -395,7 +402,9 @@ const Filterbar = ({
                     <img
                       src={iconSubstract}
                       onClick={() => {
-                        handleUserConfigUpdate({ grid_items: userConfig.grid_items - 1 });
+                        handleUserConfigUpdate({ grid_items: userConfig.grid_items - 1 }).catch(
+                          saveFailed,
+                        );
                       }}
                       alt="grid minus row"
                     />
@@ -407,21 +416,27 @@ const Filterbar = ({
                   <img
                     src={iconGridView}
                     onClick={() => {
-                      handleUserConfigUpdate({ [viewStyle]: ViewStylesEnum.Grid });
+                      handleUserConfigUpdate({ [viewStyle]: ViewStylesEnum.Grid }).catch(
+                        saveFailed,
+                      );
                     }}
                     alt="grid view"
                   />
                   <img
                     src={iconListView}
                     onClick={() => {
-                      handleUserConfigUpdate({ [viewStyle]: ViewStylesEnum.List });
+                      handleUserConfigUpdate({ [viewStyle]: ViewStylesEnum.List }).catch(
+                        saveFailed,
+                      );
                     }}
                     alt="list view"
                   />
                   <img
                     src={iconTableView}
                     onClick={() => {
-                      handleUserConfigUpdate({ [viewStyle]: ViewStylesEnum.Table });
+                      handleUserConfigUpdate({ [viewStyle]: ViewStylesEnum.Table }).catch(
+                        saveFailed,
+                      );
                     }}
                     alt="table view"
                   />

@@ -1,5 +1,7 @@
 """all download API views"""
 
+import re
+
 from channel.src import admission
 from common.serializers import (
     AsyncTaskResponseSerializer,
@@ -318,6 +320,70 @@ def request_download(video_id, item):
         },
         status=202,
     )
+
+
+class ImmediateVideoView(ApiBaseView):
+    """Start one known video or ask the worker to admit only that ID."""
+
+    permission_classes = [AdminOnly]
+
+    @extend_schema(
+        request=None,
+        responses={
+            202: AsyncTaskResponseSerializer(),
+            409: ErrorResponseSerializer(),
+        },
+    )
+    def post(self, request, video_id):
+        if not re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id):
+            return Response({"error": "Invalid video ID."}, status=400)
+        try:
+            doc, code = ElasticWrap(f"ta_video/_doc/{video_id}").get(
+                print_error=False
+            )
+            if code == 200:
+                return Response(
+                    {"error": "Already in the library."}, status=409
+                )
+            if code != 404 or doc.get("found") is not False:
+                raise RequestException
+            item, code = PendingInteract(video_id).get_item()
+            if code == 200:
+                return self.start_pending(video_id, item)
+            if code != 404:
+                raise RequestException
+        except RequestException:
+            return Response(
+                {"error": "Cannot verify the library or queue."}, status=503
+            )
+        if admission.excluded_ids([video_id]):
+            return Response({"error": admission.EXCLUDED}, status=409)
+        job = extrac_dl.delay(
+            [{"type": "video", "url": video_id, "vid_type": None}],
+            auto_start=False,
+            immediate=True,
+        )
+        return Response(
+            {
+                "task_id": job.id,
+                "message": "Checking availability for immediate download.",
+            },
+            status=202,
+        )
+
+    @staticmethod
+    def start_pending(video_id, item):
+        if (
+            item.get("status") != "pending"
+            or item.get("youtube_id") != video_id
+        ):
+            return Response(
+                {"error": "Check this video in Downloads."}, status=409
+            )
+        cap = admission.limits().get(item.get("channel_id"))
+        if reason := admission.blocked(item, cap, reserve=True):
+            return Response({"error": reason}, status=409)
+        return request_download(video_id, item)
 
 
 class DownloadApiView(ApiBaseView):

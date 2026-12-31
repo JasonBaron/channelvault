@@ -7,6 +7,7 @@ import {
   SyntheticEvent,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
@@ -17,7 +18,6 @@ import useIsAdmin from '../functions/useIsAdmin';
 import VaultIcon from './VaultIcon';
 import PlaybackSurface from './PlaybackSurface';
 import formatTime from '../functions/formatTime';
-import { useSearchParams } from 'react-router-dom';
 import getApiUrl from '../configuration/getApiUrl';
 import { useKeyPress } from '../functions/useKeypressHook';
 import { VideoResponseType } from '../api/loader/loadVideoById';
@@ -150,6 +150,7 @@ function pauseIfRemoved(element: HTMLVideoElement) {
 }
 
 type VideoPlayerProps = {
+  startAt: string | null;
   queue?: Playback;
   audioSource?: string;
   changeMode?: (time: number, paused: boolean) => void;
@@ -175,6 +176,7 @@ const VideoPlayer = ({
   onVideoEnd,
   seekToTimestamp,
   setSeekToTimestamp,
+  startAt,
 }: VideoPlayerProps) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const admin = useIsAdmin();
@@ -196,9 +198,6 @@ const VideoPlayer = ({
       rate: VIDEO_PLAYBACK_SPEEDS.includes(rate) ? rate : 1,
     };
   });
-
-  const [searchParams] = useSearchParams();
-  const searchParamVideoProgress = searchParams.get('t');
 
   const [skippedSegments, setSkippedSegments] = useState<SponsorSegmentsSkippedType>({});
   const [isMuted, setIsMuted] = useState(false);
@@ -243,8 +242,8 @@ const VideoPlayer = ({
 
   if (queue?.offset !== undefined) videoSrcProgress = queue.offset;
 
-  if (searchParamVideoProgress !== null) {
-    videoSrcProgress = searchParamVideoProgress;
+  if (startAt !== null) {
+    videoSrcProgress = startAt;
   }
 
   // A suspended render can start an autoplaying <source> before React commits
@@ -291,7 +290,7 @@ const VideoPlayer = ({
     }
 
     const videoDuration = videoRef.current.duration;
-    if (isNaN(videoDuration) || seekToTimestamp > videoDuration) {
+    if (Number.isNaN(videoDuration) || seekToTimestamp > videoDuration) {
       return;
     }
 
@@ -455,6 +454,11 @@ const VideoPlayer = ({
     });
   });
 
+  const endCallback = useRef(onVideoEnd);
+  useLayoutEffect(() => {
+    endCallback.current = onVideoEnd;
+  }, [onVideoEnd]);
+
   const handleVideoEnd =
     (
       youtubeId: string,
@@ -489,7 +493,8 @@ const VideoPlayer = ({
       });
 
       // A slow progress write must not reopen a player we already left.
-      if (element.isConnected && element === videoRef.current && element.ended) onVideoEnd?.();
+      if (element.isConnected && element === videoRef.current && element.ended)
+        endCallback.current?.();
     };
 
   return (
@@ -543,6 +548,7 @@ const VideoPlayer = ({
             autoPlay={autoplay && !listen.switched}
             width="100%"
             playsInline
+            data-title={video.title}
             id="video-item"
             muted={isMuted}
             crossOrigin="use-credentials"
@@ -663,7 +669,7 @@ const VideoPlayer = ({
           </table>
 
           <form className="video-modal-form" method="dialog">
-            <button>Close</button>
+            <button type="submit">Close</button>
           </form>
         </div>
       </dialog>

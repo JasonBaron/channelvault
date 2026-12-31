@@ -1,3 +1,4 @@
+import { loadFailed } from '../stores/RequestNotice';
 import useIsAdmin from '../functions/useIsAdmin';
 import ChannelFilter from '../components/ChannelFilter';
 import WatchHistory from '../components/WatchHistory';
@@ -23,7 +24,7 @@ import {
   ViewStylesEnum,
 } from '../configuration/constants/ViewStyle';
 import ScrollToTopOnNavigate from '../components/ScrollToTop';
-import EmbeddableVideoPlayer from '../components/EmbeddableVideoPlayer';
+import { PlaybackRequest } from '../components/PlaybackHost';
 import { SponsorBlockType } from './Video';
 import { useUserConfigStore } from '../stores/UserConfigStore';
 import { useFilterBarTempConf } from '../stores/FilterbarTempConf';
@@ -196,7 +197,7 @@ const Home = () => {
       if (!active) return;
       setResults({ channels, page: videos?.data, resume: resume?.data?.data });
       setRefreshVideoList(false);
-    })();
+    })().catch(loadFailed);
     return () => {
       active = false;
     };
@@ -217,7 +218,7 @@ const Home = () => {
       <title>ChannelVault</title>
       <ScrollToTopOnNavigate />
 
-      <EmbeddableVideoPlayer videoId={videoId} />
+      <PlaybackRequest videoId={videoId} />
 
       <div className={`boxed-content cv-library ${gridView}`}>
         <div className="cv-heading">

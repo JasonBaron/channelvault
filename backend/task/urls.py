@@ -4,6 +4,11 @@ from django.urls import path
 from task import views
 
 urlpatterns = [
+    path(
+        "subscription-scan/",
+        views.SubscriptionScanView.as_view(),
+        name="api-subscription-scan",
+    ),
     path("history/", views.JobLogView.as_view(), name="api-job-history"),
     path(
         "by-name/",

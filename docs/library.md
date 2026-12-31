@@ -2,6 +2,12 @@
 
 Overview opens by default. Choose **Settings → User → Start page on this browser** to open Library instead. This preference is local to the current user and browser. Use **Activity** in the sidebar or mobile header to see running tasks without leaving the page. Administrators can open a specific job log from there. Downloads and the matching live job show progress per stream.
 
+Administrators can choose **Download videos** on Overview and paste one video URL or ID per line. **Download now** requests only those videos, even outside the overnight window. Active transfers finish first. Live links require an available replay. **Download channel** queues a one-time scan unless you also select **Also subscribe to future uploads**.
+
+Under **Settings → User → Appearance → Theme**, try Fjord (dark teal), Ember (dark plum and orange) or Linen (warm white and green). Built-in themes follow your account. Choose **Download template** to save a JSON palette, edit its colors, then choose **Import theme** and review the sample before applying it. Applying a palette replaces the previous import for this account on this browser. Select any built-in theme to remove it. The existing Custom stylesheet stays available.
+
+The version 1 template accepts a name up to 32 characters, a light or dark scheme and six colors in `#RRGGBB` format. Keep the file under 4 KiB. Text, accent and secondary colors must contrast with both backgrounds by at least 4.5 to 1. Buttons use white text. The browser reads the file locally. CSS and external assets are unsupported.
+
 In **Settings → User → Appearance**, expand **Sidebar order on this browser**. Move links within Browse or Manage. The order applies to the desktop sidebar and mobile menu for your account on this browser. Reset order restores Overview, Channels, Playlists, Library and Search without changing your start page.
 
 In **Library → All channels**, search by name or channel ID, check one or more channels and apply. The picker includes channels with saved videos even when they have no playlists. The same filter applies to Continue watching and Cinema. Changing the selection starts on the first page. Bookmark the filtered URL or choose All channels to clear it. Sort by **Published** descending for new releases or **Downloaded** descending for recent additions.
@@ -11,6 +17,10 @@ Search looks for video titles, channel names, playlists and words in indexed cap
 Exact phrase uses Elasticsearch to look for adjacent terms in order. Its analyzer can normalize words and punctuation. Caption matches are limited to one indexed passage. The results show up to 30 library hits and 30 caption matches. Choose a specific tab to search that category separately. Advanced search syntax is still available, including `video:rain channel:earth` and `full:rain lang:en`.
 
 Channels supports Cards, Large list and Compact. The browser remembers your preferred list size for your account. Compact hides banners and keeps avatars.
+
+## Keep watching while you browse
+
+Start a video and open another ChannelVault page in the same tab. A small player stays in the lower right. Select its title to return to the video or use the X to stop playback. Choosing another video replaces the current one. An active playlist can advance in the small player while you stay on the page you opened.
 
 ## Creator links
 

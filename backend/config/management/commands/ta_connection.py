@@ -3,7 +3,7 @@ Functionality:
 - check that all connections are working
 """
 
-from time import sleep
+from time import monotonic, sleep
 
 import requests
 from common.src.env_settings import EnvironmentSettings
@@ -80,47 +80,44 @@ class Command(BaseCommand):
     def _es_connection_check(self):
         """wait for elasticsearch connection"""
         self.stdout.write("[3] connect to Elastic Search")
-        total = self.TIMEOUT // 5
-        for i in range(total):
-            self.stdout.write(f"    ... waiting for ES [{i}/{total}]")
+        health = ElasticWrap(
+            "_cluster/health?wait_for_status=yellow&timeout=60s"
+            "&wait_for_active_shards=1"
+        )
+        deadline = monotonic() + self.TIMEOUT
+        last = "no response"
+        while (remaining := deadline - monotonic()) > 0:
             try:
-                _, status_code = ElasticWrap("/").get(
-                    timeout=1, print_error=False
+                data, status = health.get(
+                    timeout=min(65, remaining), print_error=False
                 )
-            except (
-                requests.exceptions.ConnectionError,
-                requests.exceptions.Timeout,
-            ):
-                sleep(5)
-                continue
+                if self._cluster_ready(status, data):
+                    self.stdout.write(
+                        self.style.SUCCESS("    ✓ ES connection established")
+                    )
+                    return
+                last = f"HTTP {status}"
+            except requests.exceptions.RequestException as exc:
+                last = type(exc).__name__
 
-            if status_code and status_code == 401:
-                sleep(5)
-                continue
+            # Authentication can return 503 while .security recovers. Pace
+            # every unsuccessful probe, including a red or timed-out cluster.
+            self.stdout.write(f"    ... waiting for ES ({last})")
+            sleep(max(0, min(5, deadline - monotonic())))
 
-            if status_code and status_code == 200:
-                path = (
-                    "_cluster/health?"
-                    "wait_for_status=yellow&"
-                    "timeout=60s&"
-                    "wait_for_active_shards=1"
-                )
-                _, _ = ElasticWrap(path).get(timeout=60)
-                self.stdout.write(
-                    self.style.SUCCESS("    ✓ ES connection established")
-                )
-                return
-
-        response, status_code = ElasticWrap("/").get(
-            timeout=1, print_error=False
+        raise CommandError(
+            f"Elasticsearch not ready after {self.TIMEOUT}s ({last})"
         )
 
-        message = "    🗙 ES connection failed"
-        self.stdout.write(self.style.ERROR(f"{message}"))
-        self.stdout.write(f"    error message: {response}")
-        self.stdout.write(f"    status code: {status_code}")
-        sleep(60)
-        raise CommandError(message)
+    @staticmethod
+    def _cluster_ready(status, data):
+        """Require the primary shards, even when HTTP is already up."""
+        return (
+            status == 200
+            and isinstance(data, dict)
+            and data.get("timed_out") is False
+            and data.get("status") in ("yellow", "green")
+        )
 
     def _es_version_check(self):
         """check for minimal elasticsearch version"""

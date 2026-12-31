@@ -57,6 +57,14 @@ A later channel scan can import the playlist again. Hide it first if you want it
 
 Open **Channel > Playlists > Scan playlists** for a one-time metadata scan, including playlists with no saved videos. Previously skipped playlists need a new scan. This can take time on large channels. Follow the job log and let the list refresh. The scan does not change the channel’s indexing setting, subscribe to playlists or queue videos.
 
+### Playlist refresh intervals
+
+Under **Settings > Application > Subscription Scan**, set the minimum hours between YouTube metadata checks for **Subscribed playlists** and **Other channel playlists**. For example, use 2 hours for subscriptions and 24 hours for the rest. Set either field to 0 or use **Reset** to check every time, the default. The range is 0 to 720 whole hours.
+
+These windows apply during channel playlist discovery and after a download batch. Each scan still checks the channel for new playlist IDs. Recent playlists reuse their saved order and metadata. Newly saved videos can join a cached playlist immediately. Once a playlist is due, the next scan fetches the full list to pick up reordering and removals. If a playlist belongs to both groups, the subscription window applies.
+
+The intervals do not start new jobs or change scheduled subscription scans for missing videos. Use **Reindex > Playlist only** to fetch a playlist immediately without refreshing all its saved videos. **Playlist page size** controls how many entries are considered for the download queue.
+
 The channel tab starts on **All available** for that creator. The sidebar’s **Playlists** page starts on **Subscribed**. Use the subscription dropdown in either view to switch between **Subscribed**, **All available** and **Unsubscribed**. YouTube can omit private or unavailable playlists.
 
 On the sidebar’s **Playlists** page, open **All channels** and search by name or channel ID. Check one or more channels and choose **Apply**. This searches all indexed playlist owners, including channels without subscriptions. Each playlist must match the subscription status and one of the selected channels. Press Escape to discard pending changes. Choose **All channels** to clear the channel filter. Custom playlists have no channel and appear under **All available** with **All channels** selected.

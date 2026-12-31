@@ -6,6 +6,8 @@ functionality:
 
 import json
 from datetime import datetime, timezone
+from pathlib import Path
+from time import time
 
 from common.src.es_connect import ElasticWrap, IndexPaginate
 from common.src.index_generic import YouTubeItem
@@ -28,11 +30,13 @@ class YoutubePlaylist(YouTubeItem):
         super().__init__(youtube_id)
         self.all_members = False
         self.nav = False
+        self._previous_thumbnail = None
 
     def build_json(self, scrape=False):
         """collection to create json_data"""
         self.get_from_es()
         if self.json_data:
+            self._previous_thumbnail = self.json_data.get("playlist_thumbnail")
             subscribed = self.json_data.get("playlist_subscribed")
             playlist_sort_order = self.json_data.get("playlist_sort_order")
         else:
@@ -125,17 +129,19 @@ class YoutubePlaylist(YouTubeItem):
 
         return result
 
-    def get_local_vids(self) -> list[str]:
+    def get_local_vids(self) -> set[str]:
         """get local video ids from youtube entries"""
-        entries = self.youtube_meta["entries"]
+        ids = list(
+            dict.fromkeys(e["id"] for e in self.youtube_meta["entries"])
+        )
+        if not ids:
+            return set()
         data = {
-            "query": {"terms": {"youtube_id": [i["id"] for i in entries]}},
+            "query": {"terms": {"youtube_id": ids}},
             "_source": ["youtube_id"],
         }
         indexed_vids = IndexPaginate("ta_video", data).get_results()
-        ids_found = [i["youtube_id"] for i in indexed_vids]
-
-        return ids_found
+        return {i["youtube_id"] for i in indexed_vids}
 
     def get_entries(self, ids_found) -> None:
         """get all videos in playlist, match downloaded with ids_found"""
@@ -152,10 +158,18 @@ class YoutubePlaylist(YouTubeItem):
 
         self.all_members = all_members
 
-    def get_playlist_art(self):
-        """download artwork of playlist"""
+    def get_playlist_art(self, reuse=False):
+        """Recheck same-URL images daily and on explicit reindex."""
         url = self.json_data["playlist_thumbnail"]
-        ThumbManager(self.youtube_id, item_type="playlist").download(url)
+        thumb = ThumbManager(self.youtube_id, item_type="playlist")
+        if reuse and url and url == self._previous_thumbnail:
+            try:
+                info = Path(thumb.playlist_art_path()).stat()
+                if info.st_size and 0 <= time() - info.st_mtime < 86400:
+                    return
+            except FileNotFoundError:
+                pass
+        thumb.download(url)
 
     def change_subscribe(self, new_subscribe_state: bool):
         """change subscribe status"""
@@ -164,61 +178,68 @@ class YoutubePlaylist(YouTubeItem):
         self.upload_to_es()
         return self.json_data
 
-    def add_vids_to_playlist(self):
-        """sync the playlist id to videos"""
-        script = (
-            'if (!ctx._source.containsKey("playlist")) '
-            + "{ctx._source.playlist = [params.playlist]} "
-            + "else if (!ctx._source.playlist.contains(params.playlist)) "
-            + "{ctx._source.playlist.add(params.playlist)} "
-            + "else {ctx.op = 'none'}"
-        )
+    def sync_video_memberships(self, local_ids):
+        """Update changed reverse links only. Keep repeated playlist slots."""
+        current = {row["youtube_id"] for row in self.get_playlist_videos()}
+        desired = {e["youtube_id"] for e in self.json_data["playlist_entries"]}
+        additions = sorted(desired.intersection(local_ids) - current)
+        removals = sorted(current - desired)
+        if additions:
+            self._write_links(
+                additions,
+                "if (ctx._source.playlist == null) "
+                "{ctx._source.playlist = [params.playlist]} "
+                "else if (!ctx._source.playlist.contains(params.playlist)) "
+                "{ctx._source.playlist.add(params.playlist)} "
+                "else {ctx.op = 'noop'}",
+            )
+        if removals:
+            self._write_links(
+                removals,
+                "if (ctx._source.playlist != null) "
+                "{ctx._source.playlist.removeAll("
+                "Collections.singleton(params.playlist))} "
+                "else {ctx.op = 'noop'}",
+            )
 
-        bulk_list = []
-        for entry in self.json_data["playlist_entries"]:
-            video_id = entry["youtube_id"]
-            action = {"update": {"_id": video_id, "_index": "ta_video"}}
-            source = {
+    def _write_links(self, ids, script):
+        body = json.dumps(
+            {
                 "script": {
                     "source": script,
                     "lang": "painless",
                     "params": {"playlist": self.youtube_id},
                 }
             }
-            bulk_list.append(json.dumps(action))
-            bulk_list.append(json.dumps(source))
-
-        # add last newline
-        bulk_list.append("\n")
-        query_str = "\n".join(bulk_list)
-
-        ElasticWrap("_bulk").post(query_str, ndjson=True)
-
-    def remove_vids_from_playlist(self):
-        """remove playlist ids from videos if needed"""
-        needed = [i["youtube_id"] for i in self.json_data["playlist_entries"]]
-        result = self.get_playlist_videos()
-        to_remove = [
-            i["youtube_id"] for i in result if i["youtube_id"] not in needed
-        ]
-        s = "ctx._source.playlist.removeAll(Collections.singleton(params.rm))"
-        for video_id in to_remove:
-            query = {
-                "script": {
-                    "source": s,
-                    "lang": "painless",
-                    "params": {"rm": self.youtube_id},
-                },
-                "query": {"match": {"youtube_id": video_id}},
-            }
-            path = "ta_video/_update_by_query"
-            _, status_code = ElasticWrap(path).post(query)
-            if status_code == 200:
-                print(f"{self.youtube_id}: removed {video_id} from playlist")
+        )
+        for start in range(0, len(ids), 500):
+            end = start + 500
+            batch = ids[start:end]
+            lines = []
+            for video_id in batch:
+                action = {
+                    "_index": "ta_video",
+                    "_id": video_id,
+                    "retry_on_conflict": 3,
+                }
+                lines.extend([json.dumps({"update": action}), body])
+            result, status = ElasticWrap("_bulk").post(
+                "\n".join(lines) + "\n", ndjson=True, print_error=False
+            )
+            if (
+                status != 200
+                or result.get("errors") is not False
+                or len(result.get("items", [])) != len(batch)
+            ):
+                raise RuntimeError("Playlist membership update incomplete.")
 
     def match_local(self):
         """match local videos as indexed"""
-        ids = [i["youtube_id"] for i in self.json_data["playlist_entries"]]
+        ids = list(
+            dict.fromkeys(
+                i["youtube_id"] for i in self.json_data["playlist_entries"]
+            )
+        )
         data = {
             "query": {"terms": {"youtube_id": ids}},
             "_source": ["youtube_id", "title", "channel.channel_name"],
@@ -229,6 +250,7 @@ class YoutubePlaylist(YouTubeItem):
         new_entries = []
         for entry in self.json_data["playlist_entries"]:
             if local_vid := indexed_vids.get(entry["youtube_id"]):
+                entry = entry.copy()
                 entry.update(
                     {
                         "title": local_vid["title"],
@@ -238,8 +260,10 @@ class YoutubePlaylist(YouTubeItem):
                 )
             new_entries.append(entry)
 
-        self.json_data["playlist_entries"] = new_entries
-        self.upload_to_es()
+        self.sync_video_memberships(indexed_vids)
+        if self.json_data["playlist_entries"] != new_entries:
+            self.json_data["playlist_entries"] = new_entries
+            self.upload_to_es()
 
     def update_playlist(self, skip_on_empty=False):
         """update metadata for playlist with data from YouTube"""
@@ -248,17 +272,19 @@ class YoutubePlaylist(YouTubeItem):
             # return false to deactivate
             return False
 
-        has_local = any(
-            i["downloaded"] for i in self.json_data["playlist_entries"]
-        )
-        if skip_on_empty and not has_local:
+        local_ids = {
+            i["youtube_id"]
+            for i in self.json_data["playlist_entries"]
+            if i["downloaded"]
+        }
+        if skip_on_empty and not local_ids:
             return True
 
+        # Publish the new freshness timestamp only after dependent work
+        # succeeds. Link updates are idempotent on a later retry.
+        self.sync_video_memberships(local_ids)
+        self.get_playlist_art(reuse=skip_on_empty)
         self.upload_to_es()
-        if has_local:
-            self.add_vids_to_playlist()
-        self.remove_vids_from_playlist()
-        self.get_playlist_art()
         return True
 
     def change_sort_order(self, new_sort_order):
@@ -428,9 +454,18 @@ class YoutubePlaylist(YouTubeItem):
                 video.upload_to_es()
 
     def move_video(self, video_id, action, hide_watched=False):
-        """move video within custion playlist based on action"""
+        """Reject stale edits before indexing or popping the last item."""
         self.get_from_es()
+        if not self.json_data:
+            return False
         video_index = self.get_video_index(video_id)
+        if video_index < 0:
+            return False
+
+        return self._move_entry(video_index, action, hide_watched)
+
+    def _move_entry(self, video_index, action, hide_watched):
+        """Apply an edit at a verified position in the current playlist."""
         playlist = self.json_data["playlist_entries"]
         item = playlist[video_index]
         playlist.pop(video_index)

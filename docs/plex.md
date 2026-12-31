@@ -55,6 +55,7 @@ services:
       CV_PLEX_USER: "${CV_PLEX_USER}"
       CV_PLEX_TOKEN_FILE: /run/secrets/plex_token
       CV_PLEX_PULL: "${CV_PLEX_PULL:-0}"
+      CV_PLEX_PUSH: "${CV_PLEX_PUSH:-}"
     volumes:
       - type: bind
         source: "./secrets/plex_token"
@@ -70,6 +71,7 @@ services:
 | `CV_PLEX_SECTION` | Numeric TV library key. Use `--libraries` to look it up. |
 | `CV_PLEX_USER` | Exact ChannelVault login for this Plex user |
 | `CV_PLEX_PULL` | `0` for manual use, `1` to import playback once per enabled processing window |
+| `CV_PLEX_PUSH` | Leave blank to disable. List only [managed playlist pairs](#scheduled-playlist-push), for example `PLabc:123,PLxyz:456`. |
 
 ## Preview with the mounted token
 
@@ -101,9 +103,29 @@ docker compose exec -T tubearchivist python manage.py plex_sync --playlist "$pla
 - Matching uses the final `channel_id/video_id.mp4` pair under the selected Plex library. Missing or ambiguous Plex matches stop the run. Rescan the library and preview again.
 - Order follows the stored playlist, including an intentional reversal or repeated video. Missing, queued, ignored and deletion-excluded entries are omitted. Offline indexed files, partial reads and unexpected results stop sync. An empty result requires `--allow-empty` as well as the target and apply flags to clear existing membership.
 - The tool adds entries before pruning and verifies the final order. Plex edits are separate requests. If a server refuses a duplicate or the connection drops, some edits may already have succeeded. Preview again before retrying. No media is deleted.
-- Hiding a playlist or owner stops export for that user. Hiding or deleting a source playlist does not remove the existing Plex copy. No scheduled task writes to Plex.
+- Hiding a playlist or owner stops export for that user. Hiding or deleting a source playlist does not remove the existing Plex copy. Scheduled writes require explicit pairing and an enabled planner.
 
 Other clients can request the authenticated, read-only `GET /api/playlist/{playlist_id}/sync/` snapshot. Each entry has the original one-based position, YouTube ID and relative media path. Omission counts are by reason. A hidden or absent playlist returns 404. An incomplete check returns 503. Preserve the last good copy on failure.
+
+## Scheduled playlist push
+
+ChannelVault manages membership and order. The Plex scanner continues matching library files. Turn this on only for dedicated Plex playlists that ChannelVault can update. Playback import has its own switch.
+
+1. Use the manual export above to create or verify a dedicated playlist. Run its preview again. Confirm **Already in order**, the numeric Plex playlist key and the `[CV:PLAYLIST_ID]` suffix. The playlist key differs from the TV library section.
+2. Test the pair with a one-time environment override. Substitute your local playlist ID and its matching Plex key. The first command reads only. The second saves the verified starting order for a matching pair. Later applications can change Plex membership.
+
+```bash
+pair='PLabc:123'
+docker compose exec -T -e "CV_PLEX_PUSH=$pair" tubearchivist python manage.py plex_sync --push
+docker compose exec -T -e "CV_PLEX_PUSH=$pair" tubearchivist python manage.py plex_sync --push --apply
+```
+
+3. Add the same value to `CV_PLEX_PUSH` in your stack, redeploy and enable **Media processing → Overnight Planner**. Separate pairs with commas. Each source and target must be unique. The worker checks once per open window and after successful downloads. It groups downloads for up to the next eligible check, at least five minutes between successful runs. Work outside the window waits until the next one. Pausing the planner stops new automatic runs. Manual commands ignore the schedule.
+4. After a change, check the next preview and the actual order in Plex. Clear the variable and redeploy to stop future pushes. This leaves existing playlists intact.
+
+The worker waits for every eligible file to have a unique Plex match. If Plex is still indexing, it retries in 15 minutes while the window is open. It never creates a scheduled target, clears an empty source, deletes media or changes an unrelated playlist. Matching membership and order require no Plex writes.
+
+If an edit in Plex changes the last verified order, a read fails, or a playlist becomes hidden, that pair is held. Other pairs may still finish. Run `plex_sync --push` for the affected keys and use the individual preview above. Inspect both lists before approving a manual export. To keep Plex edits, remove the pair from the configuration before resuming. To restore ChannelVault order, use the manual export with the confirmed target and run the paired check again. A lost checkpoint also requires matching lists. A Plex update spans multiple requests, so avoid editing the playlist during a push.
 
 ## Playback import
 
@@ -145,7 +167,7 @@ with state(False) as d:
     print({k: d["plan"][k] for k in ("enabled", "days", "start", "end")})
     print({k: d.get(k) for k in ("paused", "plex_day", "plex_retry")})
 '
-docker compose logs --since 24h tubearchivist 2>&1 | grep -E 'Plex playback:|Plex pull failed'
+docker compose logs --since 24h tubearchivist 2>&1 | grep -E 'Plex playback:|Plex pull failed|Plex push'
 ```
 
 Days run from Monday (0) through Sunday (6). `plex_day` is the starting date of the last successful automatic run. A manual import leaves it unchanged. `plex_retry` is the earliest retry time in Unix seconds after a failure. Check the matched count and **Overview → Watch progress** for the mapped viewer. A successful empty import can mean the library or user is wrong.

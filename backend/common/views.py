@@ -2,7 +2,6 @@
 
 import re
 
-from appsettings.src.config import ReleaseVersion
 from appsettings.src.reindex import ReindexProgress
 from common.serializers import (
     AsyncTaskResponseSerializer,
@@ -16,10 +15,15 @@ from common.serializers import (
     RefreshResponseSerializer,
     WatchedDataSerializer,
 )
+from common.src.readiness import checks
 from common.src.searching import SearchForm, SearchUnavailable
 from common.src.ta_redis import RedisArchivist
 from common.src.watched import WatchState
-from common.views_base import AdminOnly, ApiBaseView
+from common.views_base import AdminOnly, ApiBaseView, check_admin
+from django.conf import settings
+from django.http import JsonResponse
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_safe
 from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -40,8 +44,8 @@ class PingView(ApiBaseView):
         data = {
             "response": "pong",
             "user": request.user.id,
-            "version": ReleaseVersion().get_local_version(),
-            "ta_update": ReleaseVersion().get_update(),
+            "version": settings.TA_VERSION,
+            "ta_update": None,
         }
         serializer = PingSerializer(data)
         return Response(serializer.data)
@@ -178,6 +182,15 @@ class WatchedView(ApiBaseView):
             )
             return Response(error.data, status=400)
 
+        # A single viewer must not mark an entire collection for retention.
+        if not re.fullmatch(
+            r"[a-zA-Z0-9_-]{11}", youtube_id
+        ) and not check_admin(request.user):
+            return Response(
+                {"error": "Administrator required for bulk watched changes."},
+                status=403,
+            )
+
         WatchState(youtube_id, is_watched, request.user.id).change()
         return Response(data_serializer.data)
 
@@ -245,3 +258,11 @@ class HealthCheck(APIView):
     def get(self, request):
         """health check, no auth needed"""
         return Response("OK", status=200)
+
+
+@never_cache
+@require_safe
+def readiness(request):
+    """Keep the probe independent of authentication and session storage."""
+    result = checks()
+    return JsonResponse(result, status=200 if all(result.values()) else 503)

@@ -69,6 +69,9 @@ RUN mkdir /out && if [ "$TARGETARCH" = amd64 ]; then \
 
 # build final image
 FROM python-base AS tubearchivist
+ARG CHANNELVAULT_BUILD=local
+ARG CHANNELVAULT_CHANNEL=main
+ENV CHANNELVAULT_BUILD=$CHANNELVAULT_BUILD CHANNELVAULT_CHANNEL=$CHANNELVAULT_CHANNEL
 
 ENV PYTHONUNBUFFERED=1 \
     VIRTUAL_ENV=/opt/venv \
@@ -89,7 +92,7 @@ COPY --from=ffmpeg-builder \
 
 # Apply runtime security updates before installing the remaining tools.
 RUN apt-get update \
-    && apt-get install -y --only-upgrade login.defs passwd \
+    && apt-get upgrade -y --no-install-recommends \
     && apt-get install -y --no-install-recommends \
         atomicparsley \
         tini \
@@ -106,7 +109,7 @@ COPY ./backend /app
 COPY --chmod=755 \
     ./docker_assets/run.sh \
     ./docker_assets/backend_start.py \
-    ./docker_assets/beat_auto_spawn.sh \
+    ./docker_assets/supervisor.py \
     /app/
 
 COPY --from=node-builder ./frontend/dist /app/static
@@ -115,14 +118,16 @@ COPY --from=node-builder ./frontend/dist /app/static
 RUN CHANNELVAULT_SECRET_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(48))')" \
     python /app/manage.py collectstatic --noinput -c
 
-# volumes
+# New Docker volumes inherit ownership from these empty mount points.
+# Existing mounts are never rewritten by the entrypoint.
+RUN groupadd --gid 1000 cvapp \
+    && useradd --no-create-home --uid 1000 --gid 1000 --shell /usr/sbin/nologin cvapp \
+    && chown 1000:1000 /cache /youtube
+USER 1000:1000
 VOLUME ["/cache", "/youtube"]
 
 # start
 WORKDIR /app
-# Docker forwards published ports to the container interface. The host
-# address is controlled separately by CHANNELVAULT_BIND in Compose.
-ENV TA_BIND_HOST=0.0.0.0
 EXPOSE 8000
 
 ENTRYPOINT ["/bin/tini", "--"]

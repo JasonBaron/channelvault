@@ -22,7 +22,27 @@ Use the four arrow buttons on a pending video to move it to the top, up, down or
 
 Under **Settings > Scheduling > Check subscriptions for new uploads**, choose a weekday and server time, twice weekly, daily, manual only, or a custom schedule. Save to change when subscriptions are checked. **Manual only** removes the automatic subscription check. You can still use **Rescan subscriptions** on Downloads. The existing queue, download window, and metadata refresh schedule are independent.
 
+On **Downloads**, admins can choose **Pause scan** during a full subscription check. ChannelVault finishes the current metadata request and saves the items it found. Choose **Resume scan** to continue. After a restart, an active scan resumes automatically and a paused scan stays paused. A partially scanned source may be read again. Videos already queued or archived are skipped.
+
+The download window controls automatic video transfers. A scan can still collect metadata and queue videos while the window is closed. **Download now** remains a separate manual action.
+
+### Scan speed and provider limits
+
+**Settings > Application > Subscription Scan > Fast add** uses listing metadata in bulk. New installations enable it by default. Existing choices are preserved. Turn it off if you need more detail before downloading. Some playlists still need a lookup to identify the uploader.
+
+The transfer delay no longer adds a pause after each subscription source. Scans leave one second between metadata extractions. Inside an extraction, yt-dlp spaces webpage requests by 0.75 seconds after the first page.
+
+On temporary provider errors, the scanner retries up to three times with increasing waits and a small random delay. A provider's requested wait takes precedence if longer. A wait over five minutes or a fourth consecutive failure stops the job with an error. A provider cooldown stored in Redis carries over to a new subscription scan while it lasts. Previously queued videos stay queued.
+
+Under **Jobs**, Videos, Shorts and Streams can appear separately for the same channel. During a long source check the video counter shows your position within that source. The outer progress bar counts sources, including channel tabs.
+
 A less frequent scan still checks the configured number of recent videos, shorts and streams. A busy channel can publish more than that between checks. Increase the scan depth before a manual rescan to catch missed uploads.
+
+### Removed channels
+
+If YouTube explicitly reports a channel removal or termination during a subscription scan, ChannelVault suspends future upload checks for that channel and records the reason in Jobs. Your subscription, saved videos, playlists, watch history and existing queue entries stay in place. Timeouts, rate limits, private videos and missing tabs do not trigger suspension.
+
+If a channel returns, an admin can choose **Channels > Resume scans**. The next subscription scan will check it again. Independently subscribed playlists keep their own schedules.
 
 ## Subscribed playlist priority
 
@@ -44,8 +64,12 @@ This applies to the download queue during a daily window. It does not reschedule
 
 ## Restarting during a download
 
-Keep the existing `/cache` mount when replacing the app container. ChannelVault stores the manual queue in `/cache/db.sqlite3`. Startup applies the database migration automatically. On the first upgrade, it imports the previous build's waiting list from Redis. The previous build's active video is included when its reservation or Activity data identifies a manual download.
+Keep the existing `/cache` mount. ChannelVault saves progress in `/cache/db.sqlite3`. Recovery applies to jobs started on this version. Older builds only saved enough information for manual downloads. Restart older channel scans manually.
 
-After a restart, Jobs shows **Restored Download now after restart**. ChannelVault retries an interrupted manual video first, then the waiting selections in the last saved order. It skips removed or ignored videos and checks channel limits again. Recovery does not start the regular backlog. The downloader can reuse matching partial stream files when the source supports it. A transfer may restart from the beginning.
+- **Download now** resumes explicit selections in saved order, even outside the daily window. A manual run alone never opens the regular queue.
+- **Background downloads** return to the original queue with the same automatic download and channel filters. Explicit requests still go first. The interrupted item gets priority if it remains eligible. A closed window leaves the background items pending for the next scheduled run. Matching partial streams can continue when the provider supports it. Otherwise the transfer starts over.
+- **Playlist discovery** saves a channel’s ordered list of playlist IDs and advances after each playlist. Repeated requests join the same job. The next worker starts at the first unfinished playlist. If interrupted during a write, the current playlist may be refreshed again. Updates use the same playlist ID and avoid duplicate video membership.
 
-To test, start a longer video outside the daily window and select two more. Restart the app container with the same volumes. Confirm that the first video resumes or retries, the two waiting videos keep their order, and the regular queue stays paused.
+Jobs marks interrupted runs and shows replacement work separately. Explicit stops and cancellations do not request recovery. Keep a single application worker service per installation.
+
+To test, use a disposable installation. Queue two videos, start playlist discovery and restart the app twice while the second video is downloading. Verify that the first video appears once, the interrupted transfer is retried and the scan continues without repeating completed playlists. Repeat with a closed window and a manual request. Only the requested video should run.

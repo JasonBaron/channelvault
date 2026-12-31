@@ -161,3 +161,109 @@ def test_reject_linked_artifacts(tmp_path, monkeypatch):
     (tmp_path / "previous").symlink_to(tmp_path, target_is_directory=True)
     compare = runpy.run_path(str(SCAN))["compare"]
     assert "unreadable" in compare([], True)
+
+
+def test_review_table_groups_only_matching_dispositions():
+    render = runpy.run_path(str(SCAN))["review_table"]
+    rows = [
+        (("debian", "CVE-1", "liba", "1"), "HIGH", ""),
+        (("debian", "CVE-1", "libb", "1"), "HIGH", ""),
+        (("debian", "CVE-1", "libc", "1"), "HIGH", "2"),
+        (("python-pkg", "CVE-2", "pkg|\n<script>", "1"), "CRITICAL", ""),
+        (("debian", "CVE-3", "other", "1"), "MEDIUM", ""),
+    ]
+    table = render(rows, False)
+    assert "Distinct Critical and High advisories: 2" in table
+    assert any(
+        "`liba@1`, `libb@1`" in line and "No listed fix" in line for line in table
+    )
+    assert any("libc@1" in line and "Update to 2" in line for line in table)
+    assert any(line.startswith("CRITICAL |") for line in table)
+    assert all(
+        "CVE-3" not in line and "<" not in line and "\n" not in line for line in table
+    )
+    assert render(rows[-1:], False) == []
+
+
+def test_review_table_requires_verified_pip_match():
+    summary = runpy.run_path(str(SCAN))
+    render = summary["review_table"]
+    row = (summary["PIP_COPY"], "HIGH", "78.1.1")
+    assert "Update to 78.1.1" in render([row], False)[-1]
+    assert "Affected module absent" in render([row], True)[-1]
+    critical = (row[0], "CRITICAL", row[2])
+    assert "Update to 78.1.1" in render([critical], True)[-1]
+
+
+def test_channelvault_listener_settings():
+    with patch.dict(
+        "os.environ", {"CV_BIND_HOST": "127.0.0.2", "CV_PORT": "8001"}, clear=True
+    ), patch("uvicorn.run") as run:
+        runpy.run_path(
+            str(ROOT / "docker_assets/backend_start.py"), run_name="__main__"
+        )
+    assert run.call_args.kwargs["host"] == "127.0.0.2"
+    assert run.call_args.kwargs["port"] == 8001
+
+
+@pytest.mark.parametrize("kind", ["debian", "python-pkg"])
+@pytest.mark.parametrize("fixed", ["", "1.1"])
+def test_patchable_high_stops_promotion(kind, fixed, tmp_path, monkeypatch):
+    report = [
+        {"Class": "os-pkgs", "Type": "debian"},
+        {"Type": "python-pkg"},
+    ]
+    report[int(kind == "python-pkg")]["Vulnerabilities"] = [
+        {
+            "VulnerabilityID": "sample",
+            "PkgName": "sample",
+            "InstalledVersion": "1",
+            "Severity": "HIGH",
+            "FixedVersion": fixed,
+        }
+    ]
+    output = tmp_path / "summary"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(output))
+    monkeypatch.setattr(sys, "argv", ["scan_summary.py", "--image", IMAGE, "--summary"])
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps({"Results": report})))
+    main = runpy.run_path(str(SCAN))["main"]
+    if fixed:
+        with pytest.raises(SystemExit, match="blocked"):
+            main()
+        assert "Update to 1.1" in output.read_text()
+    else:
+        main()
+        assert "1 without a listed fix" in output.read_text()
+    assert "High 1" in output.read_text()
+
+
+@pytest.mark.parametrize("failure", [False, True])
+def test_metadata_exception_requires_both_checks(monkeypatch, failure):
+    scan = runpy.run_path(str(SCAN))
+    kind, advisory, package, version = scan["PIP_COPY"]
+    report = [
+        {"Class": "os-pkgs"},
+        {
+            "Type": kind,
+            "Vulnerabilities": [
+                {
+                    "VulnerabilityID": advisory,
+                    "PkgName": package,
+                    "InstalledVersion": version,
+                    "Severity": "HIGH",
+                    "FixedVersion": "78.1.1",
+                }
+            ],
+        },
+    ]
+    monkeypatch.setattr(sys, "argv", ["scan_summary.py", "--image", IMAGE])
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps({"Results": report})))
+    with patch(
+        "subprocess.run", side_effect=[None, OSError() if failure else None]
+    ) as run:
+        if failure:
+            with pytest.raises(SystemExit, match="blocked"):
+                scan["main"]()
+        else:
+            scan["main"]()
+    assert run.call_count == 2

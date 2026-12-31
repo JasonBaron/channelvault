@@ -664,3 +664,118 @@ def test_preview_uses_draft_scan_depth_only_for_read_only_preview():
             with pytest.raises(p.InputError):
                 policy_api.preview(book, dict(data, depths=invalid))
         assert doc["channel_overwrites"] == {key: 7, shorts: 8}
+
+
+@pytest.fixture
+def policy_request():
+    factory = APIRequestFactory()
+    view = policy_api.PolicyView.as_view()
+
+    def request(method="post", **data):
+        req = getattr(factory, method)("/", data, format="json")
+        force_authenticate(req, user=MagicMock(is_staff=True))
+        return view(req)
+
+    return request
+
+
+def test_policy_api_rejects_missing_channel_and_stale_edits(policy_request):
+    change = dict(
+        action="assign",
+        revision=0,
+        channel=CID,
+        profile="gaming",
+        comment_limit=20,
+        overrides={"saved_limit": 5},
+    )
+    with patch.object(policy_api, "ElasticWrap") as es:
+        read = es.return_value.get
+        read.return_value = ({"_source": {"channel_id": OTHER}}, 200)
+        assert policy_request(**change).status_code == 400
+        assert p.read_book()["revision"] == 0
+        read.return_value = ({"_source": {"channel_id": CID}}, 200)
+        saved = policy_request(**change)
+        assert saved.status_code == 200
+        assert saved.data["comment_limits"] == {CID: 20}
+        change["comment_limit"] = 0
+        assert policy_request(**change).status_code == 409
+    assert p.read_book()["comment_limits"] == {CID: 20}
+    assert policy_request(action="unknown", revision=1).status_code == 400
+    assert p.read_book()["revision"] == 1
+
+
+def test_bulk_archive_is_atomic_if_a_channel_disappears(policy_request):
+    channels = [{"channel_id": CID, "channel_name": "Channel"}]
+    with patch.object(policy_api, "get_channels", return_value=channels):
+        available = policy_request("get", channels="1")
+        assert available.data["channels"] == channels
+        change = dict(action="bulk_archive", archive=True, revision=0)
+        bad = policy_request(channels=[CID, OTHER], **change)
+        assert bad.status_code == 400
+        assert p.read_book()["links"] == {}
+        saved = policy_request(channels=[CID], **change)
+        assert saved.status_code == 200
+        assert p.archived(p.read_book(), CID)
+
+
+def test_exclusion_paging_and_restoration_are_scoped(policy_request):
+    model = policy_api.admission.VideoExclusion
+    model.objects.bulk_create(
+        [model(channel_id=CID, video_id=f"clip-{n}") for n in range(51)]
+    )
+    model.objects.create(channel_id=OTHER, video_id="other")
+    model.objects.create(provider="local", channel_id=CID, video_id="local")
+    query = dict(channel=CID, exclusions="1")
+    first = policy_request("get", **query)
+    assert first["Cache-Control"] == "private, no-store"
+    assert first.data["more"]
+    rows = first.data["rows"]
+    assert len(rows) == 50
+    second = policy_request("get", before=rows[-1]["id"], **query)
+    assert not second.data["more"]
+    assert len(second.data["rows"]) == 1
+    combined = rows + second.data["rows"]
+    assert {r["video_id"] for r in combined} == {
+        f"clip-{n}" for n in range(51)
+    }
+    assert policy_request("get", before="-1", **query).status_code == 400
+    restore = dict(action="restore", id=rows[0]["id"])
+    assert policy_request(video_id="other", **restore).status_code == 400
+    expected = rows[0]["video_id"]
+    assert policy_request(video_id=expected, **restore).data == {
+        "restored": expected
+    }
+    assert policy_request(video_id=expected, **restore).status_code == 400
+    assert model.objects.count() == 52
+
+
+def test_newest_queue_rechecks_exclusions_and_policy_revision(policy_request):
+    ids = ["a" * 11, "b" * 11, "c" * 11]
+    rows = [{"id": vid, "reason": "New"} for vid in ids]
+    rows.append({"id": "saved", "reason": "Saved"})
+    with patch.object(policy_api, "preview", return_value=rows):
+        response = policy_request(action="newest", channel=CID, count=4)
+    selection = dict(action="queue_newest", token=response.data["token"])
+    with (
+        patch.object(policy_api, "get_channel"),
+        patch("task.tasks.extrac_dl.delay") as enqueue,
+    ):
+        enqueue.return_value.id = "job"
+        for invalid in ([], ["saved"], [ids[0], ids[0]]):
+            assert policy_request(ids=invalid, **selection).status_code == 400
+        policy_api.admission.VideoExclusion.objects.create(
+            channel_id=CID, video_id=ids[1]
+        )
+        assert policy_request(ids=ids, **selection).status_code == 400
+        enqueue.assert_not_called()
+        chosen = [ids[2], ids[0]]
+        assert policy_request(ids=chosen, **selection).data == {
+            "task_id": "job"
+        }
+        items = enqueue.call_args.args[0]
+        assert [item["url"] for item in items] == chosen[::-1]
+        assert all(item["expected_channel"] == CID for item in items)
+        assert enqueue.call_args.kwargs == {"auto_start": False}
+        assign()
+        assert policy_request(ids=chosen, **selection).status_code == 400
+        enqueue.assert_called_once()

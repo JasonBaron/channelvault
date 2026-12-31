@@ -4,15 +4,12 @@ Functionality:
 - load config variables into redis
 """
 
-from random import randint
-from time import sleep
+from copy import deepcopy
 from typing import Literal, TypedDict
 
-import requests
 from appsettings.src.snapshot import ElasticSnapshot
 from common.src.es_connect import ElasticWrap
 from common.src.ta_redis import RedisArchivist
-from django.conf import settings
 
 
 class SubscriptionsConfigType(TypedDict):
@@ -22,6 +19,8 @@ class SubscriptionsConfigType(TypedDict):
     live_channel_size: int
     shorts_channel_size: int
     playlist_size: int
+    playlist_refresh_hours: int | None
+    channel_playlist_refresh_hours: int | None
     auto_start: bool
     extract_flat: bool
 
@@ -55,6 +54,7 @@ class ApplicationConfigType(TypedDict):
 
     enable_snapshot: bool
     enable_cast: bool
+    update_channel: str
 
 
 class AppConfigType(TypedDict):
@@ -63,6 +63,10 @@ class AppConfigType(TypedDict):
     subscriptions: SubscriptionsConfigType
     downloads: DownloadsConfigType
     application: ApplicationConfigType
+
+
+class SettingsWriteError(RuntimeError):
+    """A settings update was not acknowledged by the index."""
 
 
 class AppConfig:
@@ -76,8 +80,10 @@ class AppConfig:
             "live_channel_size": 50,
             "shorts_channel_size": 50,
             "playlist_size": 50,
+            "playlist_refresh_hours": None,
+            "channel_playlist_refresh_hours": None,
             "auto_start": False,
-            "extract_flat": False,
+            "extract_flat": True,
         },
         "downloads": {
             "limit_speed": None,
@@ -103,6 +109,7 @@ class AppConfig:
         "application": {
             "enable_snapshot": True,
             "enable_cast": False,
+            "update_channel": "auto",
         },
     }
 
@@ -119,7 +126,7 @@ class AppConfig:
 
     def update_config(self, data: dict) -> AppConfigType:
         """update single config value"""
-        new_config = self.config.copy()
+        new_config = deepcopy(self.config)
         for key, value in data.items():
             if (
                 isinstance(value, dict)
@@ -130,14 +137,17 @@ class AppConfig:
             else:
                 new_config[key] = value
 
-        response, status_code = ElasticWrap(self.ES_PATH).post(new_config)
-        if not status_code == 200:
-            print(response)
-
-        self.config = new_config
+        self._save(new_config)
         self.post_process_updated(data)
 
         return new_config
+
+    def _save(self, document):
+        # Index errors can echo the submitted settings. Never log the body.
+        _, status = ElasticWrap(self.ES_PATH).post(document, print_error=False)
+        if status not in (200, 201):
+            raise SettingsWriteError("Could not save application settings.")
+        self.config = document
 
     def post_process_updated(self, data: dict) -> None:
         """apply hooks for some config keys"""
@@ -163,7 +173,9 @@ class AppConfig:
 
     def sync_defaults(self):
         """sync defaults at startup, needs to be called with __new__"""
-        return ElasticWrap(self.ES_PATH).post(self.CONFIG_DEFAULTS)
+        return ElasticWrap(self.ES_PATH).post(
+            self.CONFIG_DEFAULTS, print_error=False
+        )
 
     def add_new_defaults(self) -> list[str]:
         """add new default config values to ES, called at startup"""
@@ -187,11 +199,12 @@ class AppConfig:
     def clear_old_keys(self) -> list[str]:
         """clear old unused keys"""
         cleared = []
-        for key in list(self.config.keys()):
+        new_config = deepcopy(self.config)
+        for key in list(new_config):
             if key not in self.CONFIG_DEFAULTS:
                 # complete key removed
-                value = self.config.pop(key)
-                cleared.append(str({key: value}))
+                del new_config[key]
+                cleared.append(key)
                 continue
 
             expected_keys = set(
@@ -200,92 +213,12 @@ class AppConfig:
             is_keys = set(list(self.config[key].keys()))
 
             for to_delete in is_keys - expected_keys:
-                self.config[key].pop(to_delete)
+                new_config[key].pop(to_delete)
                 cleared.append(f"{key}.{to_delete}")
 
         if not cleared:
             return []
 
-        response, status_code = ElasticWrap(self.ES_PATH).post(self.config)
-        if not status_code == 200:
-            print(response)
+        self._save(new_config)
 
         return cleared
-
-
-class ReleaseVersion:
-    """compare local version with remote version"""
-
-    REMOTE_URL = "https://www.tubearchivist.com/api/release/latest/"
-    NEW_KEY = "versioncheck:new"
-
-    def __init__(self) -> None:
-        self.local_version: str = settings.TA_VERSION
-        self.is_unstable: bool = settings.TA_VERSION.endswith("-unstable")
-        self.remote_version: str = ""
-        self.is_breaking: bool = False
-
-    def check(self) -> None:
-        """check version"""
-        print(f"[{self.local_version}]: look for updates")
-        self.get_remote_version()
-        new_version = self._has_update()
-        if new_version:
-            message = {
-                "status": True,
-                "version": new_version,
-                "is_breaking": self.is_breaking,
-            }
-            RedisArchivist().set_message(self.NEW_KEY, message)
-            print(f"[{self.local_version}]: found new version {new_version}")
-
-    def get_local_version(self) -> str:
-        """read version from local"""
-        return self.local_version
-
-    def get_remote_version(self) -> None:
-        """read version from remote"""
-        sleep(randint(0, 60))
-        response = requests.get(
-            self.REMOTE_URL, timeout=20, headers=settings.TA_USERAGENT
-        ).json()
-        self.remote_version = response["release_version"]
-        self.is_breaking = response["breaking_changes"]
-
-    def _has_update(self) -> str | bool:
-        """check if there is an update"""
-        remote_parsed = self._parse_version(self.remote_version)
-        local_parsed = self._parse_version(self.local_version)
-        if remote_parsed > local_parsed:
-            return self.remote_version
-
-        if self.is_unstable and local_parsed == remote_parsed:
-            return self.remote_version
-
-        return False
-
-    @staticmethod
-    def _parse_version(version) -> tuple[int, ...]:
-        """return version parts"""
-        clean = version.rstrip("-unstable").lstrip("v")
-        return tuple((int(i) for i in clean.split(".")))
-
-    def is_updated(self) -> str | bool:
-        """check if update happened in the mean time"""
-        message = self.get_update()
-        if not message:
-            return False
-
-        local_parsed = self._parse_version(self.local_version)
-        message_parsed = self._parse_version(message.get("version"))
-
-        if local_parsed >= message_parsed:
-            RedisArchivist().del_message(self.NEW_KEY)
-            return settings.TA_VERSION
-
-        return False
-
-    def get_update(self) -> dict | None:
-        """return new version dict if available"""
-        message = RedisArchivist().get_message_dict(self.NEW_KEY)
-        return message or None

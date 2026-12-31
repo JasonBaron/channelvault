@@ -6,7 +6,7 @@ import os
 import re
 import subprocess
 import sys
-from collections import Counter
+from collections import Counter, defaultdict
 from pathlib import Path
 
 PIP_COPY = ("python-pkg", "CVE-2025-47273", "setuptools", "70.3.0")
@@ -97,6 +97,43 @@ def compare(rows, previous):
     )
 
 
+def review_table(rows, verified):
+    """Keep raw counts while grouping packages that need the same review."""
+    groups = defaultdict(list)
+    advisories = set()
+    for key, level, fixed in rows:
+        if level not in ("CRITICAL", "HIGH"):
+            continue
+        ecosystem, advisory, package, version = key
+        advisories.add(advisory)
+        action = "No listed fix"
+        if fixed:
+            action = f"Update to {fixed}"
+        if verified and key == PIP_COPY and level == "HIGH":
+            action = "Affected module absent in both probes"
+        groups[level, advisory, ecosystem, action].append(f"{package}@{version}")
+    if not groups:
+        return []
+
+    def cell(value):
+        # Package metadata must not inject markup or additional rows.
+        return "`" + re.sub(r"[^a-zA-Z0-9@.,: +_~/=-]", "?", value) + "`"
+
+    lines = [
+        "",
+        f"Distinct Critical and High advisories: {len(advisories)}",
+        "",
+        "Severity | Advisory | Source | Packages | Disposition",
+        "--- | --- | --- | --- | ---",
+    ]
+    for (level, advisory, source, action), packages in sorted(groups.items()):
+        names = ", ".join(cell(item) for item in sorted(set(packages)))
+        lines.append(
+            f"{level} | {cell(advisory)} | {cell(source)} | {names} | {cell(action)}"
+        )
+    return lines
+
+
 def main():
     parser = argparse.ArgumentParser(description="Read Trivy JSON from stdin.")
     parser.add_argument("--image", type=image_id, required=True)
@@ -120,7 +157,8 @@ def main():
         compare(rows, args.previous),
         "",
     ]
-    blocked = bool(counts["CRITICAL"])
+    verified = False
+    blocked = bool(counts["CRITICAL"] or available)
     if len(checked) > 1:
         blocked = True
         lines.append("**Blocked.** Multiple setuptools matches require review.")
@@ -133,6 +171,7 @@ def main():
                 "**Blocked.** Could not verify CVE-2025-47273 in both Python environments."
             )
         else:
+            verified = True
             lines.append(
                 f"High findings with affected code absent in both checks: {len(checked)}. "
                 "CVE-2025-47273 is listed by pip for bundled pkg_resources. "
@@ -145,12 +184,15 @@ def main():
             f"{missing} without a listed fix. Raw findings retained.",
         ]
     )
+    lines.extend(review_table(rows, verified))
     if counts["CRITICAL"]:
         lines.append("**Blocked.** Critical findings require review.")
+    if available:
+        lines.append("**Blocked.** Update High findings with a listed fix.")
     if not args.summary:
         for key, level, fixed in rows:
             if level == "CRITICAL" or (
-                level == "HIGH" and fixed and (key != PIP_COPY or blocked)
+                level == "HIGH" and fixed and (key != PIP_COPY or not verified)
             ):
                 print(level, *key[1:], fixed or "no fix listed")
     summary = "\n".join(lines) + "\n"

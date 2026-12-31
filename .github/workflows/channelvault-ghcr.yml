@@ -45,6 +45,10 @@ jobs:
   publish:
     if: github.repository == 'JasonBaron/channelvault'
     needs: test-settings
+    outputs:
+      channel: ${{ steps.version.outputs.channel }}
+      build: ${{ steps.version.outputs.build }}
+      digest: ${{ steps.publish.outputs.digest }}
     permissions:
       contents: read
       packages: write
@@ -134,6 +138,7 @@ jobs:
           push: false
           build-args: |
             CHANNELVAULT_BUILD=${{ steps.version.outputs.build }}
+            CHANNELVAULT_CHANNEL=${{ steps.version.outputs.channel }}
           tags: channelvault-scan:local
           labels: |
             org.opencontainers.image.title=ChannelVault
@@ -237,36 +242,167 @@ jobs:
           [[ "$SCAN_ID" =~ ^sha256:[a-f0-9]{64}$ ]]
           docker tag "$SCAN_ID" "$IMAGE:$BUILD_ID"
           docker push --platform linux/amd64 "$IMAGE:$BUILD_ID"
-          digest=$(docker buildx imagetools inspect "$IMAGE:$BUILD_ID" --format '{{.Manifest.Digest}}')
-          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
-          docker buildx imagetools inspect "$IMAGE@$digest" --raw |
-            jq -e --arg id "$CONFIG_ID" '.config.digest == $id' >/dev/null
+          # Read the bytes directly. Formatted inspect also fetches the
+          # config blob, which can lag behind a successful manifest push.
+          manifest=$(mktemp)
+          trap 'rm -f "$manifest"' EXIT
+          verified=false
+          for delay in 0 3 6 12 24 48; do
+            sleep "$delay"
+            if docker buildx imagetools inspect "$IMAGE:$BUILD_ID" --raw > "$manifest"; then
+              jq -e --arg id "$CONFIG_ID" '.config.digest == $id' "$manifest" >/dev/null
+              digest="sha256:$(sha256sum "$manifest" | cut -d' ' -f1)"
+              [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+              if docker buildx imagetools inspect "$IMAGE@$digest" --raw > "$manifest" &&
+                 [[ "sha256:$(sha256sum "$manifest" | cut -d' ' -f1)" == "$digest" ]]; then
+                verified=true
+                break
+              fi
+            fi
+            echo "::warning::Versioned image not yet verified" >&2
+          done
+          if [[ "$verified" != true ]]; then
+            echo "::error::Versioned image verification failed"
+            exit 1
+          fi
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
 
+  clean-install:
+    name: Verify a fresh install and restart
+    needs: publish
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Check out the pushed commit
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
       - name: Prepare the digest-pinned installer
-        if: github.ref == 'refs/heads/main'
         env:
-          DIGEST: ${{ steps.publish.outputs.digest }}
+          DIGEST: ${{ needs.publish.outputs.digest }}
         run: bash tools/package-release.sh "$DIGEST" "$RUNNER_TEMP/channelvault-kit"
 
+      - name: Verify the packaged installer and recreate the application
+        env:
+          CV_SCAN_DIR: ${{ runner.temp }}/companions
+          DIGEST: ${{ needs.publish.outputs.digest }}
+        run: |
+          if (( $(sysctl -n vm.max_map_count) < 1048576 )); then
+            sudo sysctl -w vm.max_map_count=1048576
+          fi
+          bash tools/check-clean-install.sh "$RUNNER_TEMP/channelvault-kit" "$DIGEST" "$GITHUB_SHA"
+
+      - name: Start and recreate the two-file quick start on the same digest
+        env:
+          CV_TEST_QUICKSTART: "1"
+          DIGEST: ${{ needs.publish.outputs.digest }}
+        run: bash tools/check-clean-install.sh quickstart "$DIGEST" "$GITHUB_SHA"
+
+      - name: Scan the installed Redis and Elasticsearch images
+        env:
+          TRIVY: aquasec/trivy@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/companions"
+          for service in archivist-redis archivist-es; do
+            image_id=$(cat "$root/$service.id")
+            [[ "$image_id" =~ ^sha256:[0-9a-f]{64}$ ]]
+            docker save --platform linux/amd64 -o "$root/$service.tar" "$image_id"
+            docker run --rm --platform linux/amd64 \
+              --mount "type=bind,src=$root/$service.tar,dst=/image.tar,readonly" \
+              "$TRIVY" image --input /image.tar --scanners vuln --no-progress \
+              --timeout 8m --format json > "$root/$service.json"
+          done
+          cd "$root"
+          python3 "$GITHUB_WORKSPACE/.github/scan_companions.py" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Preserve companion scan evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: companion-scans-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/companions/*.id
+            ${{ runner.temp }}/companions/*.json
+          if-no-files-found: warn
+          retention-days: 30
+
       - name: Save installer for release review
-        if: github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: installer-${{ steps.version.outputs.build }}
+          name: installer-${{ needs.publish.outputs.build }}
           path: |
             ${{ runner.temp }}/channelvault-kit/channelvault-install.tar.gz
             ${{ runner.temp }}/channelvault-kit/SHA256SUMS
           if-no-files-found: error
 
-      - name: Promote the scanned digest to the selected channel
+  recovery:
+    name: Upgrade, restore, interrupt and roll back (${{ matrix.queue }})
+    strategy:
+      fail-fast: false
+      matrix:
+        queue: [manual, scheduled]
+    needs: publish
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Exercise the exact published digest on disposable storage
         env:
-          CHANNEL: ${{ steps.version.outputs.channel }}
-          DIGEST: ${{ steps.publish.outputs.digest }}
+          # Verified main 476377a1. Advance after qualifying the next release.
+          BASELINE: ghcr.io/jasonbaron/channelvault@sha256:a947c98b8f22411143eb8b7ac01277cd5b3ea76c602b625057ad892f6fc1c1ff
+          DIGEST: ${{ needs.publish.outputs.digest }}
+          QUEUE_MODE: ${{ matrix.queue }}
+        run: |
+          args=()
+          if [[ "$QUEUE_MODE" == scheduled ]]; then
+            args+=(--scheduled)
+          fi
+          python3 -u tools/release_drill.py "$BASELINE" "$IMAGE@$DIGEST" \
+            --candidate-revision "$GITHUB_SHA" "${args[@]}"
+
+  promote:
+    needs: [publish, clean-install, recovery]
+    if: >-
+      !cancelled() && needs.publish.result == 'success' &&
+      ((needs.clean-install.result == 'success' && needs.recovery.result == 'success') ||
+       (startsWith(github.ref, 'refs/heads/codex/') &&
+        needs.clean-install.result == 'skipped' && needs.recovery.result == 'skipped'))
+    permissions:
+      contents: read
+      packages: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Sign in to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Promote the scanned digest to the selected channel
+        id: promote
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ needs.publish.outputs.channel }}
+          DIGEST: ${{ needs.publish.outputs.digest }}
         run: |
           set -euo pipefail
+          tags=("$CHANNEL")
           case "$GITHUB_REF:$CHANNEL" in
-            refs/heads/main:main|refs/heads/develop:develop|refs/heads/codex/sidebar-layouts:sidebar) ;;
+            refs/heads/main:main) tags+=(latest) ;;
+            refs/heads/develop:develop) tags+=(nightly) ;;
+            refs/heads/codex/sidebar-layouts:sidebar) ;;
             refs/heads/codex/phase1-playback:phase1) ;;
             refs/heads/codex/phase2-previews:phase2) ;;
             refs/heads/codex/gpu-compatibility:gpu) ;;
@@ -275,22 +411,48 @@ jobs:
             refs/heads/codex/youtube-verification:verification) ;;
             *) echo "::error::Unexpected image channel"; exit 1 ;;
           esac
-          docker buildx imagetools create --prefer-index=false --tag "$IMAGE:$CHANNEL" "$IMAGE@$DIGEST"
-          published=$(docker buildx imagetools inspect "$IMAGE:$CHANNEL" --format '{{.Manifest.Digest}}')
-          test "$published" = "$DIGEST"
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          for tag in "${tags[@]}"; do
+            pushed=false
+            published=""
+            for delay in 0 3 6 12 24 48; do
+              sleep "$delay"
+              # An older run must never retry a write after its branch moves.
+              head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/${GITHUB_REF#refs/}" --jq .object.sha)
+              test "$head" = "$GITHUB_SHA"
+              if [[ "$pushed" == false ]]; then
+                if ! docker buildx imagetools create --prefer-index=false --tag "$IMAGE:$tag" "$IMAGE@$DIGEST"; then
+                  echo "::warning::Could not publish $tag" >&2
+                  continue
+                fi
+                pushed=true
+              fi
+              # Retry reads without rewriting a successfully pushed tag.
+              if hash=$(docker buildx imagetools inspect "$IMAGE:$tag" --raw | sha256sum); then
+                published="sha256:${hash%% *}"
+                if [[ "$published" == "$DIGEST" ]]; then break; fi
+              fi
+              echo "::warning::Waiting for $tag to resolve to $DIGEST" >&2
+            done
+            if [[ "$published" != "$DIGEST" ]]; then
+              echo "::error::Could not verify $tag at $DIGEST" >&2
+              exit 1
+            fi
+          done
+          echo "tags=${tags[*]}" >> "$GITHUB_OUTPUT"
 
       - name: Record the published image
         env:
-          BUILD_ID: ${{ steps.version.outputs.build }}
-          CHANNEL: ${{ steps.version.outputs.channel }}
-          DIGEST: ${{ steps.publish.outputs.digest }}
+          BUILD_ID: ${{ needs.publish.outputs.build }}
+          TAGS: ${{ steps.promote.outputs.tags }}
+          DIGEST: ${{ needs.publish.outputs.digest }}
         run: |
           {
             echo "### ChannelVault $BUILD_ID"
             echo
             echo "Commit $GITHUB_SHA on linux/amd64"
             echo
-            echo "    $IMAGE:$CHANNEL"
+            for tag in $TAGS; do echo "    $IMAGE:$tag"; done
             echo "    $IMAGE:$BUILD_ID"
             echo "    $IMAGE@$DIGEST"
           } >> "$GITHUB_STEP_SUMMARY"

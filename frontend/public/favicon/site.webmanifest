@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "ChannelVault",
+  "name": "ChannelVault by JeTreL Labs",
   "short_name": "ChannelVault",
-  "description": "A self-hosted media harvester and library.",
+  "description": "A self-hosted video archive and player.",
   "icons": [
     {
       "src": "/img/channelvault.svg",

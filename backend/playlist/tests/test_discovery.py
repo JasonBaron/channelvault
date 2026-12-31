@@ -27,20 +27,22 @@ def test_no_saved_members(background):
     with (
         patch.object(playlist, "build_json"),
         patch.object(playlist, "upload_to_es") as save,
-        patch.object(playlist, "add_vids_to_playlist") as add,
-        patch.object(playlist, "remove_vids_from_playlist"),
+        patch.object(playlist, "sync_video_memberships") as sync,
         patch.object(playlist, "get_playlist_art"),
     ):
         assert playlist.update_playlist(skip_on_empty=background)
         assert save.call_count == (0 if background else 1)
-        add.assert_not_called()
+        if background:
+            sync.assert_not_called()
+        else:
+            sync.assert_called_once_with(set())
         assert not playlist.json_data["playlist_subscribed"]
 
 
 def test_manual_discovery_uses_full_catalog():
     channel = object.__new__(YoutubeChannel)
     with patch("playlist.src.index.YoutubePlaylist") as playlist:
-        channel._index_single_playlist(("PLsample", "Testing"))
+        channel._index_single_playlist("PLsample")
         playlist.return_value.update_playlist.assert_called_once_with()
 
 
@@ -58,11 +60,11 @@ def test_discover_without_changing_settings(admin):
 
     with (
         patch.object(ChannelApiView, "get_document", load),
-        patch("channel.views.index_channel_playlists.delay") as launch,
+        patch("channel.views.request_discovery") as launch,
         patch("channel.views.channel_overwrites") as edit,
         patch("channel.views.YoutubeChannel") as channel,
     ):
-        launch.return_value.id = "demo"
+        launch.return_value = "demo"
         response = ChannelApiView.as_view()(req, channel_id=CID)
         edit.assert_not_called()
         channel.assert_not_called()
@@ -74,3 +76,27 @@ def test_discover_without_changing_settings(admin):
         else:
             assert response.status_code == 403
             launch.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "failure", ["sync_video_memberships", "get_playlist_art"]
+)
+def test_failed_refresh_does_not_publish_fresh_timestamp(failure):
+    playlist = object.__new__(YoutubePlaylist)
+    playlist.json_data = {
+        "playlist_entries": [{"youtube_id": "item", "downloaded": True}],
+        "playlist_last_refresh": 123456,
+    }
+    with (
+        patch.object(playlist, "build_json"),
+        patch.object(playlist, "upload_to_es") as save,
+        patch.object(playlist, "sync_video_memberships"),
+        patch.object(playlist, "get_playlist_art"),
+    ):
+        method = getattr(playlist, failure)
+        method.side_effect = [RuntimeError("interrupted"), None]
+        with pytest.raises(RuntimeError):
+            playlist.update_playlist(skip_on_empty=True)
+        save.assert_not_called()
+        assert playlist.update_playlist(skip_on_empty=True)
+        save.assert_called_once_with()

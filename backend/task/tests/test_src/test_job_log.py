@@ -193,7 +193,13 @@ def test_backup_stages(tmp_path):
         patch("appsettings.src.backup.IndexPaginate") as pager,
     ):
         backup.task = MagicMock()
-        pager.return_value.get_results.return_value = [{}]
+
+        def export_page():
+            docs = [{"_id": "new", "_index": "ta_video_v1", "_source": {}}]
+            pager.call_args.kwargs["callback"](docs, "ta_video").run()
+            return docs
+
+        pager.return_value.get_results.side_effect = export_page
         backup.backup_all_indexes()
     assert [c.args[1] for c in capture.call_args_list] == [
         "export",
@@ -205,7 +211,10 @@ def test_backup_stages(tmp_path):
     path = tmp_path / "backup" / archive["filename"]
     assert archive["size"] == path.stat().st_size
     with ZipFile(path) as zip_file:
-        assert zip_file.namelist() == ["es_video_1.json"]
+        [member] = zip_file.namelist()
+        assert member.startswith("es_video-") and member.endswith("-0.json")
+        assert b'"_id": "new"' in zip_file.read(member)
+    assert (tmp_path / "backup/es_video_1.json").read_text() == "test"
 
 
 def test_pacing():
@@ -328,3 +337,47 @@ def test_handled_download_failure_is_not_reported_as_saved():
         "level": "error",
         "messages": ["Video not saved · Private video"],
     }
+
+
+@patch.object(log, "connection")
+def test_live_video_count_does_not_displace_source_events(connection):
+    pipe = connection.return_value.pipeline.return_value
+    key = log.ROOT + "run:demo"
+    log.record_id(
+        "demo",
+        "update_subscribed",
+        "metadata",
+        current=43,
+        total=100,
+        flat=True,
+    )
+    data = pipe.hset.call_args.kwargs["mapping"]
+    assert (data["video"], data["video_total"], data["scan_mode"]) == (
+        43,
+        100,
+        "Fast add",
+    )
+    assert "percent" not in data and "detail" not in data
+    pipe.rpush.assert_not_called()
+    log.record_id(
+        "demo",
+        "update_subscribed",
+        "scan_backoff",
+        seconds=32,
+        current=1,
+        total=3,
+    )
+    pipe.hincrby.assert_any_call(key, "retry", 1)
+    data = pipe.hset.call_args.kwargs["mapping"]
+    assert data["retry_at"] == data["updated"] + 32
+    assert "percent" not in data and "detail" not in data
+    log.record_id("demo", "update_subscribed", "scanned", current=9, total=128)
+    assert pipe.hset.call_args.kwargs["mapping"]["video"] == ""
+    log.record_id("demo", "update_subscribed", "scan_aborted", seconds=600)
+    pipe.hincrby.assert_any_call(key, "issues", 1)
+    assert "600s" in pipe.hset.call_args.args[-1]
+
+
+def test_source_labels_are_allowlisted():
+    assert log.event("scan", tab="streams")["tab"] == "Streams"
+    assert "private" not in str(log.event("scan", tab="private"))

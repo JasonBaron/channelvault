@@ -12,7 +12,7 @@ For each secret, choose a value or a mounted UTF-8 file with the same name plus 
 | `CV_PLEX_TOKEN_FILE` | Plex viewer token. See [Plex setup](plex.md). |
 | `CV_YOUTUBE_COOKIES_FILE` | Netscape cookie file. Locks editing and prevents refreshed cookies from being written back. |
 | `CV_MEMBERSHIP_TOKEN_FILE` | Locks the membership credential in Settings. |
-| `TA_PASSWORD_FILE`, `ELASTIC_PASSWORD_FILE`, `TA_LDAP_BIND_PASSWORD_FILE`, `REDIS_CON_FILE` | App-side service settings. Configure each backing service separately. Changing a source does not rotate an account password. |
+| `CV_PASSWORD_FILE`, `ELASTIC_PASSWORD_FILE`, `CV_LDAP_BIND_PASSWORD_FILE`, `REDIS_CON_FILE` | App-side service settings. [Original names](install.md#existing-settings-and-custom-stacks) also work. Configure each backing service separately. Changing a source does not rotate an account password. |
 
 An override leaves any existing stored entry in place. Removing the override can reactivate it. Settings reports membership status and uses opaque notification destination IDs for deletion. Clients that previously retrieved the token or full destination URLs need to use those responses instead. Personal REST API token management is separate.
 

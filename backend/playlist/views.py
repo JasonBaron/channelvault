@@ -230,7 +230,8 @@ class PlaylistCustomApiView(ApiBaseView):
                 ErrorResponseSerializer(), description="bad request"
             ),
             404: OpenApiResponse(
-                ErrorResponseSerializer(), description="playlist not found"
+                ErrorResponseSerializer(),
+                description="playlist or entry not found",
             ),
         },
     )
@@ -265,7 +266,11 @@ class PlaylistCustomApiView(ApiBaseView):
                 return Response(error.data, status=400)
         else:
             hide = UserConfig(request.user.id).get_value("hide_watched")
-            playlist.move_video(video_id, action, hide_watched=hide)
+            if not playlist.move_video(video_id, action, hide_watched=hide):
+                error = ErrorResponseSerializer(
+                    {"error": "playlist entry not found"}
+                )
+                return Response(error.data, status=404)
 
         response_serializer = PlaylistSerializer(playlist.json_data)
 

@@ -7,16 +7,16 @@ functionality:
 """
 
 import os
-import shutil
 from datetime import datetime
 from time import monotonic
 
 from appsettings.src.config import AppConfig
 from channel.src import admission, policies
 from channel.src.index import YoutubeChannel
+from common.src.archive import archive_file
 from common.src.env_settings import EnvironmentSettings
 from common.src.es_connect import ElasticWrap, IndexPaginate
-from common.src.file_paths import video_path
+from common.src.file_paths import child_path, indexed_video, video_path
 from common.src.helper import (
     get_channel_overwrites,
     get_playlists,
@@ -31,6 +31,7 @@ from download.src.queue import PendingList
 from download.src.queue_interact import PendingInteract
 from download.src.yt_dlp_base import YtWrap
 from playlist.src.index import YoutubePlaylist
+from playlist.src.refresh import due_ids
 from task.src.download_window import download_window
 from task.src.job_log import record
 from video.src.comments import CommentList
@@ -63,6 +64,7 @@ class VideoDownloader(DownloaderBase):
     immediate = None
     interrupted_id = None
     recovering = False
+    resume_candidate = None
 
     def __init__(self, task=False):
         super().__init__(task)
@@ -125,6 +127,12 @@ class VideoDownloader(DownloaderBase):
         if self.immediate:
             if video := self.immediate.take(video_data["youtube_id"]):
                 return 0, self.run_followup(video), 0
+        if self.resume_candidate == video_data["youtube_id"]:
+            self.resume_candidate = None
+            if self._already_archived(video_data):
+                self._delete_from_pending(video_data["youtube_id"])
+                record(self.task, "saved", item=video_data["youtube_id"])
+                return 1, 0, 0
         result = self._download(video_data, observed)
         if result is None:
             return 0, 0, 0
@@ -180,6 +188,8 @@ class VideoDownloader(DownloaderBase):
         if not path.is_file():
             return False
         result, status = ElasticWrap(f"ta_video/_doc/{vid}").get()
+        if status not in (200, 404):
+            raise RuntimeError("Unable to verify the archived video")
         video = result.get("_source", {})
         return (
             status == 200
@@ -245,6 +255,9 @@ class VideoDownloader(DownloaderBase):
             if not success:
                 if single:
                     self.task.request.cv_failure = self.failure
+                else:
+                    # Search can lag a queue write. Never spin on a failed ID.
+                    self.skipped_ids.add(youtube_id)
                 attempt.finish(reason=self.failure)
                 record(self.task, "miss", item=youtube_id, reason=self.failure)
                 return False
@@ -266,6 +279,10 @@ class VideoDownloader(DownloaderBase):
             record(self.task, "saved", item=youtube_id)
         self._notify(video_data, "Saved to library", "saved")
         self._delete_from_pending(youtube_id)
+        if os.getenv("CV_PLEX_PUSH"):
+            from playlist.src.plex_push import queue_push
+
+            queue_push()
         return True
 
     def _window_closed(self, cid):
@@ -330,6 +347,14 @@ class VideoDownloader(DownloaderBase):
         self.rotating = order["enabled"]
         state = scheduled.read()
         self.order_revision = state["revision"]
+        if self.resume_candidate:
+            # Preserve the partial transfer only if it is still eligible.
+            match = channel_order.pick(
+                query, [{"ids": {"values": [self.resume_candidate]}}], []
+            )
+            if match:
+                return match
+            self.resume_candidate = None
         return scheduled.next_item(query, order, state)
 
     def _progress_hook(self, response):
@@ -438,7 +463,7 @@ class VideoDownloader(DownloaderBase):
         success, message = YtWrap(obs, self.config).download(youtube_id)
         if not success:
             self.failure = failure_reason(message)
-            self._handle_error(youtube_id, message)
+            self._handle_error(youtube_id, message, self.failure)
 
         if self.obs["writethumbnail"]:
             # webp files don't get cleaned up automatically
@@ -451,25 +476,21 @@ class VideoDownloader(DownloaderBase):
         return success
 
     @staticmethod
-    def _handle_error(youtube_id, message):
-        """store error message"""
-        data = {"doc": {"message": message}}
-        _, _ = ElasticWrap(f"ta_download/_update/{youtube_id}").post(data=data)
+    def _handle_error(youtube_id, message, reason):
+        """Hold access failures for an explicit retry after access changes."""
+        doc = {"message": message}
+        path = f"ta_download/_update/{youtube_id}"
+        if reason in ("Private video", "Membership required"):
+            doc = {"message": reason, "auto_start": False}
+            path += "?refresh=wait_for"
+        ElasticWrap(path).post(data={"doc": doc})
 
     def move_to_archive(self, vid_dict):
         """move downloaded video from cache to archive"""
-        # make folder
-        folder = os.path.join(
-            self.MEDIA_DIR, vid_dict["channel"]["channel_id"]
-        )
-        if not os.path.exists(folder):
-            os.makedirs(folder)
-
-        # move media file
-        media_file = vid_dict["youtube_id"] + ".mp4"
-        old_path = os.path.join(self.CACHE_DIR, "download", media_file)
-        new_path = os.path.join(self.MEDIA_DIR, vid_dict["media_url"])
-        shutil.move(old_path, new_path, copy_function=shutil.copyfile)
+        video_id = vid_dict["youtube_id"]
+        target = indexed_video(self.MEDIA_DIR, vid_dict, video_id)
+        source = child_path(self.CACHE_DIR, "download", target.name)
+        archive_file(source, target)
 
     @staticmethod
     def _delete_from_pending(youtube_id):
@@ -623,10 +644,10 @@ class DownloadPostProcess(DownloaderBase):
                 if not playlist.json_data:
                     raise ValueError("no json data extracted for playlist")
 
-            except ValueError as err:
+            except (ValueError, RuntimeError, OSError) as err:
                 message = [
                     f"{playlist_id}: skip failed playlist import",
-                    str(err),
+                    type(err).__name__,
                 ]
                 print(message)
                 if self.task:
@@ -653,18 +674,22 @@ class DownloadPostProcess(DownloaderBase):
             message = ["Post Processing Playlists", "Scanning for Playlists"]
             self.task.send_progress(message)
 
-        self._add_playlist_sub()
-        self._add_channel_playlists()
+        playlists = get_playlists(subscribed_only=True, source=["playlist_id"])
+        subscribed = [row["playlist_id"] for row in playlists]
+        queue = RedisQueue(self.PLAYLIST_QUEUE)
+        queue.add_list(due_ids(subscribed, self.config))
+        seen = set(subscribed)
+        # Persist each channel before fetching the next one.
+        for group in self._channel_playlists():
+            ids = [pid for pid in group if pid not in seen]
+            if ids:
+                queue.add_list(due_ids(ids, self.config))
+                seen.update(ids)
+        # Keep matching new downloads against cached playlists.
         self._add_video_playlists()
 
-    def _add_playlist_sub(self):
-        """add subscribed playlists to refresh"""
-        playlists = get_playlists(subscribed_only=True, source=["playlist_id"])
-        to_add = [i["playlist_id"] for i in playlists]
-        RedisQueue(self.PLAYLIST_QUEUE).add_list(to_add)
-
-    def _add_channel_playlists(self):
-        """add playlists from channels to refresh"""
+    def _channel_playlists(self):
+        """Discover new IDs even when existing lists are still fresh."""
         queue = RedisQueue(self.CHANNEL_QUEUE)
         while True:
             channel_id, _ = queue.get_next()
@@ -680,8 +705,7 @@ class DownloadPostProcess(DownloaderBase):
             overwrites = channel.get_overwrites()
             if overwrites.get("index_playlists"):
                 channel.get_all_playlists()
-                to_add = [i[0] for i in channel.all_playlists]
-                RedisQueue(self.PLAYLIST_QUEUE).add_list(to_add)
+                yield [item[0] for item in channel.all_playlists]
 
     def _add_video_playlists(self):
         """add other playlists for quick sync"""
@@ -712,8 +736,6 @@ class DownloadPostProcess(DownloaderBase):
                 print(f"{playlist_id}: skip failed playlist import")
                 continue
 
-            playlist.add_vids_to_playlist()
-            playlist.remove_vids_from_playlist()
             playlist.match_local()
 
             if not self.task:

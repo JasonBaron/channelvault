@@ -70,8 +70,9 @@ def test_partial_tab_hides_percent(tabs, bad):
         bad,
         (None, None),
     ]
-    with patch.object(cv, "excluded_ids", return_value=set()), patch.object(
-        cv, "lookup", return_value={}
+    with (
+        patch.object(cv, "excluded_ids", return_value=set()),
+        patch.object(cv, "lookup", return_value={}),
     ):
         snapshot = cv.scan(CHANNEL, MagicMock())
     assert snapshot["issues"] and snapshot["percent"] is None
@@ -105,8 +106,9 @@ def test_local_file_checks_and_exclusions(tabs, tmp_path, monkeypatch):
         (None, None),
         (None, None),
     ]
-    with patch.object(cv, "excluded_ids", return_value={IDS[6]}), patch.object(
-        cv, "lookup", side_effect=[files, queue]
+    with (
+        patch.object(cv, "excluded_ids", return_value={IDS[6]}),
+        patch.object(cv, "lookup", side_effect=[files, queue]),
     ):
         report = cv.scan(CHANNEL, MagicMock())
     assert report["counts"] == {
@@ -163,11 +165,12 @@ def test_admin_only(method):
 
 
 def test_one_background_job_for_repeat_clicks():
-    with patch.object(api, "get_channel", return_value=CHANNEL), patch.object(
-        api, "RedisArchivist"
-    ) as redis, patch.object(api, "TaskManager") as manager, patch.object(
-        api.channel_inventory, "apply_async"
-    ) as send:
+    with (
+        patch.object(api, "get_channel", return_value=CHANNEL),
+        patch.object(api, "RedisArchivist") as redis,
+        patch.object(api, "TaskManager") as manager,
+        patch.object(api.channel_inventory, "apply_async") as send,
+    ):
         conn = redis.return_value.conn
         conn.get.return_value = None
         view = api.CoverageView.as_view()
@@ -212,9 +215,10 @@ def test_running_and_interrupted_scans_keep_previous_result(
 ):
     monkeypatch.setattr(cv.EnvironmentSettings, "CACHE_DIR", str(tmp_path))
     cv.save(CID, {"job": "old", "rows": []})
-    with patch.object(cv, "current_job", return_value="new"), patch.object(
-        api, "TaskManager"
-    ) as manager:
+    with (
+        patch.object(cv, "current_job", return_value="new"),
+        patch.object(api, "TaskManager") as manager,
+    ):
         view = api.CoverageView.as_view()
         for status in ("PENDING", "FAILED"):
             manager.return_value.get_task.return_value = {"status": status}
@@ -227,12 +231,15 @@ def test_running_and_interrupted_scans_keep_previous_result(
 def test_background_scan_only_publishes_current_job(tmp_path, monkeypatch):
     monkeypatch.setattr(cv.EnvironmentSettings, "CACHE_DIR", str(tmp_path))
     task = api.channel_inventory
-    with patch("task.tasks.TaskManager"), patch(
-        "task.tasks.record"
-    ), patch.object(cv, "current_job", return_value="new"), patch.object(
-        cv,
-        "scan",
-        return_value={"issues": [], "counts": {}, "rows": [], "total": 0},
+    with (
+        patch("task.tasks.TaskManager"),
+        patch("task.tasks.record"),
+        patch.object(cv, "current_job", return_value="new"),
+        patch.object(
+            cv,
+            "scan",
+            return_value={"issues": [], "counts": {}, "rows": [], "total": 0},
+        ),
     ):
         for job in ["old", "new"]:
             task.push_request(id=job)
@@ -274,11 +281,14 @@ def test_live_watched_and_inventory_actions_stay_on_page():
         force_authenticate(req, user=user)
         return api.InventoryDownloadView.as_view()(req, channel_id=CID)
 
-    with patch.object(
-        cv, "report", return_value={"rows": rows}
-    ) as report, patch.object(
-        PlaylistMissingView, "availability", return_value={IDS[1]: "queued"}
-    ) as check:
+    with (
+        patch.object(cv, "report", return_value={"rows": rows}) as report,
+        patch.object(
+            PlaylistMissingView,
+            "availability",
+            return_value={IDS[1]: "queued"},
+        ) as check,
+    ):
         assert selected([IDS[1]], False).status_code == 403
         assert selected([IDS[0]]).status_code == 400
         assert selected([IDS[2]]).status_code == 400
@@ -286,3 +296,78 @@ def test_live_watched_and_inventory_actions_stay_on_page():
         assert selected([IDS[1]]).status_code == 204
         report.assert_called_with(CID, "unqueued", 2)
         check.assert_called_once_with([{"youtube_id": IDS[1]}])
+
+
+@pytest.mark.parametrize("page", ["0", "1000001", "one"])
+def test_invalid_inventory_page_does_not_load_or_queue(page):
+    with patch.object(cv, "report") as report:
+        for view, method in (
+            (api.InventoryDownloadView, "post"),
+            (api.CoverageView, "get"),
+        ):
+            req = request(method)
+            req.META["QUERY_STRING"] = f"page={page}"
+            response = view.as_view()(req, channel_id=CID)
+            assert response.status_code == 400
+        report.assert_not_called()
+
+
+def test_inventory_download_requires_current_availability():
+    from playlist.views import PlaylistMissingView
+
+    view = api.InventoryDownloadView.as_view()
+    snapshot = {
+        "rows": [
+            {"state": "queued", "id": IDS[1]},
+            {"state": "excluded", "id": IDS[2]},
+        ]
+    }
+    with (
+        patch.object(cv, "report", return_value=snapshot),
+        patch.object(
+            PlaylistMissingView, "single", side_effect=api.RequestException
+        ) as submit,
+    ):
+        assert view(request("post"), channel_id=CID).status_code == 400
+        req = request("post")
+        req.META["QUERY_STRING"] = "mode=now"
+        response = view(req, channel_id=CID, video_id=IDS[1])
+        assert response.status_code == 503
+        submit.assert_called_once_with([{"youtube_id": IDS[1]}], IDS[1], "now")
+
+
+def test_watch_state_is_unknown_when_catalog_is_offline():
+    snapshot = {"job": "old", "rows": [{"id": IDS[0], "state": "saved"}]}
+    with (
+        patch.object(cv, "report", return_value=snapshot),
+        patch.object(cv, "current_job", return_value=None),
+        patch.object(cv, "lookup", side_effect=RuntimeError) as lookup,
+    ):
+        req = request("get")
+        req.META["QUERY_STRING"] = "watch=1"
+        response = api.CoverageView.as_view()(req, channel_id=CID)
+        assert response.status_code == 200
+        assert "watched" not in response.data["snapshot"]["rows"][0]
+        api.add_watched([{"id": IDS[1], "state": "unqueued"}])
+        lookup.assert_called_once()
+
+
+def test_inventory_dispatch_failure_releases_reservation():
+    with (
+        patch.object(api, "get_channel", return_value=CHANNEL),
+        patch.object(api, "RedisArchivist") as redis,
+        patch.object(
+            api.channel_inventory,
+            "apply_async",
+            side_effect=OSError("offline"),
+        ) as send,
+    ):
+        conn = redis.return_value.conn
+        conn.get.return_value = None
+        view = api.CoverageView.as_view()
+        with pytest.raises(OSError, match="offline"):
+            view(request("post"), channel_id=CID)
+        conn.delete.assert_called_once_with(cv.job_key(CID))
+        conn.lock.side_effect = api.LockError()
+        assert view(request("post"), channel_id=CID).status_code == 409
+        send.assert_called_once()

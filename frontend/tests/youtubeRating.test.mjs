@@ -39,9 +39,9 @@ test('YouTube ratings require explicit authorization and an enabled client', asy
     return { status: result };
   };
   await loadIdentity();
-  await assert.rejects(sendRating(client, video, 'like'));
+  await assert.rejects(sendRating(client, video, 'like'), Error);
   enabled = true;
-  await assert.rejects(sendRating(client, video, 'like'));
+  await assert.rejects(sendRating(client, video, 'like'), Error);
   assert.equal(calls.length, 0);
   consent = true;
   for (const rating of ['like', 'dislike', 'none']) {
@@ -57,5 +57,30 @@ test('YouTube ratings require explicit authorization and an enabled client', asy
     assert.equal(opts.body, undefined);
   }
   result = 403;
-  await assert.rejects(sendRating(client, video, 'like'));
+  await assert.rejects(sendRating(client, video, 'like'), Error);
+});
+
+test('identity loader shares one request, reports failures and allows retries', async t => {
+  const tags = [];
+  const previous = { window: globalThis.window, document: globalThis.document };
+  t.after(() => {
+    for (const [name, value] of Object.entries(previous)) {
+      if (value === undefined) delete globalThis[name];
+      else globalThis[name] = value;
+    }
+  });
+  globalThis.window = {};
+  globalThis.document = { createElement: () => ({}), head: { appendChild: tag => tags.push(tag) } };
+  const first = loadIdentity();
+  assert.equal(loadIdentity(), first);
+  assert.equal(tags.length, 1);
+  tags[0].onerror();
+  await assert.rejects(first, /failed to load/);
+  const retry = loadIdentity();
+  tags[1].onload();
+  await assert.rejects(retry, /unavailable/);
+  const ready = loadIdentity();
+  window.google = { accounts: { oauth2: {} } };
+  tags[2].onload();
+  await ready;
 });

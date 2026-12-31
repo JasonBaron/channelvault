@@ -1,12 +1,11 @@
 #!/bin/bash
-# startup script inside the container for tubearchivist
+# ChannelVault container startup
 
 set -e
 
-if [[ -n "$DJANGO_DEBUG" ]]; then
-  LOGLEVEL="DEBUG"
-else
-  LOGLEVEL="INFO"
+# Bind the container interface by default. Compose controls host exposure.
+if [[ ! -v CV_BIND_HOST && ! -v TA_BIND_HOST ]]; then
+  export CV_BIND_HOST=0.0.0.0
 fi
 
 # stop on pending manual migration
@@ -14,10 +13,11 @@ python manage.py ta_stop_on_error
 
 # update yt-dlp if needed
 YTDLP_UPDATE_DIR=/tmp/ta-yt-dlp
-if [[ "${TA_AUTO_UPDATE_YTDLP,,}" =~ ^(release|nightly)$ ]]; then
+update_channel="${CV_AUTO_UPDATE_YTDLP-${TA_AUTO_UPDATE_YTDLP-}}"
+if [[ "${update_channel,,}" =~ ^(release|nightly)$ ]]; then
   echo "Updating yt-dlp..."
   preflag=""
-  if [[ "${TA_AUTO_UPDATE_YTDLP,,}" == "nightly" ]]; then
+  if [[ "${update_channel,,}" == "nightly" ]]; then
     preflag="--pre"
   fi
 
@@ -42,13 +42,4 @@ python manage.py ta_envcheck
 python manage.py ta_connection
 python manage.py ta_startup
 
-# start all tasks
-celery -A task.celery worker \
-    --loglevel=$LOGLEVEL \
-    --concurrency 4 \
-    --max-tasks-per-child 5 \
-    --max-memory-per-child 150000 &
-
-./beat_auto_spawn.sh &
-
-python backend_start.py
+exec python supervisor.py

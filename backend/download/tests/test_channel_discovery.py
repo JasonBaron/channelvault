@@ -85,8 +85,8 @@ def test_scan_requires_current_subscription():
 
 
 def test_selected_scan_never_expands_scope_or_starts_the_queue():
-    handler = object.__new__(subscriptions.ChannelSubscription)
-    handler.task = None
+    with patch.object(subscriptions, "AppConfig"):
+        handler = subscriptions.ChannelSubscription()
     handler.config = {
         "subscriptions": {
             "channel_size": 100,

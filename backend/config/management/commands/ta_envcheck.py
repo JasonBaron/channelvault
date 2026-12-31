@@ -40,7 +40,7 @@ UNEXPECTED_ENV_VARS = {
     "HOST_UID": "Removed, start container under dedicated user instead",
     "HOST_GID": "Removed, start container under dedicated user instead",
 }
-INST = "https://github.com/JasonBaron/channelvault#trying-the-public-alpha"
+INST = "https://github.com/JasonBaron/channelvault#run-with-docker-compose"
 
 
 class Command(BaseCommand):
@@ -113,6 +113,8 @@ class Command(BaseCommand):
             if var in FILE_FALLBACK and f"{var}_FILE" in env:
                 continue
 
+            if var.startswith("TA_"):
+                var = f"CV_{var[3:]} (or {var})"
             message = f"    🗙 expected env var {var} not set\n    {INST}"
             self.stdout.write(self.style.ERROR(message))
             sleep(60)

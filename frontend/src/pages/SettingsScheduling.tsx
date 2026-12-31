@@ -1,3 +1,4 @@
+import { loadFailed } from '../stores/RequestNotice';
 import SubscriptionSchedule from '../components/SubscriptionSchedule';
 import '../components/DownloadSchedule.css';
 import DownloadSchedule from '../components/DownloadSchedule';
@@ -71,7 +72,7 @@ const SettingsScheduling = () => {
 
         setRefresh(false);
       }
-    })();
+    })().catch(loadFailed);
   }, [refresh]);
 
   useEffect(() => {

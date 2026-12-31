@@ -7,6 +7,9 @@ export type ColourVariants =
   | 'light.css'
   | 'matrix.css'
   | 'midnight.css'
+  | 'fjord.css'
+  | 'ember.css'
+  | 'linen.css'
   | 'custom.css';
 
 export const ColourConstant = {
@@ -14,6 +17,9 @@ export const ColourConstant = {
   Light: 'light.css',
   Matrix: 'matrix.css',
   Midnight: 'midnight.css',
+  Fjord: 'fjord.css',
+  Ember: 'ember.css',
+  Linen: 'linen.css',
   Custom: 'custom.css',
 };
 

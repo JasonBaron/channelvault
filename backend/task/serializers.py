@@ -107,3 +107,10 @@ class TaskNotificationTestSerializer(serializers.Serializer):
     task_name = serializers.ChoiceField(
         choices=list(TASK_CONFIG), required=False
     )
+
+
+class ScanControlSerializer(serializers.Serializer):
+    """Scope the command to the worker the operator saw."""
+
+    action = serializers.ChoiceField(choices=["pause", "resume"])
+    job = serializers.CharField(max_length=64)

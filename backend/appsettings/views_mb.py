@@ -4,7 +4,7 @@ from json import JSONDecodeError
 
 from appsettings.serializers import TokenResponseSerializer
 from appsettings.serializers_mb import MembershipProfileSerializer
-from appsettings.src.membership import Membership
+from appsettings.src.membership import Membership, MissingMembershipToken
 from common.serializers import ErrorResponseSerializer
 from common.src.credentials import managed
 from common.src.ta_redis import RedisArchivist
@@ -34,9 +34,10 @@ class MembershipProfileView(ApiBaseView):
 
         try:
             profile_response = Membership().get_profile()
-        except ValueError as error:
-            error = ErrorResponseSerializer({"message": str(error)})
-            return Response(error.data, status=400)
+        except MissingMembershipToken:
+            return Response(
+                {"error": "Membership token required."}, status=400
+            )
 
         try:
             response_json = profile_response.json()
@@ -67,7 +68,12 @@ class MembershipSubscriptionSync(ApiBaseView):
     @staticmethod
     def post(request):
         """post request"""
-        response = Membership().sync_subs()
+        try:
+            response = Membership().sync_subs()
+        except MissingMembershipToken:
+            return Response(
+                {"error": "Membership token required."}, status=400
+            )
 
         if not response.ok:
             try:

@@ -141,7 +141,9 @@ export default function ChannelComments({
               max="100000"
               step="1"
               value={Number.isNaN(value) ? '' : (value ?? '')}
-              onChange={e => change(e.target.valueAsNumber === 0 ? NaN : e.target.valueAsNumber)}
+              onChange={e =>
+                change(e.target.valueAsNumber === 0 ? Number.NaN : e.target.valueAsNumber)
+              }
             />
           </label>
         )}

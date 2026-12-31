@@ -3,6 +3,9 @@
 from os import environ
 
 import uvicorn
+from common.src.environment_aliases import apply_aliases
+
+apply_aliases(environ)
 
 LOG_LEVEL = "info" if environ.get("DJANGO_DEBUG") else "error"
 PORT = int(environ.get("TA_PORT", 8000))

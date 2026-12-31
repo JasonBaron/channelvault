@@ -74,6 +74,16 @@ function Detail({ job, events, now }: { job: Job; events: Entry[]; now: number }
       <p className="cv-outcome" aria-live="polite">
         {describe(job)}
       </p>
+      {job.status === 'active' && job.video && job.video_total && (
+        <small aria-live="polite">
+          {job.scan_mode} · Video {job.video} of {job.video_total}
+        </small>
+      )}
+      {job.status === 'active' && Number(job.retry_at) > now && (
+        <p className="review">
+          Provider busy · Retrying in {Math.ceil(Number(job.retry_at) - now)}s
+        </p>
+      )}
       {job.status === 'active' && job.percent !== '' && (
         <progress aria-label="Current phase" value={Number(job.percent)} max={100} />
       )}
@@ -364,7 +374,7 @@ function Jobs() {
           <small>Latest 200 runs · Up to 7 days</small>
         </div>
         {selected && (
-          <section key={selected} className="cv-job-panel" aria-label="Selected run" tabIndex={0}>
+          <section key={selected} className="cv-job-panel" aria-label="Selected run">
             {!current ? (
               <p>{error ? 'Unable to load this run.' : 'Loading steps…'}</p>
             ) : !job ? (

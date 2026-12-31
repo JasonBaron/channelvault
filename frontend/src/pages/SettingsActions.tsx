@@ -1,3 +1,4 @@
+import { loadFailed } from '../stores/RequestNotice';
 import { ExperimentalActions } from '../components/Experiments';
 import { useEffect, useState } from 'react';
 import loadBackupList, { BackupListType } from '../api/loader/loadBackupList';
@@ -9,7 +10,9 @@ import Notifications from '../components/Notifications';
 import Button from '../components/Button';
 import { ApiResponseType } from '../functions/APIClient';
 import ToggleConfig from '../components/ToggleConfig';
-import queueStartFilesystemRescan from '../api/actions/queueStartFilesystemRescan';
+import queueStartFilesystemRescan, {
+  previewFilesystemRescan,
+} from '../api/actions/queueStartFilesystemRescan';
 import queueManualImport from '../api/actions/queueManualImport';
 
 const SettingsActions = () => {
@@ -37,7 +40,7 @@ const SettingsActions = () => {
       const backupListResponse = await loadBackupList();
 
       setBackupListResponse(backupListResponse);
-    })();
+    })().catch(loadFailed);
   }, []);
 
   return (
@@ -157,8 +160,8 @@ const SettingsActions = () => {
         <div className="settings-group">
           <h2>Restore from backup</h2>
           <p>
-            <span className="danger-zone">Danger Zone</span>: This will replace your existing index
-            with the backup.
+            <span className="danger-zone">Danger Zone</span>: Each index present in the backup will
+            replace its current contents.
           </p>
           <p>
             Restore from available backup files from{' '}
@@ -173,7 +176,7 @@ const SettingsActions = () => {
                 <span>Source</span>
                 <span>Filename</span>
               </div>
-              {isRestoringBackup && <p>Restoring from backup</p>}
+              {isRestoringBackup && <p>Restore queued. Check Jobs for the result.</p>}
               {!isRestoringBackup &&
                 backups.map(backup => {
                   return (
@@ -181,8 +184,21 @@ const SettingsActions = () => {
                       <Button
                         label="Restore"
                         onClick={async () => {
-                          await restoreBackup(backup.filename);
-                          setIsRestoringBackup(true);
+                          if (
+                            !window.confirm(
+                              `Replace the catalog indexes saved in ${backup.filename}? Later changes to those indexes will no longer be visible. Stop other jobs first.`,
+                            )
+                          )
+                            return;
+                          try {
+                            const result = await restoreBackup(backup.filename);
+                            if (!result.data?.task_id) throw new Error();
+                            setIsRestoringBackup(true);
+                          } catch {
+                            window.alert(
+                              'Could not confirm the restore request. Check Jobs before retrying.',
+                            );
+                          }
                         }}
                       />
                       <span>{backup.timestamp}</span>
@@ -197,13 +213,8 @@ const SettingsActions = () => {
         <div className="settings-group">
           <h2>Rescan filesystem</h2>
           <p>
-            ChannelVault compares the media folder with the library index, adds newly found videos
-            and removes metadata for missing files.
-          </p>
-          <p>
-            <strong className="danger-zone">Check storage before rescanning.</strong> If a mount is
-            offline or incomplete, available videos can appear missing. Verify the media folder and
-            take an index backup first.
+            Preview new and missing videos before importing. Missing files stay in the catalog.
+            Check your storage mounts if the counts look unexpected.
           </p>
           <div id="fs-rescan">
             <div className="settings-box-wrapper">
@@ -226,13 +237,31 @@ const SettingsActions = () => {
                 updateCallback={() => setRescanIgnoreErrors(!rescanIgnoreErrors)}
               />
             </div>
-            {reScanningFileSystem && <p>File system scan in progress</p>}
+            {reScanningFileSystem && <p>Scan queued. Check Jobs for the result.</p>}
             {!reScanningFileSystem && (
               <Button
                 label="Rescan filesystem"
                 onClick={async () => {
-                  await queueStartFilesystemRescan(rescanIgnoreErrors, rescanPreferLocal);
-                  setReScanningFileSystem(true);
+                  try {
+                    const { data } = await previewFilesystemRescan();
+                    if (!data) throw new Error();
+                    if (
+                      !window.confirm(
+                        `Found ${data.new} new videos and ${data.missing} missing entries. Rescan and import new videos? Missing entries will be kept.`,
+                      )
+                    )
+                      return;
+                    const result = await queueStartFilesystemRescan(
+                      rescanIgnoreErrors,
+                      rescanPreferLocal,
+                    );
+                    if (!result.data?.task_id) throw new Error();
+                    setReScanningFileSystem(true);
+                  } catch {
+                    window.alert(
+                      'Could not confirm the scan. Check your storage and Jobs before retrying.',
+                    );
+                  }
                 }}
               />
             )}

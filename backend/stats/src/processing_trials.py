@@ -6,12 +6,12 @@ import os
 import re
 import shutil
 import subprocess
-import tempfile
 from pathlib import Path
 
 from channel.src.policies import archived, read_book, require
 from common.src.env_settings import EnvironmentSettings as Env
 from common.src.es_connect import ElasticWrap
+from common.src.staging import stage_folder
 from video.audio import media_path
 
 READ = ["-protocol_whitelist", "file", "-f", "mov"]
@@ -322,9 +322,7 @@ def trial(job, report):
             shutil.disk_usage(Env.CACHE_DIR).free > 2 * 1024 * MIB,
             "Less than 2 GiB of cache space free.",
         )
-        with tempfile.TemporaryDirectory(
-            dir=Env.CACHE_DIR, prefix="cv-cut-"
-        ) as folder:
+        with stage_folder(Env.CACHE_DIR, "cut") as folder:
             clip = cut(path, Path(folder), int(duration * pos))
             output = encode(clip, target, device)
             results.append(score(clip, output))

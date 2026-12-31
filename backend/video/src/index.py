@@ -16,7 +16,7 @@ from common.src.helper import get_duration_sec, get_duration_str, randomizor
 from common.src.index_generic import YouTubeItem
 from django.conf import settings
 from download.src.thumbnails import ThumbManager
-from mutagen.mp4 import MP4, MP4MetadataError
+from mutagen.mp4 import MP4MetadataError
 from playlist.src import index as ta_playlist
 from ryd_client import ryd_client
 from user.src.user_config import UserConfig
@@ -24,6 +24,7 @@ from video.src.chapters import normalize_chapters
 from video.src.comments import Comments
 from video.src.constants import VideoTypeEnum
 from video.src.media_streams import MediaStreamExtractor
+from video.src.mp4_edit import edit_mp4
 from video.src.subtitle import YoutubeSubtitle
 
 
@@ -466,27 +467,28 @@ class YoutubeVideo(YouTubeItem, YoutubeSubtitle):
             return
 
         if self.config["downloads"].get("add_metadata"):
+            path = indexed_video(
+                EnvironmentSettings.MEDIA_DIR, self.json_data, self.youtube_id
+            )
+            if not path.exists():
+                print(f"{self.youtube_id}: skip embed, file not found")
+                return
             try:
-                self._embed_text_data()
-                self._embed_artwork()
+                with edit_mp4(path) as video:
+                    self._embed_text_data(video)
+                    ThumbManager(self.youtube_id).embed_video_art(
+                        self.json_data, video
+                    )
             except MP4MetadataError as err:
                 print(f"{self.youtube_id}: embed failed: '{str(err)}'")
 
-    def _embed_text_data(self):
+    def _embed_text_data(self, video):
         """embed text metadata"""
-        print(f"{self.youtube_id}: embed metadata")
-        video_base = EnvironmentSettings.MEDIA_DIR
-        file_path = indexed_video(video_base, self.json_data, self.youtube_id)
-        if not os.path.exists(file_path):
-            print(f"{self.youtube_id}: skip embed, file not found")
-            return
-
         title = self.json_data["title"]
         artist = self.json_data["channel"]["channel_name"]
         description = self.json_data.get("description", "")
         to_embed = self._get_to_embed()
 
-        video = MP4(file_path)
         video["\xa9nam"] = [title]  # title
         video["\xa9ART"] = [artist]  # artist
         if description:
@@ -494,7 +496,6 @@ class YoutubeVideo(YouTubeItem, YoutubeSubtitle):
             video["ldes"] = [description]  # synopsis
 
         video["----:com.tubearchivist:ta"] = [to_embed.encode("utf-8")]
-        video.save()
 
     def _get_to_embed(self) -> str:
         """get metadata json str to embed"""
@@ -525,11 +526,6 @@ class YoutubeVideo(YouTubeItem, YoutubeSubtitle):
         )
 
         return to_embed
-
-    def _embed_artwork(self):
-        """embed artwork"""
-        print(f"{self.youtube_id}: embed artwork")
-        ThumbManager(self.youtube_id).embed_video_art(self.json_data)
 
 
 def index_new_video(youtube_id, video_type=VideoTypeEnum.VIDEOS):

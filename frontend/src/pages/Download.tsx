@@ -1,3 +1,6 @@
+import SubscriptionScanControl from '../components/SubscriptionScanControl';
+import ToggleConfig from '../components/ToggleConfig';
+import { loadFailed, saveFailed } from '../stores/RequestNotice';
 import QueueMoves from '../components/QueueMoves';
 import useBatch from '../components/useBatch';
 import deleteDownloadById from '../api/actions/deleteDownloadById';
@@ -11,7 +14,13 @@ import '../components/Queue.css';
 import iconAdd from '/img/icon-add.svg';
 import iconSubstract from '/img/icon-substract.svg';
 import { useEffect, useState } from 'react';
-import { Link, useOutletContext, useSearchParams } from 'react-router-dom';
+import {
+  Link,
+  useLocation,
+  useNavigation,
+  useOutletContext,
+  useSearchParams,
+} from 'react-router-dom';
 import { ConfigType } from './Home';
 import loadDownloadQueue from '../api/loader/loadDownloadQueue';
 import { OutletContextType } from './Base';
@@ -78,6 +87,13 @@ const Download = () => {
     return () => clearTimeout(timeout);
   }, [requested]);
   const [searchParams, setSearchParams] = useSearchParams();
+  const location = useLocation();
+  const navigation = useNavigation();
+  // The route loader may still be reading settings for an earlier filter change.
+  const filters =
+    navigation.location?.pathname === location.pathname
+      ? new URLSearchParams(navigation.location.search)
+      : searchParams;
   const { userConfig, setUserConfig } = useUserConfigStore();
   const { currentPage, setCurrentPage } = useOutletContext() as OutletContextType;
 
@@ -95,7 +111,7 @@ const Download = () => {
   const [addAsForce, setAddAsForce] = useState(false);
   const [showQueueActions, setShowQueueActions] = useState(false);
   const [searchInput, setSearchInput] = useState('');
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [deleteScope, setDeleteScope] = useState<string>();
   const [downloadPending, setDownloadPending] = useState(false);
   const [rescanPending, setRescanPending] = useState(false);
 
@@ -103,11 +119,22 @@ const Download = () => {
 
   const [downloadQueueText, setDownloadQueueText] = useState('');
 
-  const [downloadResponse, setDownloadResponse] = useState<ApiResponseType<DownloadResponseType>>();
+  const showIgnored =
+    ignoredOnlyParam !== null ? ignoredOnlyParam === 'true' : userConfig.show_ignored_only;
+  const scope = JSON.stringify([
+    channelFilterFromUrl,
+    vidTypeFilterFromUrl,
+    errorFilterFromUrl,
+    showIgnored,
+    searchInput,
+    currentPage,
+  ]);
+  const [queue, setQueue] = useState<{ scope: string; data?: DownloadResponseType }>();
   const [downloadAggsResponse, setDownloadAggsResponse] =
     useState<ApiResponseType<DownloadAggsType>>();
 
-  const { data: downloadResponseData } = downloadResponse ?? {};
+  const downloadResponseData = queue?.scope === scope ? queue.data : undefined;
+  const canEditScope = navigation.state === 'idle' && Array.isArray(downloadResponseData?.data);
   const { data: downloadAggsResponseData } = downloadAggsResponse ?? {};
 
   const upNext = (downloadResponseData?.up_next ?? []).filter(
@@ -140,9 +167,6 @@ const Download = () => {
 
   const viewStyle = userConfig.view_style_downloads;
   const gridItems = userConfig.grid_items;
-  const showIgnored =
-    ignoredOnlyParam !== null ? ignoredOnlyParam === 'true' : userConfig.show_ignored_only;
-
   const showIgnoredFilter = showIgnored ? 'ignore' : 'pending';
 
   const queueFilter = showIgnored
@@ -153,17 +177,23 @@ const Download = () => {
         ? 'Ready'
         : 'All pending';
 
+  function applyFilters(params: URLSearchParams) {
+    // A second change can arrive before the loader finishes the first one.
+    // Commit the pending location immediately so each edit keeps the prior scope.
+    setDeleteScope(undefined);
+    setSearchParams(params, { flushSync: true });
+  }
+
   function filterQueue(filter: string) {
-    const params = new URLSearchParams(searchParams);
+    const params = new URLSearchParams(filters);
     params.delete('page');
     params.set('ignored', String(filter === 'Ignored'));
     if (filter === 'Ready' || filter === 'Needs attention')
       params.set('error', String(filter === 'Needs attention'));
     else params.delete('error');
-    setShowDeleteConfirm(false);
-    setSearchParams(params);
+    applyFilters(params);
     if (showIgnored !== (filter === 'Ignored'))
-      void handleUserConfigUpdate({ show_ignored_only: filter === 'Ignored' });
+      handleUserConfigUpdate({ show_ignored_only: filter === 'Ignored' }).catch(saveFailed);
   }
 
   const isGridView = viewStyle === ViewStylesEnum.Grid;
@@ -195,21 +225,23 @@ const Download = () => {
         searchInput,
       );
       if (stale) return;
-      const { data: channelResponseData } = videosResponse ?? {};
-      const videoCount = channelResponseData?.paginate?.total_hits;
-
-      if (videoCount !== undefined && lastVideoCount !== videoCount) {
-        setLastVideoCount(videoCount);
+      const { data, status } = videosResponse;
+      if (status !== 200 || !Array.isArray(data?.data)) {
+        throw new Error('Unable to load the filtered queue');
       }
-
-      setDownloadResponse(videosResponse);
-    })();
+      const videoCount = data.paginate?.total_hits;
+      if (videoCount !== undefined) setLastVideoCount(videoCount);
+      setQueue({ scope, data });
+    })().catch(error => {
+      if (stale) return;
+      setQueue({ scope });
+      loadFailed(error);
+    });
     return () => {
       stale = true;
     };
-
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
+    scope,
     channelFilterFromUrl,
     vidTypeFilterFromUrl,
     errorFilterFromUrl,
@@ -225,7 +257,7 @@ const Download = () => {
       const downloadAggs = await loadDownloadAggs(showIgnored);
 
       setDownloadAggsResponse(downloadAggs);
-    })();
+    })().catch(loadFailed);
   }, [lastVideoCount, showIgnored]);
 
   useEffect(() => {
@@ -584,18 +616,12 @@ const Download = () => {
         )}
         {admin && <ChannelOrder />}
         <div id="downloadControl" className="cv-actions">
-          <button
-            type="button"
-            id="rescan-icon"
-            aria-busy={rescanPending}
-            onClick={async () => {
-              setRescanPending(!rescanPending);
-              await updateTaskByName('update_subscribed');
-            }}
-          >
-            <VaultIcon name="refresh" />
-            Rescan subscriptions
-          </button>
+          {admin && (
+            <SubscriptionScanControl
+              pending={rescanPending}
+              onStart={() => setRescanPending(true)}
+            />
+          )}
           <button
             type="button"
             id="download-icon"
@@ -627,69 +653,27 @@ const Download = () => {
         {showHiddenForm && (
           <div className="show-form">
             <div>
-              <div className="toggle">
-                <div className="toggleBox">
-                  <input
-                    id="cv-flat"
-                    aria-label="Fast add"
-                    type="checkbox"
-                    checked={addAsFlat}
-                    onChange={() => setAddAsFlat(!addAsFlat)}
-                  />
-                  {addAsFlat ? (
-                    <label htmlFor="" className="onbtn">
-                      On
-                    </label>
-                  ) : (
-                    <label htmlFor="" className="ofbtn">
-                      Off
-                    </label>
-                  )}
-                </div>
-                <span>Fast add</span>
-              </div>
-              <div className="toggle">
-                <div className="toggleBox">
-                  <input
-                    id="add_force"
-                    aria-label="Re-download"
-                    type="checkbox"
-                    checked={addAsForce}
-                    onChange={() => setAddAsForce(!addAsForce)}
-                  />
-                  {addAsForce ? (
-                    <label htmlFor="" className="onbtn">
-                      On
-                    </label>
-                  ) : (
-                    <label htmlFor="" className="ofbtn">
-                      Off
-                    </label>
-                  )}
-                </div>
-                <span>Re-Download</span>
-              </div>
-              <div className="toggle">
-                <div className="toggleBox">
-                  <input
-                    id="cv-auto"
-                    aria-label="Auto download"
-                    type="checkbox"
-                    checked={addAsAutoStart}
-                    onChange={() => setAddAsAutoStart(!addAsAutoStart)}
-                  />
-                  {addAsAutoStart ? (
-                    <label htmlFor="" className="onbtn">
-                      On
-                    </label>
-                  ) : (
-                    <label htmlFor="" className="ofbtn">
-                      Off
-                    </label>
-                  )}
-                </div>
-                <span>Auto Download</span>
-              </div>
+              <ToggleConfig
+                name="cv-flat"
+                id="cv-flat"
+                text="Fast add"
+                value={addAsFlat}
+                updateCallback={(_, checked) => setAddAsFlat(checked)}
+              />
+              <ToggleConfig
+                name="add_force"
+                id="add_force"
+                text="Re-download"
+                value={addAsForce}
+                updateCallback={(_, checked) => setAddAsForce(checked)}
+              />
+              <ToggleConfig
+                name="cv-auto"
+                id="cv-auto"
+                text="Auto download"
+                value={addAsAutoStart}
+                updateCallback={(_, checked) => setAddAsAutoStart(checked)}
+              />
               <textarea
                 value={downloadQueueText}
                 onChange={e => setDownloadQueueText(e.target.value)}
@@ -740,7 +724,7 @@ const Download = () => {
                   <img
                     src={iconAdd}
                     onClick={() => {
-                      handleUserConfigUpdate({ grid_items: gridItems + 1 });
+                      handleUserConfigUpdate({ grid_items: gridItems + 1 }).catch(saveFailed);
                     }}
                     alt="grid plus row"
                   />
@@ -749,7 +733,7 @@ const Download = () => {
                   <img
                     src={iconSubstract}
                     onClick={() => {
-                      handleUserConfigUpdate({ grid_items: gridItems - 1 });
+                      handleUserConfigUpdate({ grid_items: gridItems - 1 }).catch(saveFailed);
                     }}
                     alt="grid minus row"
                   />
@@ -783,18 +767,17 @@ const Download = () => {
             <select
               name="vid_type_filter"
               id="vid_type_filter"
-              value={vidTypeFilterFromUrl || 'all'}
+              value={filters.get('vid-type') || 'all'}
               onChange={async event => {
                 const value = event.currentTarget.value;
-                const params = new URLSearchParams(searchParams);
+                const params = new URLSearchParams(filters);
                 params.delete('page');
-                setShowDeleteConfirm(false);
                 if (value !== 'all') {
                   params.set('vid-type', value);
                 } else {
                   params.delete('vid-type');
                 }
-                setSearchParams(params);
+                applyFilters(params);
               }}
             >
               <option value="all">all types</option>
@@ -806,20 +789,19 @@ const Download = () => {
               <select
                 name="channel_filter"
                 id="channel_filter"
-                value={channelFilterFromUrl || 'all'}
+                value={filters.get('channel') || 'all'}
                 onChange={async event => {
                   const value = event.currentTarget.value;
 
-                  const params = new URLSearchParams(searchParams);
+                  const params = new URLSearchParams(filters);
                   params.delete('page');
-                  setShowDeleteConfirm(false);
                   if (value !== 'all') {
                     params.set('channel', value);
                   } else {
                     params.delete('channel');
                   }
 
-                  setSearchParams(params);
+                  applyFilters(params);
                 }}
               >
                 <option value="all">all channels</option>
@@ -843,7 +825,7 @@ const Download = () => {
               onChange={e => {
                 setSearchInput(e.target.value);
                 setCurrentPage(0);
-                setShowDeleteConfirm(false);
+                setDeleteScope(undefined);
               }}
             />
             {searchInput && <Button onClick={() => setSearchInput('')}>Clear</Button>}
@@ -853,6 +835,8 @@ const Download = () => {
               <p>
                 Clear the text search to enable bulk actions. Individual actions remain available.
               </p>
+            ) : !canEditScope ? (
+              <p role="status">Bulk actions are unavailable until the matching queue loads.</p>
             ) : (
               <>
                 <p>
@@ -895,7 +879,7 @@ const Download = () => {
                   </p>
                 ) : (
                   <div className="button-box">
-                    {showDeleteConfirm ? (
+                    {deleteScope === scope ? (
                       <>
                         <Button
                           className="danger-button"
@@ -906,17 +890,15 @@ const Download = () => {
                               vidTypeFilterFromUrl,
                             );
                             refreshDownloadQueue();
-                            setShowDeleteConfirm(false);
+                            setDeleteScope(undefined);
                           }}
                         >
                           Forget all matching items
                         </Button>
-                        <Button onClick={() => setShowDeleteConfirm(false)}>Cancel</Button>
+                        <Button onClick={() => setDeleteScope(undefined)}>Cancel</Button>
                       </>
                     ) : (
-                      <Button onClick={() => setShowDeleteConfirm(!showDeleteConfirm)}>
-                        Forget
-                      </Button>
+                      <Button onClick={() => setDeleteScope(scope)}>Forget</Button>
                     )}
                   </div>
                 )}

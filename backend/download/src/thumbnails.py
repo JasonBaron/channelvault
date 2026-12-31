@@ -15,13 +15,12 @@ from common.src.env_settings import EnvironmentSettings
 from common.src.es_connect import ElasticWrap, IndexPaginate
 from common.src.file_paths import (
     child_path,
-    indexed_video,
     media_id,
     thumbnail_parts,
     video_thumbnail,
 )
 from common.src.helper import is_missing
-from mutagen.mp4 import MP4, MP4Cover
+from mutagen.mp4 import MP4Cover
 from PIL import Image, ImageFile, UnidentifiedImageError
 
 ImageFile.LOAD_TRUNCATED_IMAGES = True
@@ -284,15 +283,8 @@ class ThumbManager(ThumbManagerBase):
         img_raw = img_raw.resize((336, 189))
         img_raw.convert("RGB").save(thumb_path)
 
-    def embed_video_art(self, json_data: dict):
-        """embed video artwork"""
-        file_path = indexed_video(self.MEDIA_DIR, json_data, self.item_id)
-        if not os.path.exists(file_path):
-            print(f"{self.item_id}: skip art embed, file not found")
-            return
-
-        video = MP4(file_path)
-
+    def embed_video_art(self, json_data: dict, video):
+        """Add artwork to the caller's staged MP4."""
         thumb_path = self.vid_thumb_path(absolute=True)
         if os.path.exists(thumb_path):
             with open(thumb_path, "rb") as f:
@@ -318,8 +310,6 @@ class ThumbManager(ThumbManagerBase):
             self._embed_art_item(
                 video, f"playlist_{plalyist_id}", art_path=art_path
             )
-
-        video.save()
 
     def _embed_art_item(self, video, key, art_path):
         """embed single item"""

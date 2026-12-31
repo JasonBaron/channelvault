@@ -6,7 +6,12 @@ Functionality:
 
 from appsettings.src.config import AppConfig
 from channel.src.index import YoutubeChannel
-from channel.src.remote_query import VideoQueryBuilder, channel_video_types
+from channel.src.remote_query import (
+    ChannelRemoved,
+    VideoQueryBuilder,
+    channel_video_types,
+    suspend_removed,
+)
 from common.src.helper import get_channels, get_playlists
 from common.src.urlparser import ParsedURLType, Parser
 from download.src.queue import PendingList
@@ -19,7 +24,8 @@ from video.src.index import YoutubeVideo
 class ChannelSubscription:
     """scan subscribed channels to find missing videos to add to pending"""
 
-    def __init__(self, task=None):
+    def __init__(self, task=None, progress=None):
+        self.progress = progress
         self.config = AppConfig().config
         self.task = task
 
@@ -31,8 +37,17 @@ class ChannelSubscription:
             # Only use freshly confirmed tabs, and still honor disabled depths.
             if self.task and self.task.is_stopped():
                 return False
+            if self.progress:
+                self.progress.check()
             cid = channel["channel_id"]
-            channel["channel_tabs"] = YoutubeChannel(cid).get_channel_tabs()
+            try:
+                channel["channel_tabs"] = YoutubeChannel(cid).get_channel_tabs(
+                    detect_removal=True
+                )
+            except ChannelRemoved:
+                suspend_removed(cid)
+                channel["channel_scan_suspended"] = True
+                record(self.task, "channel_removed", item=cid)
         return True
 
     def find_missing(self, channel_ids=None) -> int:
@@ -42,8 +57,16 @@ class ChannelSubscription:
 
         all_channels = get_channels(
             subscribed_only=True,
-            source=["channel_id", "channel_overwrites", "channel_tabs"],
+            source=[
+                "channel_id",
+                "channel_overwrites",
+                "channel_tabs",
+                "channel_scan_suspended",
+            ],
         )
+        all_channels = [
+            c for c in all_channels if not c.get("channel_scan_suspended")
+        ]
         if channel_ids is not None:
             selected = set(channel_ids)
             all_channels = [
@@ -57,7 +80,10 @@ class ChannelSubscription:
         all_channel_urls = self._process_channel_urls(all_channels)
         scanned = {item["url"] for item in all_channel_urls}
         for channel in all_channels:
-            if channel["channel_id"] not in scanned:
+            if (
+                not channel.get("channel_scan_suspended")
+                and channel["channel_id"] not in scanned
+            ):
                 record(self.task, "no_tabs", item=channel["channel_id"])
         if not all_channel_urls:
             return 0
@@ -70,9 +96,10 @@ class ChannelSubscription:
             task=self.task,
             auto_start=channel_ids is None
             and self.config["subscriptions"].get("auto_start", False),
-            flat=self.config["subscriptions"].get("extract_flat", False),
+            flat=self.config["subscriptions"].get("extract_flat", True),
         )
         pending_handler.channel_scan = True
+        pending_handler.scan_progress = self.progress
         added = pending_handler.parse_url_list()
 
         return added
@@ -108,7 +135,8 @@ class ChannelSubscription:
 class PlaylistSubscription:
     """scan subscribed playlists for videos to add to pending"""
 
-    def __init__(self, task=None):
+    def __init__(self, task=None, progress=None):
+        self.progress = progress
         self.config = AppConfig().config
         self.task = task
 
@@ -136,8 +164,9 @@ class PlaylistSubscription:
             youtube_ids=all_playlist_urls,
             task=self.task,
             auto_start=self.config["subscriptions"].get("auto_start", False),
-            flat=self.config["subscriptions"].get("extract_flat", False),
+            flat=self.config["subscriptions"].get("extract_flat", True),
         )
+        pending_handler.scan_progress = self.progress
         added = pending_handler.parse_url_list()
 
         return added
@@ -151,15 +180,21 @@ class SubscriptionScanner:
         self.missing_videos = False
         self.auto_start = AppConfig().config["subscriptions"].get("auto_start")
 
-    def scan(self):
+    def scan(self, progress=None):
         """scan channels and playlists"""
         if self.task:
             self.task.send_progress(["Rescanning channels and playlists."])
 
         added = 0
-        added += ChannelSubscription(task=self.task).find_missing()
+        added += ChannelSubscription(
+            task=self.task, progress=progress
+        ).find_missing()
         if self.task and not self.task.is_stopped():
-            added += PlaylistSubscription(task=self.task).find_missing()
+            if progress:
+                progress.check()
+            added += PlaylistSubscription(
+                task=self.task, progress=progress
+            ).find_missing()
 
         return added
 

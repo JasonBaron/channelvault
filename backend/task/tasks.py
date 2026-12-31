@@ -6,18 +6,20 @@ Functionality:
 - handle task locking
 """
 
+from uuid import uuid4
+
 from appsettings.src.backup import ElasticBackup
-from appsettings.src.config import ReleaseVersion
 from appsettings.src.filesystem import Scanner
-from appsettings.src.index_setup import ElasticIndexWrap
 from appsettings.src.manual import ImportFolderScanner
 from appsettings.src.reindex import Reindex, ReindexManual, ReindexPopulate
+from appsettings.src.updates import update_status
 from celery import Task, shared_task
 from celery.signals import task_revoked
 from channel.src import coverage
 from channel.src.index import YoutubeChannel
 from common.src.ta_redis import RedisArchivist
 from common.src.urlparser import ParsedURLType, Parser
+from download.src import scan_pacing, scan_state
 from download.src.download_now import DownloadRun
 from download.src.queue import PendingList
 from download.src.subscriptions import (
@@ -28,6 +30,8 @@ from download.src.subscriptions import (
 from download.src.thumbnails import ThumbValidator
 from download.src.verification import VerificationGate, VerificationRequired
 from download.src.yt_dlp_handler import VideoDownloader
+from playlist.src import discovery
+from task.src.download_window import download_window
 from task.src.job_log import record, record_id
 from task.src.notify import Notifications
 from task.src.task_config import TASK_CONFIG
@@ -41,6 +45,10 @@ def record_revoke(request=None, **kwargs):
     if request:
         if request.name == "download_pending":
             DownloadRun(request.id).release(cancel=True)
+        if request.name == "update_subscribed":
+            scan_state.cancel(request.id)
+        if request.name == "index_playlists" and request.args:
+            discovery.release(request.args[0], request.id)
         record_id(request.id, request.name, "cancelled")
 
 
@@ -72,6 +80,8 @@ class BaseTask(Task):
                 record(self, "skipped")
         elif getattr(self.request, "cv_stopped", False):
             record(self, "cancelled")
+        elif getattr(self.request, "cv_paused", False):
+            record(self, "paused")
         elif retval == "Queue waiting for YouTube verification.":
             record(self, "blocked")
         elif retval == "Scheduled verification retry cancelled.":
@@ -99,7 +109,7 @@ class BaseTask(Task):
             else:
                 summary = retval or "Download run finished"
             message["api_stop"] = False
-        if self.name == "check_reindex" and retval:
+        if self.name in ("check_reindex", "update_subscribed") and retval:
             summary = retval
         message.update({"messages": [summary]})
 
@@ -166,29 +176,56 @@ class BaseTask(Task):
 
 
 @shared_task(name="update_subscribed", bind=True, base=BaseTask)
-def update_subscribed(self, channel_id=None):
+def update_subscribed(self, channel_id=None, continuation=False):
     """look for missing videos and add to pending"""
     manager = TaskManager()
     if manager.is_pending(self):
+        if continuation:
+            scan_state.release_reservation(self.request.id)
         self.request.cv_skipped = True
         print(f"[task][{self.name}] rescan already running")
         self.send_progress(["Rescan already in progress."])
         return None
 
-    manager.init(self)
     if channel_id is not None:
+        manager.init(self)
         return _scan_selected(self, [channel_id])
-    handler = SubscriptionScanner(task=self)
-    added = handler.scan()
-    auto_start = handler.auto_start
-    record(self, "queued", added=added)
-    if added:
-        if auto_start:
-            download_pending.delay(auto_only=True)
 
-        return f"Found {added} videos to add to the queue."
+    progress = scan_state.ScanProgress.claim(self.request.id, continuation)
+    if not progress:
+        self.request.cv_skipped = True
+        return "Subscription scan already running or paused."
 
-    return None
+    try:
+        manager.init(self)
+        with scan_pacing.subscription_requests(self, progress):
+            return _scan_all(self, progress)
+    except scan_pacing.ScanStopped:
+        scan_state.cancel(self.request.id)
+        return "Subscription scan stopped."
+    except scan_state.ScanPaused:
+        self.request.cv_paused = True
+        return "Subscription scan paused."
+    except Exception:
+        progress.failed()
+        raise
+
+
+def _scan_all(task, progress):
+    """Discovery can finish at any hour. Only start transfers in-window."""
+    handler = SubscriptionScanner(task=task)
+    previous = progress.row.added
+    added = previous + handler.scan(progress=progress)
+    if getattr(task.request, "cv_stopped", False):
+        scan_state.cancel(task.request.id)
+        return "Subscription scan stopped."
+    progress.finish()
+    record(task, "queued", added=added)
+    if not added:
+        return None
+    if handler.auto_start and (download_window() or {}).get("open", True):
+        download_pending.delay(auto_only=True)
+    return f"Found {added} videos to add to the queue."
 
 
 @shared_task(
@@ -209,7 +246,12 @@ def download_pending(
 ):
     """Use the same worker for scheduled and immediate downloads."""
     run = DownloadRun(self.request.id)
-    if not run.start(single_id, followups, resume):
+    scope = None
+    if single_id is None:
+        scope = {"auto_only": auto_only, "policy_start": policy_start}
+    if not run.start(
+        single_id, followups, resume, scope=scope, recovered=recovered
+    ):
         self.request.cv_skipped = True
         self.send_progress(["Download Queue is already running."])
         return None
@@ -253,7 +295,11 @@ def _run_downloads(
     downloader = VideoDownloader(task=task)
     downloader.immediate = run
     if recovered:
-        record(task, "restored", item=single_id)
+        if single_id is None:
+            downloader.resume_candidate = run.interrupted
+            record(task, "queue_restored", item=run.interrupted or "")
+        else:
+            record(task, "restored", item=single_id)
         downloader.recovering = True
     downloaded = failed = 0
     try:
@@ -444,11 +490,8 @@ def run_restore_backup(self, filename):
 
     manager.init(self)
 
-    def reset_index():
-        self.send_progress(["Reset your Index"])
-        ElasticIndexWrap().reset()
-
-    ElasticBackup(task=self).restore(filename, reset=reset_index)
+    self.send_progress(["Staging backup for validation"])
+    ElasticBackup(task=self).restore(filename)
     print("index restore finished")
 
     return f"backup restore completed: {filename}"
@@ -470,7 +513,12 @@ def rescan_filesystem(self, ignore_error, prefer_local):
     )
     handler.scan()
     handler.apply()
-    thumbnail_check.delay()
+    if not handler.missing:
+        thumbnail_check.delay()
+    return (
+        f"Scan finished. Found {len(handler.to_index)} new videos. "
+        f"Kept {len(handler.missing)} missing entries."
+    )
 
 
 @shared_task(bind=True, name="thumbnail_check", base=BaseTask)
@@ -520,7 +568,13 @@ def subscribe_to(
 
 def _scan_selected(task, ids):
     """Queue only the requested channels."""
-    added = ChannelSubscription(task=task).find_missing(channel_ids=ids)
+    try:
+        with scan_pacing.subscription_requests(task):
+            added = ChannelSubscription(task=task).find_missing(
+                channel_ids=ids
+            )
+    except scan_pacing.ScanStopped:
+        return "Channel scan stopped."
     record(task, "queued", added=added)
     return f"Added {added} videos to the queue."
 
@@ -553,14 +607,37 @@ def channel_inventory(self, channel):
         )
 
 
+def request_discovery(channel_id):
+    job = str(uuid4())
+    owner = discovery.reserve(channel_id, job)
+    if owner == job:
+        try:
+            index_channel_playlists.apply_async(args=[channel_id], task_id=job)
+        except Exception:
+            discovery.release(channel_id, job)
+            raise
+    return owner
+
+
 @shared_task(bind=True, name="index_playlists", base=BaseTask)
 def index_channel_playlists(self, channel_id):
     """add all playlists of channel to index"""
-    channel = YoutubeChannel(channel_id, task=self)
-    channel.index_channel_playlists()
+    job = self.request.id
+    state = discovery.claim(channel_id, job)
+    if not state:
+        self.request.cv_skipped = True
+        return
+    try:
+        TaskManager().init(self)
+        channel = YoutubeChannel(channel_id, task=self)
+        channel.index_channel_playlists(state)
+    except Exception:
+        discovery.release(channel_id, job)
+        raise
+    discovery.release(channel_id, job)
 
 
 @shared_task(name="version_check")
 def version_check():
     """check for new updates"""
-    ReleaseVersion().check()
+    update_status(refresh=True)

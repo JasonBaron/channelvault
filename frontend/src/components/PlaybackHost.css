@@ -1,0 +1,72 @@
+.cv-shell .cv-mini {
+  position: fixed;
+  z-index: 900;
+  right: max(12px, env(safe-area-inset-right));
+  bottom: max(12px, env(safe-area-inset-bottom));
+  width: min(372px, calc(100vw - 24px), 75vh);
+  color: var(--main-font);
+  background: var(--highlight-bg);
+  border-radius: 12px;
+  border: 1px solid var(--cv-edge);
+  box-shadow: 0 6px 30px #0006;
+  overflow: hidden;
+}
+.cv-mini-bar,
+.cv-mini-bar a,
+.cv-shell .cv-mini-bar button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  color: inherit;
+  background: transparent;
+  padding: 0;
+}
+.cv-mini-bar a {
+  flex: 1;
+  min-width: 0;
+  padding-left: 12px;
+  font-weight: 600;
+}
+.cv-mini-bar span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cv-shell .cv-mini-bar button {
+  width: 44px;
+  justify-content: center;
+}
+.cv-mini-bar svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+}
+.cv-mini-bar :is(a, button):hover {
+  color: var(--accent-font-dark);
+}
+.cv-mini-bar :focus-visible {
+  outline-offset: -3px;
+}
+.cv-mini .video-player,
+.cv-mini .player-wrapper,
+.cv-mini .video-main {
+  display: block;
+  position: static;
+  width: 100%;
+  height: auto;
+  margin: 0;
+}
+.cv-mini #player :is(video, .videojs-player-skin):not(:fullscreen) {
+  width: 100%;
+  max-height: 42vh;
+  object-fit: contain;
+  background: black;
+}
+.cv-mini .cv-chapters,
+.cv-mini .sponsorblock {
+  display: none;
+}

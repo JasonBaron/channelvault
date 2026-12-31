@@ -23,6 +23,7 @@ from common.src.env_settings import EnvironmentSettings as Env
 from common.src.es_connect import ElasticWrap
 from common.src.file_paths import child_path, indexed_video
 from common.src.search_processor import SearchProcess
+from common.src.staging import stage_folder
 from common.views_base import ApiBaseView
 from common.views_frontend import _serve_file
 from download.src.thumbnails import ThumbManager, thumbnail_url
@@ -206,30 +207,42 @@ def backups(tmp_path, monkeypatch):
     ],
 )
 def test_reject_bad_backup_before_reset(backups, member, data):
-    reset = Mock()
     filename = "ta_backup-20251201.zip"
     with ZipFile(backups._archive_path(filename), "w") as archive:
         archive.writestr(member, data)
-    with pytest.raises(ValueError):
-        backups.restore(filename, reset)
-    reset.assert_not_called()
+    with patch("appsettings.src.backup.CatalogReplacement") as change:
+        with pytest.raises(ValueError):
+            backups.restore(filename)
+        change.assert_not_called()
     assert backups.delete_file("../" + filename) is False
 
 
 def test_backup_roundtrip_without_extracting(backups):
     doc = {"_index": "ta_video_v1", "_id": "abc", "_source": {"title": "Test"}}
-    writer = BackupCallback([doc], "ta_video")
-    writer.run()
-    backups.zip_it()
+    with stage_folder(backups.BACKUP_DIR, "backup") as stage:
+        writer = BackupCallback([doc], "ta_video", stage=stage)
+        writer.run()
+        backups.zip_it(stage, {"ta_video": 1})
     directory = Path(backups.BACKUP_DIR)
     [archive] = directory.iterdir()
     [item] = backups.get_all_backup_files()
     assert item["filename"] == archive.name
-    reset = Mock()
-    with patch.object(ElasticWrap, "post", return_value=({}, 200)) as post:
-        backups.restore(archive.name, reset)
-        reset.assert_called_once()
-        post.assert_called_once_with(data=writer._build_bulk(), ndjson=True)
+    result = {"errors": False, "items": [{"create": {"status": 201}}]}
+    with (
+        patch("appsettings.src.backup.CatalogReplacement") as replacement,
+        patch("appsettings.src.backup.ElasticIndex"),
+        patch.object(ElasticWrap, "post", return_value=(result, 200)) as post,
+    ):
+        change = (
+            replacement.return_value.exclusive.return_value.__enter__.return_value
+        )
+        change.targets = {"ta_video": "ta_video_v123"}
+        change.version = 123
+        backups.restore(archive.name)
+        change.publish.assert_called_once_with({"ta_video": 1})
+        payload = post.call_args.kwargs["data"]
+        assert '"create": {"_index": "ta_video_v123", "_id": "abc"}' in payload
+        assert '{"title": "Test"}' in payload
     assert list(directory.iterdir()) == [archive]
     assert backups.delete_file(archive.name)
     assert not archive.exists()
@@ -269,3 +282,63 @@ def test_subtitle_response_headers(tmp_path, monkeypatch):
     assert "default-src 'none'" in response["Content-Security-Policy"]
     assert response["Content-Disposition"].startswith("inline")
     assert b"".join(response.streaming_content) == data
+
+
+@pytest.mark.parametrize("method", ["get", "post", "put", "delete"])
+def test_catalog_errors_do_not_log_payloads(method, capsys):
+    """An indexing rejection can echo a document with private fields."""
+    from requests import Response
+
+    response = Response()
+    response.status_code = 400
+    response._content = b'{"error":"private-response-marker"}'
+    client = ElasticWrap("ta_config/_doc/notify")
+    payload = {"destination": "private-request-marker"}
+    request = getattr(client, method)
+    with patch(
+        "common.src.es_connect.requests." + method, return_value=response
+    ):
+        if method == "put":
+            with pytest.raises(ValueError, match="failed to add"):
+                request(data=payload)
+        else:
+            result, status = request(data=payload)
+            assert status == 400
+            assert result == response.json()
+    captured = capsys.readouterr()
+    output = captured.out + captured.err
+    assert "private-" not in output
+    assert "400" in output
+    assert method.upper() in output
+
+
+@pytest.mark.parametrize("method", ["get", "post", "delete"])
+def test_silent_catalog_failure_preserves_status(method, capsys):
+    client = ElasticWrap("ta_config/_doc/notify")
+    with patch("common.src.es_connect.requests." + method) as request:
+        request.return_value.ok = False
+        request.return_value.status_code = 409
+        request.return_value.json.return_value = {"error": "conflict"}
+        result = getattr(client, method)(print_error=False)
+    assert result == ({"error": "conflict"}, 409)
+    assert capsys.readouterr().out == ""
+
+
+@pytest.mark.parametrize("method", ["post", "put", "delete"])
+@pytest.mark.parametrize(
+    "path,seconds",
+    [("ta_config/_doc/notify", 120), ("_reindex?refresh=true", 1800)],
+)
+def test_database_writes_bound_idle_time_without_replaying(
+    method, path, seconds
+):
+    from requests.exceptions import ReadTimeout
+
+    client = ElasticWrap(path)
+    with patch(
+        "common.src.es_connect.requests." + method, side_effect=ReadTimeout
+    ) as send:
+        with pytest.raises(ReadTimeout):
+            getattr(client, method)()
+    send.assert_called_once()
+    assert send.call_args.kwargs["timeout"] == (5, seconds)

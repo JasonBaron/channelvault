@@ -39,3 +39,6 @@ htmlcov/
 **/.channelvault-credentials/
 **/secrets/
 /channelvault-install/
+
+# Local quick start media
+/quickstart/videos/

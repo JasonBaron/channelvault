@@ -1,3 +1,4 @@
+import { loadFailed } from '../stores/RequestNotice';
 import { useAuthStore } from '../stores/AuthDataStore';
 import './LibraryTools.css';
 import useLocalPreference from '../functions/useLocalPreference';
@@ -54,6 +55,7 @@ export type ChannelType = {
     ignored?: number;
   };
   channel_subscribed: boolean;
+  channel_scan_suspended?: boolean;
   channel_tags?: string[];
   channel_thumb_url: string;
   channel_tvart_url: string;
@@ -103,7 +105,7 @@ const ChannelBrowser = ({ userId }: { userId: number }) => {
       setChannelListResponse(channelListResponse);
       setShowNotification(false);
       setRefresh(false);
-    })();
+    })().catch(loadFailed);
   }, [refresh, userConfig.show_subed_only, currentPage, pagination?.current_page]);
 
   return (

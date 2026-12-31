@@ -6,13 +6,14 @@ Functionality:
 
 import json
 import os
-import shutil
 
 from appsettings.src.config import AppConfig, AppConfigType
 from channel.serializers import ChannelSerializer
 from channel.src.index import YoutubeChannel
+from common.src.archive import archive_file
 from common.src.env_settings import EnvironmentSettings
 from common.src.es_connect import ElasticWrap, IndexPaginate
+from common.src.file_paths import video_path
 from download.src.thumbnails import ThumbManager
 from mutagen.mp4 import MP4, MP4FreeForm
 from playlist.serializers import PlaylistSerializer
@@ -201,16 +202,8 @@ class IndexFromEmbed:
     def archive_video(self, video):
         """archive video file"""
         channel_id = video.json_data["channel"]["channel_id"]
-        folder = os.path.join(self.VIDEOS_BASE, channel_id)
-        if not os.path.exists(folder):
-            os.makedirs(folder)
-
-        new_path = os.path.join(folder, f"{video.youtube_id}.mp4")
-        if self.file_path == new_path:
-            # already archived
-            return
-
-        shutil.move(self.file_path, new_path, copy_function=shutil.copyfile)
+        target = video_path(self.VIDEOS_BASE, channel_id, video.youtube_id)
+        archive_file(self.file_path, target)
 
     def index_playlists(self, json_embed, video):
         """index playlists"""
@@ -234,16 +227,16 @@ class IndexFromEmbed:
             if playlist_id not in expected:
                 continue
 
+            playlist_art = ThumbManager(
+                playlist_id, item_type="playlist"
+            ).playlist_art_path()
             json_data = self._process_embedded_playlist(playlist_data)
             if not json_data:
                 continue
 
-            playlist_art = os.path.join(
-                self.CACHE_DIR, "playlists", f"{playlist_id}.jpg"
-            )
             self._restore_art_item(
                 video_mutagen,
-                "----:com.tubearchivist:playlist_{plalyist_id}",
+                f"----:com.tubearchivist:playlist_{playlist_id}",
                 playlist_art,
             )
 
@@ -308,7 +301,7 @@ class IndexFromEmbed:
             return
 
         art_item = video_mutagen.get(mutagen_key)
-        if not art_item and not isinstance(art_item, list):
+        if not isinstance(art_item, list) or not art_item:
             # is not embedded
             return
 

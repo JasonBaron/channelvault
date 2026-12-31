@@ -5,7 +5,7 @@ import VideoList from '../components/VideoList';
 import ChannelList from '../components/ChannelList';
 import PlaylistList from '../components/PlaylistList';
 import SubtitleList from '../components/SubtitleList';
-import EmbeddableVideoPlayer from '../components/EmbeddableVideoPlayer';
+import { PlaybackRequest } from '../components/PlaybackHost';
 import SearchExampleQueries from '../components/SearchExampleQueries';
 import Filterbar from '../components/Filterbar';
 import { useUserConfigStore } from '../stores/UserConfigStore';
@@ -132,12 +132,11 @@ const Search = () => {
   return (
     <>
       <title>ChannelVault | Search</title>
-      <EmbeddableVideoPlayer videoId={videoId} />
+      <PlaybackRequest videoId={videoId} />
       <div className="boxed-content cv-find">
         <h1>Search</h1>
         <div role="search" className="cv-find-box">
           <input
-            autoFocus
             aria-label="Search library"
             type="search"
             autoComplete="off"

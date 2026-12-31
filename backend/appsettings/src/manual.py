@@ -10,10 +10,14 @@ import os
 import re
 import shutil
 import subprocess
+from pathlib import Path
 
 from appsettings.src.config import AppConfig
+from common.src.archive import archive_file, identity
 from common.src.env_settings import EnvironmentSettings
+from common.src.file_paths import child_path, indexed_video, media_id
 from common.src.helper import ignore_filelist
+from common.src.staging import stage_folder
 from download.src.queue_interact import PendingInteract
 from download.src.thumbnails import ThumbManager
 from PIL import Image
@@ -86,43 +90,40 @@ class ImportFolderScanner:
 
     def match_files(self, all_files):
         """loop through all files, join what matches"""
-        self.to_import = []
-
-        current_video = self._get_template()
-        last_base = False
-
+        # Sorting alone can interleave Clip.png and Clip.name.mp4.
+        # Only a media file starts an import. Leave orphan sidecars alone.
+        groups = {
+            stem: self._get_template()
+            for stem, ext in map(os.path.splitext, all_files)
+            if ext.lower() in self.EXT_MAP["media"]
+        }
         for file_path in all_files:
-            base_name, ext = self._detect_base_name(file_path)
+            base_name, ext = self._detect_base_name(file_path, groups)
             key, file_path = self._detect_type(file_path, ext)
-            if not key or not file_path:
+            if not key or base_name not in groups:
                 continue
 
-            if base_name != last_base:
-                if last_base:
-                    print(f"manual import: {current_video}")
-                    self.to_import.append(current_video)
-
-                current_video = self._get_template()
-                last_base = base_name
-
+            current_video = groups[base_name]
             if key == "subtitle":
                 current_video["subtitle"].append(file_path)
             else:
                 current_video[key] = file_path
 
-        if current_video.get("media"):
-            print(f"manual import: {current_video}")
-            self.to_import.append(current_video)
+        self.to_import = list(groups.values())
 
-    def _detect_base_name(self, file_path):
+    def _detect_base_name(self, file_path, media_stems):
         """extract base_name and ext for matching"""
         base_name_raw, ext = os.path.splitext(file_path)
         base_name, ext2 = os.path.splitext(base_name_raw)
 
-        if ext2:
-            if ISO639Utils.short2long(ext2.strip(".")) or ext2 == ".info":
-                # valid secondary extension
-                return base_name, ext
+        # Prefer an exact media stem. yt-dlp treats the first two
+        # letters of ordinary words like ".name" as a language code.
+        if base_name_raw in media_stems:
+            return base_name_raw, ext
+        if ext.lower() == ".json" and ext2 == ".info":
+            return base_name, ext
+        if ext.lower() == ".vtt" and ext2 and ISO639Utils.short2long(ext2[1:]):
+            return base_name, ext
 
         return base_name_raw, ext
 
@@ -150,15 +151,34 @@ class ImportFolderScanner:
             self._dump_thumb(current_video)
             self._convert_thumb(current_video)
             self._get_subtitles(current_video)
-            self._convert_video(current_video)
+            self._import_video(current_video, config)
 
-            print(f"manual import: {current_video}")
-            ManualImport(
-                current_video,
-                config,
-                ignore_error=self.ignore_error,
-                prefer_local=self.prefer_local,
-            ).run()
+    def _import_video(self, current_video, config):
+        """Keep the original until the converted video has been archived."""
+        source = Path(current_video["media"])
+        original = identity(source)
+        if source.suffix.lower() == ".mp4":
+            self._run_import(current_video, config)
+            return
+
+        with stage_folder(source.parent, "import") as folder:
+            converted = str(Path(folder) / "converted.mp4")
+            self._convert_video(str(source), converted)
+            if identity(source) != original:
+                raise ValueError("Import source changed during conversion")
+            archived = self._run_import(
+                dict(current_video, media=converted), config
+            )
+            if archived and identity(source) == original:
+                source.unlink()
+
+    def _run_import(self, current_video, config):
+        return ManualImport(
+            current_video,
+            config,
+            ignore_error=self.ignore_error,
+            prefer_local=self.prefer_local,
+        ).run()
 
     def _notify(self, idx, current_video):
         """send notification back to task"""
@@ -263,8 +283,8 @@ class ImportFolderScanner:
     @staticmethod
     def dump_mpv_thumb(media_path, idx, thumb_type):
         """write cover to disk for mkv"""
-        _, media_ext = os.path.splitext(media_path)
-        new_path = f"{media_path.rstrip(media_ext)}{thumb_type}"
+        stem, _ = os.path.splitext(media_path)
+        new_path = f"{stem}{thumb_type}"
         subprocess.run(
             [
                 "ffmpeg",
@@ -359,8 +379,8 @@ class ImportFolderScanner:
     @staticmethod
     def dump_mp4_thumb(media_path, thumb_type):
         """save cover to disk"""
-        _, ext = os.path.splitext(media_path)
-        new_path = f"{media_path.rstrip(ext)}.{thumb_type}"
+        stem, _ = os.path.splitext(media_path)
+        new_path = f"{stem}.{thumb_type}"
 
         subprocess.run(
             [
@@ -380,28 +400,29 @@ class ImportFolderScanner:
 
         return new_path
 
-    def _convert_video(self, current_video):
-        """convert if needed"""
-        current_path = current_video["media"]
-        base_path, ext = os.path.splitext(current_path)
-        if ext == ".mp4":
-            return
-
-        new_path = base_path + ".mp4"
+    def _convert_video(self, current_path, new_path):
+        """Reject failed encodes and missing video streams."""
         subprocess.run(
             [
                 "ffmpeg",
+                "-nostdin",
+                "-xerror",
+                "-loglevel",
+                "warning",
                 "-i",
                 current_path,
                 new_path,
-                "-loglevel",
-                "warning",
-                "-stats",
             ],
             check=True,
         )
-        current_video["media"] = new_path
-        os.remove(current_path)
+        streams = self._get_streams(new_path)["streams"]
+        if not any(
+            stream["codec_type"] == "video"
+            and not stream.get("disposition", {}).get("attached_pic")
+            and float(stream.get("duration") or 0) > 0
+            for stream in streams
+        ):
+            raise ValueError("Cannot verify converted video")
 
 
 class ManualImport:
@@ -415,8 +436,8 @@ class ManualImport:
         self.ignore_error: bool = ignore_error
         self.prefer_local: bool = prefer_local
 
-    def run(self):
-        """run all"""
+    def run(self) -> bool:
+        """Return true only once the media was archived."""
         json_data = None
         if self.prefer_local:
             # embedded first
@@ -427,7 +448,7 @@ class ManualImport:
             ).run_index()
             if json_data:
                 self._cleanup()
-                return
+                return True
 
         try:
             json_data = self.index_metadata()
@@ -442,16 +463,17 @@ class ManualImport:
 
             if json_data:
                 self._cleanup()
-                return
+                return True
 
         if not json_data:
-            return
+            return False
 
         self._move_to_archive(json_data)
         self._cleanup()
 
         Comments(self.current_video["video_id"]).build_json(upload=True)
         YoutubeVideo(self.current_video["video_id"]).embed_metadata()
+        return True
 
     def index_metadata(self) -> dict | None:
         """get metadata from yt or json"""
@@ -500,20 +522,16 @@ class ManualImport:
 
     def _move_to_archive(self, json_data):
         """move identified media file to archive"""
-        videos = EnvironmentSettings.MEDIA_DIR
-        channel, file = os.path.split(json_data["media_url"])
-        channel_folder = os.path.join(videos, channel)
-        if not os.path.exists(channel_folder):
-            os.makedirs(channel_folder)
-
-        old_path = self.current_video["media"]
-        new_path = os.path.join(channel_folder, file)
-        shutil.move(old_path, new_path, copy_function=shutil.copyfile)
-        base_name, _ = os.path.splitext(new_path)
+        root = EnvironmentSettings.MEDIA_DIR
+        video_id = self.current_video["video_id"]
+        target = indexed_video(root, json_data, video_id)
         for old_path in self.current_video["subtitle"]:
-            lang = old_path.split(".")[-2]
-            new_path = f"{base_name}.{lang}.vtt"
-            shutil.move(old_path, new_path, copy_function=shutil.copyfile)
+            lang = media_id(Path(old_path).stem.split(".")[-1])
+            archive_file(
+                old_path,
+                child_path(root, target.parent.name, f"{video_id}.{lang}.vtt"),
+            )
+        archive_file(self.current_video["media"], target)
 
     def _cleanup(self):
         """cleanup leftover files, clean up from queue"""

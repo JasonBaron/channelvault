@@ -70,6 +70,17 @@ class PlaylistSerializer(serializers.Serializer):
     _index = serializers.CharField(required=False)
     _score = serializers.IntegerField(required=False)
 
+    def to_representation(self, instance):
+        """Restored playlists may lack artwork on write responses."""
+        if "playlist_thumbnail" not in instance:
+            instance = {
+                **instance,
+                "playlist_thumbnail": (
+                    f"/media/thumb/playlist/{instance['playlist_id']}.jpg"
+                ),
+            }
+        return super().to_representation(instance)
+
 
 class HiddenRuleSerializer(serializers.Serializer):
     kind = serializers.ChoiceField(choices=["channel", "playlist"])

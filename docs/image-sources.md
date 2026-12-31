@@ -4,7 +4,16 @@ Use one running stack. Keep your service names, mounts, credentials, signing key
 
 ## Choose an image
 
-- **GHCR**. Copy the full image digest from a successful publish run for your commit. Check the test and security jobs and review the Trivy report. Pull that digest on the target Docker engine. The moving `:main` tag is convenient for setup. With the default pull policy, a cached tag can stay on an older build.
+| GHCR tag | What it follows |
+| --- | --- |
+| `:latest` or `:main` | Verified `main` releases. The first `:latest` tag requires a successful main promotion. |
+| `:nightly` or `:develop` | Verified `develop` builds. Updated on successful pushes, with no timer. |
+| `:cv-60.1-687f9534adc0` | Example of a specific build. For exact identity use its `@sha256:…` digest. |
+
+In either installer, set `CHANNELVAULT_IMAGE` to the full image reference in `.env`. For a moving tag, explicitly pull before recreating the app. See [upgrade checks](upgrade.md) first. A tag change alone does not restart a container.
+
+
+- **GHCR**. Copy the full image digest from a successful publish run for your commit. Check the test and security jobs and review the Trivy report. Pull that digest on the target Docker engine. With the default pull policy, a cached tag can stay on an older build.
 - **Local**. Build the reviewed commit with the repository Dockerfile on the target engine through Portainer. Use the first 12 characters of the commit for `CV_REVISION`, tag the image `channelvault-local:trial-<CV_REVISION>`, set the build argument `CHANNELVAULT_BUILD=trial-<CV_REVISION>` and label `org.opencontainers.image.revision` with the full commit. Keep each tag attached to one image ID. Local tags exist only on that engine.
 
 ## Validate before updating

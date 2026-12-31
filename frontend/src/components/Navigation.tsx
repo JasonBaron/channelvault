@@ -30,9 +30,11 @@ const Navigation = ({
   }, []);
 
   const brand = (
-    <Link to={Routes.Home} className="cv-brand" aria-label="ChannelVault home">
+    <Link to={Routes.Home} className="cv-brand" aria-label="ChannelVault by JeTreL Labs home">
       <img alt="" width="32" height="32" src="/img/channelvault.svg" />
-      <span>ChannelVault</span>
+      <span>
+        ChannelVault<small>by JeTreL Labs</small>
+      </span>
     </Link>
   );
 

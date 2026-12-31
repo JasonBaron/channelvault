@@ -1,0 +1,74 @@
+.cv-theme {
+  align-items: start;
+}
+.cv-theme > label {
+  padding-top: 12px;
+}
+.cv-theme-tools,
+.cv-palette-preview {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.cv-theme-upload {
+  position: relative;
+  overflow: hidden;
+  cursor: pointer;
+  padding: 8px 12px;
+  border: 1px solid currentColor;
+  border-radius: 7px;
+}
+.cv-theme-upload:focus-within {
+  outline: 2px solid var(--accent-font-dark);
+  outline-offset: 3px;
+}
+.cv-theme-upload input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.cv-theme-tools a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  font-size: 0.92rem;
+}
+.cv-theme small {
+  display: block;
+  max-width: 63ch;
+  line-height: 1.5;
+  margin: 8px 0;
+}
+.cv-palette-preview {
+  margin: 12px 0;
+  max-width: 440px;
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+}
+.cv-palette-preview > span {
+  display: grid;
+  gap: 7px;
+  flex: 1 1 156px;
+  padding: 12px;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+.cv-palette-preview b {
+  color: #fff;
+  padding: 10px 14px;
+  border-radius: 7px;
+  font-size: 14px;
+}
+.cv-palette-track {
+  border-radius: 4px;
+  overflow: hidden;
+}
+.cv-palette-track i {
+  display: block;
+  width: 58%;
+  height: 4px;
+}

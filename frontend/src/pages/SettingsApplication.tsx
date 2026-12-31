@@ -1,3 +1,5 @@
+import UpdateSettings from '../components/UpdateSettings';
+import { loadFailed, saveFailed } from '../stores/RequestNotice';
 import PerformanceSettings from '../components/PerformanceSettings';
 import { useLocation } from 'react-router-dom';
 import '../components/DownloadSchedule.css';
@@ -47,8 +49,10 @@ const SettingsApplication = () => {
   const [livePageSize, setLivePageSize] = useState<number | null>(null);
   const [shortPageSize, setShortPageSize] = useState<number | null>(null);
   const [playlistPageSize, setPlaylistPageSize] = useState<number | null>(null);
+  const [playlistHours, setPlaylistHours] = useState<number | null>(null);
+  const [channelHours, setChannelHours] = useState<number | null>(null);
   const [isAutostart, setIsAutostart] = useState<boolean>(false);
-  const [isExtractFlat, setIsExtractFlat] = useState<boolean>(false);
+  const [isExtractFlat, setIsExtractFlat] = useState<boolean>(true);
 
   // Downloads
   const [currentScrapingSleep, setCurrentScrapingSleep] = useState<number | null>(null);
@@ -82,6 +86,7 @@ const SettingsApplication = () => {
   // Snapshots
   const [enableSnapshots, setEnableSnapshots] = useState(false);
   const [isSnapshotQueued, setIsSnapshotQueued] = useState(false);
+  const [snapshotResult, setSnapshotResult] = useState('');
   const [restoringSnapshot, setRestoringSnapshot] = useState(false);
 
   const fetchData = async () => {
@@ -100,8 +105,10 @@ const SettingsApplication = () => {
     setLivePageSize(appSettingsConfigData?.subscriptions.live_channel_size ?? null);
     setShortPageSize(appSettingsConfigData?.subscriptions.shorts_channel_size ?? null);
     setPlaylistPageSize(appSettingsConfigData?.subscriptions.playlist_size || null);
+    setPlaylistHours(appSettingsConfigData?.subscriptions.playlist_refresh_hours ?? null);
+    setChannelHours(appSettingsConfigData?.subscriptions.channel_playlist_refresh_hours ?? null);
     setIsAutostart(appSettingsConfigData?.subscriptions.auto_start || false);
-    setIsExtractFlat(appSettingsConfigData?.subscriptions.extract_flat || false);
+    setIsExtractFlat(appSettingsConfigData?.subscriptions.extract_flat ?? true);
 
     // Downloads
     setCurrentScrapingSleep(appSettingsConfigData?.downloads.sleep_interval || null);
@@ -145,12 +152,16 @@ const SettingsApplication = () => {
     const [group, key] = configKey.split('.');
     const updatedConfig = { [group]: { [key]: configValue } } as Partial<AppSettingsConfigType>;
     const result = await updateAppsettingsConfig(updatedConfig);
+    if (result.status !== 200 || result.error) throw new Error('Settings update failed');
     if (configKey === 'downloads.pot_provider_url') {
-      if (result.status !== 200 || result.error) throw new Error();
       const check = await loadAppsettingsConfig();
       if (check.data?.downloads?.pot_provider_url !== configValue) throw new Error();
     }
     setRefresh(true);
+  };
+
+  const handleToggle = (name: string, checked: boolean) => {
+    void handleUpdateConfig(name, checked).catch(saveFailed);
   };
 
   const handleCookieAction = async (action: 'save' | 'validate' | 'revoke') => {
@@ -181,13 +192,13 @@ const SettingsApplication = () => {
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    fetchData();
+    fetchData().catch(loadFailed);
   }, []);
 
   useEffect(() => {
     if (refresh) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
-      fetchData();
+      fetchData().catch(loadFailed);
       setRefresh(false);
     }
   }, [refresh]);
@@ -212,6 +223,7 @@ const SettingsApplication = () => {
         </div>
         {appSettingsConfig && (
           <div className="cv-options">
+            <UpdateSettings initial={appSettingsConfig.application?.update_channel || 'auto'} />
             <PerformanceSettings />
             <details className="info-box-item" id="subscriptions">
               <summary>
@@ -290,12 +302,50 @@ const SettingsApplication = () => {
               </div>
               <div className="settings-box-wrapper">
                 <div>
+                  <label htmlFor="playlist-hours">Subscribed playlists (hours)</label>
+                  <p id="playlist-interval-help">
+                    Minimum time between YouTube checks during channel discovery and after
+                    downloads. Use 0 or Reset to check every time. Enter whole hours up to 720.
+                  </p>
+                </div>
+                <InputConfig
+                  id="playlist-hours"
+                  describedBy="playlist-interval-help"
+                  type="number"
+                  name="subscriptions.playlist_refresh_hours"
+                  value={playlistHours}
+                  setValue={setPlaylistHours}
+                  oldValue={appSettingsConfig.subscriptions.playlist_refresh_hours ?? null}
+                  updateCallback={handleUpdateConfig}
+                />
+              </div>
+              <div className="settings-box-wrapper">
+                <div>
+                  <label htmlFor="channel-playlist-hours">Other channel playlists (hours)</label>
+                  <p id="channel-interval-help">
+                    New playlists and saved videos are still matched. Subscription scans and
+                    individual playlist reindexing always check YouTube.
+                  </p>
+                </div>
+                <InputConfig
+                  id="channel-playlist-hours"
+                  describedBy="playlist-interval-help channel-interval-help"
+                  type="number"
+                  name="subscriptions.channel_playlist_refresh_hours"
+                  value={channelHours}
+                  setValue={setChannelHours}
+                  oldValue={appSettingsConfig.subscriptions.channel_playlist_refresh_hours ?? null}
+                  updateCallback={handleUpdateConfig}
+                />
+              </div>
+              <div className="settings-box-wrapper">
+                <div>
                   <p>Autostart download subscriptions</p>
                 </div>
                 <ToggleConfig
                   name="subscriptions.auto_start"
                   value={isAutostart}
-                  updateCallback={handleUpdateConfig}
+                  updateCallback={handleToggle}
                 />
               </div>
               <div className="settings-box-wrapper">
@@ -305,7 +355,7 @@ const SettingsApplication = () => {
                 <ToggleConfig
                   name="subscriptions.extract_flat"
                   value={isExtractFlat}
-                  updateCallback={handleUpdateConfig}
+                  updateCallback={handleToggle}
                 />
               </div>
             </details>
@@ -333,7 +383,10 @@ const SettingsApplication = () => {
               />
               {userConfig.show_help_text && (
                 <div className="help-text">
-                  <p>The wait varies by roughly 50% around your interval.</p>
+                  <p>
+                    This wait applies to video transfers and manual imports. Subscription scans pace
+                    metadata requests separately and back off when the provider is busy.
+                  </p>
                 </div>
               )}
               <div className="settings-box-wrapper">
@@ -400,7 +453,7 @@ const SettingsApplication = () => {
                 <ToggleConfig
                   name="downloads.add_metadata"
                   value={embedMetadata}
-                  updateCallback={handleUpdateConfig}
+                  updateCallback={handleToggle}
                 />
               </div>
             </details>
@@ -447,31 +500,17 @@ const SettingsApplication = () => {
                     <div>
                       <p>Enable auto generated subtitles</p>
                     </div>
-                    <div className="toggle">
-                      <div className="toggleBox">
-                        <input
-                          name="subtitle_source"
-                          type="checkbox"
-                          checked={subtitleSource === 'auto'}
-                          onChange={event => {
-                            handleUpdateConfig(
-                              'downloads.subtitle_source',
-                              event.target.checked ? 'auto' : 'user',
-                            );
-                          }}
-                        />
-                        {subtitleSource === 'user' && (
-                          <label htmlFor="" className="ofbtn">
-                            Off
-                          </label>
-                        )}
-                        {subtitleSource === 'auto' && (
-                          <label htmlFor="" className="onbtn">
-                            On
-                          </label>
-                        )}
-                      </div>
-                    </div>
+                    <ToggleConfig
+                      name="subtitle_source"
+                      label="Enable auto generated subtitles"
+                      value={subtitleSource === 'auto'}
+                      updateCallback={(_, checked) => {
+                        handleUpdateConfig(
+                          'downloads.subtitle_source',
+                          checked ? 'auto' : 'user',
+                        ).catch(saveFailed);
+                      }}
+                    />
                   </div>
                   <div className="settings-box-wrapper">
                     <div>
@@ -480,7 +519,7 @@ const SettingsApplication = () => {
                     <ToggleConfig
                       name="downloads.subtitle_index"
                       value={indexSubtitles}
-                      updateCallback={handleUpdateConfig}
+                      updateCallback={handleToggle}
                     />
                   </div>
                 </>
@@ -543,7 +582,9 @@ const SettingsApplication = () => {
                       name="downloads.comment_sort"
                       value={commentsSort}
                       onChange={event => {
-                        handleUpdateConfig('downloads.comment_sort', event.target.value);
+                        handleUpdateConfig('downloads.comment_sort', event.target.value).catch(
+                          saveFailed,
+                        );
                       }}
                     >
                       <option value="top">sort comments by top</option>
@@ -780,7 +821,7 @@ const SettingsApplication = () => {
                 <ToggleConfig
                   name="downloads.integrate_ryd"
                   value={downloadDislikes}
-                  updateCallback={handleUpdateConfig}
+                  updateCallback={handleToggle}
                 />
               </div>
               <div className="settings-box-wrapper">
@@ -795,7 +836,7 @@ const SettingsApplication = () => {
                 <ToggleConfig
                   name="downloads.integrate_sponsorblock"
                   value={enableSponsorBlock}
-                  updateCallback={handleUpdateConfig}
+                  updateCallback={handleToggle}
                 />
               </div>
               <div className="settings-box-wrapper">
@@ -805,7 +846,7 @@ const SettingsApplication = () => {
                 <ToggleConfig
                   name="application.enable_cast"
                   value={enableCast}
-                  updateCallback={handleUpdateConfig}
+                  updateCallback={handleToggle}
                 />
               </div>
             </details>
@@ -818,19 +859,20 @@ const SettingsApplication = () => {
                 <div className="help-text">
                   <p>
                     Automatically create daily deduplicated snapshots of the index, stored in
-                    Elasticsearch. Restoring from snapshot replaced your current index with the
-                    index from the snapshot. Disabling snapshots deletes existing snapshots.
+                    Elasticsearch. Restoring a snapshot replaces the active catalog after
+                    validation. Turning off the schedule keeps existing snapshots. Turn it back on
+                    to browse or restore them.
                   </p>
                 </div>
               )}
               <div className="settings-box-wrapper">
                 <div>
-                  <p>Enable Index Snapshot</p>
+                  <p>Schedule daily index snapshots</p>
                 </div>
                 <ToggleConfig
                   name="application.enable_snapshot"
                   value={enableSnapshots}
-                  updateCallback={handleUpdateConfig}
+                  updateCallback={handleToggle}
                 />
               </div>
               <div className="settings-box-wrapper">
@@ -858,16 +900,39 @@ const SettingsApplication = () => {
                           )}
                         </p>
                         <br />
-                        {restoringSnapshot && <p>Snapshot restore started</p>}
+                        <p role="status">
+                          {restoringSnapshot
+                            ? 'Restoring and validating snapshot…'
+                            : snapshotResult}
+                        </p>
                         {!restoringSnapshot && snapshots.snapshots && (
                           <>
                             {snapshots.snapshots?.slice(0, visibleSnapshotCount).map(snapshot => (
                               <p key={snapshot.id}>
                                 <Button
                                   label="Restore"
+                                  disabled={snapshot.state !== 'SUCCESS'}
                                   onClick={async () => {
+                                    if (
+                                      !window.confirm(
+                                        `Replace all catalog indexes with snapshot ${snapshot.id}? Later changes will no longer be visible. Stop other jobs first.`,
+                                      )
+                                    )
+                                      return;
                                     setRestoringSnapshot(true);
-                                    await restoreSnapshot(snapshot.id);
+                                    try {
+                                      const result = await restoreSnapshot(snapshot.id);
+                                      if (!result.data?.accepted) throw new Error();
+                                      setSnapshotResult(
+                                        'Snapshot restored. Reload to see the restored catalog.',
+                                      );
+                                    } catch {
+                                      setSnapshotResult(
+                                        'Restore could not be confirmed. Check the catalog and server logs before retrying.',
+                                      );
+                                    } finally {
+                                      setRestoringSnapshot(false);
+                                    }
                                   }}
                                 />{' '}
                                 Snapshot created on:{' '}

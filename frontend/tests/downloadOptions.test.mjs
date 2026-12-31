@@ -145,3 +145,10 @@ test('changing 10% to 5% reuses the measured average and preserves the verified 
     'Save quality and speed',
   );
 });
+
+test('speed limits accept leading decimals and reject malformed or very long numbers', () => {
+  assert.equal(parse({ limit: '.5', threshold: '' }).values.limit_speed, 61);
+  for (const limit of ['1.', '1.2.3', '.', '1'.repeat(50000) + 'x']) {
+    assert.ok(parse({ limit, threshold: '' }).error);
+  }
+});

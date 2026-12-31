@@ -51,7 +51,7 @@ class CsrfLoggingSessionAuthentication(SessionAuthentication):
             if settings.DEBUG:
                 DRF_LOGGER.warning(
                     "CSRF validation failed. Check the browser origin, "
-                    "TA_HOST and session cookies."
+                    "CV_HOST (or TA_HOST) and session cookies."
                 )
             raise
 

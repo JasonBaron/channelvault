@@ -1,6 +1,24 @@
 # ChannelVault screenshots
 
-These captures show the Phase 2 interface with sample channels, thumbnails and activity.
+These screenshots use fictional channels and sample activity. The Library and Playlists captures use original AI-generated thumbnails.
+
+## Library
+
+Start a video from the Cinema banner or browse recent downloads. Switch to Grid, List or Table when you want to see more of the archive.
+
+![Cinema view with a northern lights feature and eight recent downloads](assets/demo/library.png)
+
+## Playlists
+
+See how much of each playlist is saved and how many videos you still have to watch.
+
+![Subscribed playlists with download and watch counts](assets/demo/playlists.png)
+
+## On a phone
+
+The same library fits a narrow browser window. This preview uses a mobile viewport in Chrome.
+
+<img src="assets/demo/mobile.png" width="360" alt="Mobile Library with Cinema view and recent downloads">
 
 ## Downloads
 

@@ -1,3 +1,4 @@
+import { loadFailed } from '../stores/RequestNotice';
 import { useEffect, useState } from 'react';
 import { Link, useOutletContext, useParams, useSearchParams } from 'react-router-dom';
 import { OutletContextType } from './Base';
@@ -15,7 +16,7 @@ import ChannelCoverage from '../components/ChannelCoverage';
 import useIsAdmin from '../functions/useIsAdmin';
 import loadChannelById, { ChannelResponseType } from '../api/loader/loadChannelById';
 import ScrollToTopOnNavigate from '../components/ScrollToTop';
-import EmbeddableVideoPlayer from '../components/EmbeddableVideoPlayer';
+import { PlaybackRequest } from '../components/PlaybackHost';
 import updateWatchedState from '../api/actions/updateWatchedState';
 import Button from '../components/Button';
 import loadVideoListByFilter, {
@@ -96,7 +97,7 @@ const ChannelVideo = ({ videoType }: ChannelVideoProps) => {
       setVideoReponse(videos);
       setVideoAggsResponse(channelAggs);
       setRefresh(false);
-    })();
+    })().catch(loadFailed);
   }, [
     refresh,
     userConfig.sort_by,
@@ -186,7 +187,7 @@ const ChannelVideo = ({ videoType }: ChannelVideoProps) => {
           />
         </div>
 
-        <EmbeddableVideoPlayer videoId={videoId} />
+        <PlaybackRequest videoId={videoId} />
 
         <div className={`boxed-content ${gridView}`}>
           <div className={`video-list ${viewStyle} ${gridViewGrid}`}>

@@ -94,7 +94,7 @@ const VideoListItem = ({
           <div className="video-thumb">
             <VideoThumbnail videoThumbUrl={video.vid_thumb_url} />
 
-            {video.player.progress && (
+            {!!video.player.progress && (
               <div
                 className="video-progress-bar"
                 id={`progress-${video.youtube_id}`}

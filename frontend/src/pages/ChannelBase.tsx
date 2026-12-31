@@ -1,3 +1,4 @@
+import { loadFailed } from '../stores/RequestNotice';
 import { Link, Outlet, useOutletContext, useParams } from 'react-router-dom';
 import Routes from '../configuration/routes/RouteList';
 import { OutletContextType } from './Base';
@@ -34,7 +35,7 @@ const ChannelBase = () => {
 
       const channelNavResponse = await loadChannelNav(channelId);
       setChannelNav(channelNavResponse);
-    })();
+    })().catch(loadFailed);
   }, [channelId]);
 
   const errorMessage = channelResponseError?.error;

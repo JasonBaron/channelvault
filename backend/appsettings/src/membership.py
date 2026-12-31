@@ -13,6 +13,10 @@ from common.src.ta_redis import RedisArchivist
 from django.conf import settings
 
 
+class MissingMembershipToken(ValueError):
+    """No membership credential has been configured."""
+
+
 class Membership:
     """membership"""
 
@@ -42,7 +46,7 @@ class Membership:
         """get headers with api key"""
         token = self.token()
         if not token:
-            raise ValueError("expected MB_API_KEY")
+            raise MissingMembershipToken("Membership token required.")
 
         headers = {"Authorization": f"Token {token}"}
         headers.update(settings.TA_USERAGENT)
@@ -51,10 +55,11 @@ class Membership:
 
     def sync_subs(self):
         """sync subscriptions, works if within max limits"""
+        headers = self._get_headers()
         to_sync = self._get_to_sync()
         response = requests.post(
             f"{self.BASE_URL}/api/profile/subscription/?delete=true",
-            headers=self._get_headers(),
+            headers=headers,
             json=to_sync,
             timeout=30,
         )

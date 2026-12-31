@@ -204,3 +204,40 @@ def test_verification_leaves_video_pending(worker):
     assert (
         DownloadAttempt.objects.get().reason == "YouTube verification required"
     )
+
+
+@pytest.mark.parametrize(
+    "message,reason",
+    [
+        ("This video is private", "Private video"),
+        ("Private video. Sign in", "Private video"),
+        ("Join this channel to get access", "Membership required"),
+        ("Only available to this channel's members", "Membership required"),
+        ("Members-only content", "Membership required"),
+    ],
+)
+def test_access_failure_held_until_explicit_retry(worker, message, reason):
+    del worker._handle_error
+    worker.yt.download.return_value = (False, message + " private-detail")
+    with patch.object(handler, "ElasticWrap") as elastic:
+        elastic.return_value.post.return_value = ({}, 200)
+        assert worker.run_queue() == (0, 1)
+    assert worker.skipped_ids == {"abc"}
+    assert DownloadAttempt.objects.get().reason == reason
+    elastic.assert_called_once_with("ta_download/_update/abc?refresh=wait_for")
+    elastic.return_value.post.assert_called_once_with(
+        data={"doc": {"message": reason, "auto_start": False}}
+    )
+
+
+def test_timeout_is_not_an_access_denial(worker):
+    del worker._handle_error
+    worker.yt.download.return_value = (False, "connection timed out")
+    with patch.object(handler, "ElasticWrap") as elastic:
+        elastic.return_value.post.return_value = ({}, 200)
+        assert worker.run_queue() == (0, 1)
+    elastic.assert_called_once_with("ta_download/_update/abc")
+    elastic.return_value.post.assert_called_once_with(
+        data={"doc": {"message": "connection timed out"}}
+    )
+    assert DownloadAttempt.objects.get().reason == "Timed out"
