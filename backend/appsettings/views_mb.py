@@ -34,8 +34,10 @@ class MembershipProfileView(ApiBaseView):
 
         try:
             profile_response = Membership().get_profile()
-        except MissingMembershipToken as error:
-            return Response({"error": str(error)}, status=400)
+        except MissingMembershipToken:
+            return Response(
+                {"error": "Membership token required."}, status=400
+            )
 
         try:
             response_json = profile_response.json()
@@ -68,8 +70,10 @@ class MembershipSubscriptionSync(ApiBaseView):
         """post request"""
         try:
             response = Membership().sync_subs()
-        except MissingMembershipToken as error:
-            return Response({"error": str(error)}, status=400)
+        except MissingMembershipToken:
+            return Response(
+                {"error": "Membership token required."}, status=400
+            )
 
         if not response.ok:
             try:

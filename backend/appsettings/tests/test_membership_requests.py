@@ -87,6 +87,26 @@ def test_missing_token_never_calls_service(remote, monkeypatch, request_view):
 
 
 @pytest.mark.parametrize(
+    "request_view",
+    [views.MembershipProfileView.get, views.MembershipSubscriptionSync.post],
+)
+def test_missing_token_keeps_internal_details_private(
+    remote, monkeypatch, request_view
+):
+    failure = membership.MissingMembershipToken("internal fixture detail")
+    monkeypatch.setattr(
+        membership.Membership, "token", Mock(side_effect=failure)
+    )
+
+    result = request_view(None)
+
+    assert result.status_code == 400
+    assert result.data == {"error": "Membership token required."}
+    remote.get.assert_not_called()
+    remote.post.assert_not_called()
+
+
+@pytest.mark.parametrize(
     "response,message",
     [
         (reply(403, {"detail": "denied"}), "denied"),
