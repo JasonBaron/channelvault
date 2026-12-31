@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 
 REDIS = "redis:7-alpine"
-ES = "docker.elastic.co/elasticsearch/elasticsearch:9.5.5"
+ES = "docker.elastic.co/elasticsearch/elasticsearch:9.5.9"
 FIXTURE = Path(__file__).with_name("drill_fixture.py")
 APP = "ghcr.io/jasonbaron/channelvault@sha256:"
 

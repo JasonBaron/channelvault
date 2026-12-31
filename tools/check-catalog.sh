@@ -36,7 +36,7 @@ id=$(docker run -d --rm -p 127.0.0.1::9200 \
   -e xpack.security.http.ssl.key=tls/key.pem \
   -e xpack.security.http.ssl.certificate=tls/cert.pem \
   -e path.repo=/usr/share/elasticsearch/cv-snapshots -e 'ES_JAVA_OPTS=-Xms512m -Xmx512m' \
-  docker.elastic.co/elasticsearch/elasticsearch:9.5.5)
+  docker.elastic.co/elasticsearch/elasticsearch:9.5.9)
 addr=$(docker port "$id" 9200)
 [[ "$addr" =~ ^127\.0\.0\.1:[0-9]+$ ]]
 url="https://$addr"

@@ -6,7 +6,7 @@ For older root-owned installations, the drill prepares only the newly copied cac
 
 ## Run it locally
 
-Use a Docker engine that can run Linux AMD64 containers, Python 3.10 or newer and enough space for both images, Elasticsearch 9.5.5, Redis 7 and two small libraries. The drill checks for at least 4 GiB free on each Elasticsearch data volume after the pulls. Leave extra room for snapshots and the catalog copy. Check `docker context show` first. Use the complete digest references from the publish summaries. For example, to repeat the PR #30 qualification from main `476377a1` to develop `a85f1226` run this from the repository root.
+Use a Docker engine that can run Linux AMD64 containers, Python 3.10 or newer and enough space for both images, Elasticsearch 9.5.9, Redis 7 and two small libraries. The drill checks for at least 4 GiB free on each Elasticsearch data volume after the pulls. Leave extra room for snapshots and the catalog copy. Check `docker context show` first. Use the complete digest references from the publish summaries. For example, to repeat the PR #30 qualification from main `476377a1` to develop `a85f1226` run this from the repository root.
 
 ```bash
 python3 -u tools/release_drill.py \

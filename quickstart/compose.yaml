@@ -37,7 +37,7 @@ services:
       - redis:/data
 
   elasticsearch:
-    image: docker.elastic.co/elasticsearch/elasticsearch:9.5.5
+    image: docker.elastic.co/elasticsearch/elasticsearch:9.5.9
     restart: unless-stopped
     environment:
       ELASTIC_PASSWORD: "${DATABASE_PASSWORD:?Set DATABASE_PASSWORD in .env}"
