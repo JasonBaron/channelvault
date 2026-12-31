@@ -1,7 +1,6 @@
 """Review the exact companion images exercised by the installer."""
 
 import json
-import sys
 from pathlib import Path
 
 from verify_scan import scanned_config
@@ -23,14 +22,18 @@ def summarize(service, report, digest):
     return critical
 
 
-def main(root):
+def main():
     print("### Companion images tested by the installer\n")
     print("| Service | Critical | High | Distinct High | High with a fix | Config ID |")
     print("| --- | ---: | ---: | ---: | ---: | --- |")
     critical = 0
     for service in ("archivist-redis", "archivist-es"):
-        report = json.loads((root / f"{service}.json").read_text())
-        digest, _ = scanned_config(root / f"{service}.tar", report)
+        archive = Path(f"{service}.tar")
+        evidence = Path(f"{service}.json")
+        if archive.is_symlink() or evidence.is_symlink():
+            raise ValueError("Expected local companion scan artifacts")
+        report = json.loads(evidence.read_text(encoding="utf-8"))
+        digest, _ = scanned_config(archive, report)
         critical += summarize(service, report, digest)
     print("\nReview the companion-scans artifact before release.")
     if critical:
@@ -38,4 +41,4 @@ def main(root):
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]))
+    main()

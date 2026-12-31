@@ -291,7 +291,8 @@ jobs:
               "$TRIVY" image --input /image.tar --scanners vuln --no-progress \
               --timeout 8m --format json > "$root/$service.json"
           done
-          python3 .github/scan_companions.py "$root" >> "$GITHUB_STEP_SUMMARY"
+          cd "$root"
+          python3 "$GITHUB_WORKSPACE/.github/scan_companions.py" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Preserve companion scan evidence
         if: ${{ !cancelled() }}

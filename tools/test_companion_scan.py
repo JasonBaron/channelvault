@@ -4,7 +4,6 @@ import hashlib
 import io
 import json
 import runpy
-import sys
 import tarfile
 from pathlib import Path
 
@@ -39,7 +38,7 @@ def image(root, service, findings=(), architecture="amd64"):
 def scan(tmp_path, monkeypatch):
     script = str(WORKFLOWS / "scan_companions.py")
     monkeypatch.syspath_prepend(str(WORKFLOWS))
-    monkeypatch.setattr(sys, "argv", [script, str(tmp_path)])
+    monkeypatch.chdir(tmp_path)
     image(tmp_path, "archivist-redis")
     image(tmp_path, "archivist-es")
     return lambda: runpy.run_path(script, run_name="__main__")
@@ -85,4 +84,13 @@ def test_swapped_scan_reports_block(tmp_path, scan):
 def test_wrong_platform_blocks_even_with_matching_report(tmp_path, scan):
     image(tmp_path, "archivist-redis", architecture="arm64")
     with pytest.raises(ValueError, match="Linux AMD64"):
+        scan()
+
+
+@pytest.mark.parametrize("suffix", ["json", "tar"])
+def test_linked_scan_inputs_are_rejected(tmp_path, scan, suffix):
+    path = tmp_path / f"archivist-redis.{suffix}"
+    original = path.rename(tmp_path / "other")
+    path.symlink_to(original)
+    with pytest.raises(ValueError, match="local companion"):
         scan()
