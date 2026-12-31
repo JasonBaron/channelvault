@@ -205,14 +205,16 @@ export function adminRecoveryTests({
     await page.getByLabel('Filter steps').selectOption('start');
     assert.equal(await rows.count(), 1);
     await button(page, 'Issues & retries (2)').click();
+    // Keep pointer hover separate from keyboard focus as the chart scrolls into view.
+    await page.mouse.move(0, 0);
     const bar = page
       .frameLocator('iframe[title="Interactive job steps"]')
-      .getByRole('button')
-      .last();
+      .getByRole('button', { name: 'Retry pending', exact: true });
+    await bar.scrollIntoViewIfNeeded();
     await bar.focus();
-    await page.getByText(/\+109s ·/).waitFor();
+    await page.getByText(/\+109s · Retry pending/).waitFor();
     await bar.click();
-    await page.locator('details[open] summary:focus').waitFor();
+    await page.locator('details[open] summary:focus').getByText('Retry pending').waitFor();
     await page.getByLabel('Search this log').fill('missing');
     await page.getByText('No matches.').waitFor();
     assert.ok(await button(page, 'Save log').isDisabled());
