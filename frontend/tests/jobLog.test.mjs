@@ -144,3 +144,28 @@ test('Old checks show a resolved title with the ID still searchable', () => {
   assert.equal(failed.name, media);
   assert.equal(failed.result, 'Download failed · Timed out');
 });
+
+test('subscription history distinguishes tabs and identifies provider backoff', () => {
+  const entries = ['Videos', 'Shorts', 'Streams'].flatMap((tab, index) => [
+    { stage: 'scan', item: 'creator', text: 'Checking', current: index + 1, total: 3, tab },
+    {
+      stage: 'scanned',
+      item: 'creator',
+      text: 'Done',
+      current: index + 1,
+      total: 3,
+      outcome: 'No new videos queued',
+    },
+  ]);
+  assert.deepEqual(
+    timeline(entries).map(step => step.name),
+    ['Videos · creator', 'Shorts · creator', 'Streams · creator'],
+  );
+  const paused = { stage: 'scan_backoff', text: 'Provider busy' };
+  const failed = { stage: 'scan_aborted', text: 'Stopped' };
+  assert.deepEqual(filterEvents([...entries, paused, failed], '', 'issues'), [paused, failed]);
+  assert.match(
+    guidance({ ...job, status: 'failed' }, [paused, failed, { stage: 'failed', text: 'Failed' }]),
+    /Retry|Try again/,
+  );
+});

@@ -19,7 +19,7 @@ from channel.src import coverage
 from channel.src.index import YoutubeChannel
 from common.src.ta_redis import RedisArchivist
 from common.src.urlparser import ParsedURLType, Parser
-from download.src import scan_state
+from download.src import scan_pacing, scan_state
 from download.src.download_now import DownloadRun
 from download.src.queue import PendingList
 from download.src.subscriptions import (
@@ -198,7 +198,11 @@ def update_subscribed(self, channel_id=None, continuation=False):
 
     try:
         manager.init(self)
-        return _scan_all(self, progress)
+        with scan_pacing.subscription_requests(self, progress):
+            return _scan_all(self, progress)
+    except scan_pacing.ScanStopped:
+        scan_state.cancel(self.request.id)
+        return "Subscription scan stopped."
     except scan_state.ScanPaused:
         self.request.cv_paused = True
         return "Subscription scan paused."
@@ -564,7 +568,13 @@ def subscribe_to(
 
 def _scan_selected(task, ids):
     """Queue only the requested channels."""
-    added = ChannelSubscription(task=task).find_missing(channel_ids=ids)
+    try:
+        with scan_pacing.subscription_requests(task):
+            added = ChannelSubscription(task=task).find_missing(
+                channel_ids=ids
+            )
+    except scan_pacing.ScanStopped:
+        return "Channel scan stopped."
     record(task, "queued", added=added)
     return f"Added {added} videos to the queue."
 

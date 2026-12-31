@@ -83,7 +83,7 @@ class AppConfig:
             "playlist_refresh_hours": None,
             "channel_playlist_refresh_hours": None,
             "auto_start": False,
-            "extract_flat": False,
+            "extract_flat": True,
         },
         "downloads": {
             "limit_speed": None,

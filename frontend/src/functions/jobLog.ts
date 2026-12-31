@@ -7,6 +7,10 @@ export type Job = {
   updated: string;
   percent: string;
   event_count?: string;
+  video?: string;
+  video_total?: string;
+  scan_mode?: string;
+  retry_at?: string;
   last_issue?: string;
   issues?: string;
   added?: string;
@@ -26,6 +30,7 @@ export type Entry = {
   text: string;
   item?: string;
   category?: string;
+  tab?: string;
   current?: number;
   total?: number;
   media?: string;
@@ -79,6 +84,8 @@ export function logLines(job: Job, events: Entry[]) {
 
 export const warnings = [
   'failed',
+  'scan_backoff',
+  'scan_aborted',
   'miss',
   'verify',
   'retry',
@@ -115,6 +122,9 @@ export function describe(job: Job) {
 }
 
 const nextSteps: Record<string, string> = {
+  scan_backoff:
+    'The provider asked us to slow down or a request timed out. The scan will retry automatically.',
+  scan_aborted: 'The scan stopped after provider errors. Queued videos are safe. Try again later.',
   scan: 'Check whether the item belongs in the queue.',
   compress: 'Finish writing the ZIP archive.',
   fetch: 'Check the available formats and start downloading.',
@@ -146,6 +156,8 @@ export function guidance(job: Job, events: Entry[]) {
   const last = events.at(-1);
   if (!last) return '';
   const state = status(job);
+  if (state === 'active' && job.video && last.stage === 'scan')
+    return 'Checking videos in this source before adding new items to the queue.';
   if (state === 'review' || state === 'failed') {
     const issue = events.findLast(
       e => warnings.includes(e.stage) && e.stage !== 'failed' && e.stage !== 'retry',
@@ -255,7 +267,9 @@ export function timeline(events: Entry[]) {
       step.name = e.category || 'Index';
       step.result = 'Skipped · No index yet';
     } else if (e.stage === 'scan' || e.stage === 'scanned') {
+      const tab = e.tab || step.entries[0]?.tab;
       step.name =
+        (tab && item ? tab + ' · ' + item : '') ||
         e.media ||
         (item?.length === 11
           ? current

@@ -48,6 +48,9 @@ STAGES = {
     "scan_failed": "Could not read channel uploads. Retry the scan",
     "scanned": "Finished URL",
     "pacing": "Scheduled pause",
+    "metadata": "Checking video metadata",
+    "scan_backoff": "Provider busy. Waiting to retry",
+    "scan_aborted": "Provider unavailable. Scan stopped. Retry later",
     "manual": "Download now requested",
     "queue_restored": "Restored download queue after restart",
     "restored": "Restored Download now after restart",
@@ -101,6 +104,7 @@ STATES = {
     "skipped": "skipped",
     "stop": "stopping",
     "interrupted": "failed",
+    "scan_aborted": "failed",
 }
 
 
@@ -173,6 +177,27 @@ def extra(stage, index="", outcome="", media="", filename="", size=0, count=0):
     return fields
 
 
+def _scan_label(stage, fields, tab, seconds):
+    label = ""
+    if stage == "scan" and tab in (
+        "videos",
+        "shorts",
+        "streams",
+        "playlist",
+        "policy",
+    ):
+        fields["tab"] = tab.title()
+        label += " · " + fields["tab"]
+    if (
+        stage in ("pacing", "scan_backoff", "scan_aborted")
+        and type(seconds) is int
+        and seconds > 0
+    ):
+        fields["seconds"] = seconds
+        label += f" · {seconds}s"
+    return label
+
+
 def event(
     stage,
     item="",
@@ -181,14 +206,13 @@ def event(
     reason="",
     added=0,
     seconds=None,
+    tab="",
     **details,
 ):
     """Only expose normalized IDs, counts and known descriptions."""
     fields = extra(stage, **details)
     label = STAGES[stage]
-    if stage == "pacing" and type(seconds) is int and seconds > 0:
-        fields["seconds"] = seconds
-        label += f" · {seconds}s"
+    label += _scan_label(stage, fields, tab, seconds)
     for value in ("category", "outcome", "media", "file"):
         if value in fields:
             label += " · " + fields[value]
@@ -243,12 +267,47 @@ def percentage(stage, current=0, total=0, **_):
     return min(100, max(0, 100 * current // total))
 
 
+def _metadata_progress(key, current, total, flat):
+    """Only keep the latest inner counter. Preserve the outer source step."""
+    if (
+        type(current) is not int
+        or type(total) is not int
+        or not 0 < current <= total
+    ):
+        return
+    pipe = connection().pipeline()
+    pipe.hset(
+        key,
+        mapping={
+            "video": current,
+            "video_total": total,
+            "scan_mode": "Fast add" if flat else "Full metadata",
+            "updated": int(time.time()),
+        },
+    )
+    pipe.expire(key, LIFETIME)
+    pipe.execute()
+
+
+def _scan_fields(stage, entry, data, pipe, key):
+    if stage in ("scan", "scanned"):
+        data.update(video="", video_total="", scan_mode="", retry_at="")
+    if stage == "scan_backoff":
+        data.pop("percent")
+        data["retry_at"] = entry["at"] + entry.get("seconds", 0)
+        data.pop("detail")
+        pipe.hincrby(key, "retry", 1)
+
+
 def write(job, title, stage, **context):
     """Append and cap the log atomically, with expiry for evicted runs."""
     if not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", job):
         return
-    entry = event(stage, **context)
     key = ROOT + "run:" + job
+    if stage == "metadata":
+        _metadata_progress(key, **context)
+        return
+    entry = event(stage, **context)
     log = key + ":events"
     data = {
         "id": job,
@@ -260,6 +319,7 @@ def write(job, title, stage, **context):
     }
     pipe = connection().pipeline()
     pipe.hsetnx(key, "started", entry["at"])
+    _scan_fields(stage, entry, data, pipe, key)
     if stage == "backup":
         data["result"] = entry["text"]
     if stage == "scanned" and context.get("outcome") in (
@@ -276,6 +336,7 @@ def write(job, title, stage, **context):
         "miss",
         "verify",
         "scan_failed",
+        "scan_aborted",
         "partial_inventory",
         "no_tabs",
     ):
@@ -285,6 +346,7 @@ def write(job, title, stage, **context):
         "queue_error",
         "invalid_cookie",
         "scan_failed",
+        "scan_aborted",
         "partial_inventory",
         "no_tabs",
     ):

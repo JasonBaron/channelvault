@@ -16,7 +16,7 @@ export const useAppSettingsStore = create<AppSettingsState>(set => ({
       playlist_refresh_hours: null,
       channel_playlist_refresh_hours: null,
       auto_start: false,
-      extract_flat: false,
+      extract_flat: true,
     },
     downloads: {
       limit_speed: null,

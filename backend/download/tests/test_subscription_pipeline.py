@@ -179,3 +179,36 @@ def test_scan_without_task_does_not_start_playlist_job(task):
         channels.return_value.find_missing.return_value = 3
         assert sub.SubscriptionScanner().scan() == 3
         playlists.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "setting,expected", [(None, True), (False, False), (True, True)]
+)
+def test_new_install_fast_add_preserves_explicit_choice(
+    task, setting, expected
+):
+    from appsettings.src.config import AppConfig
+
+    assert AppConfig.CONFIG_DEFAULTS["subscriptions"]["extract_flat"] is True
+    settings = sub.AppConfig().config["subscriptions"]
+    if setting is None:
+        settings.pop("extract_flat")
+    else:
+        settings["extract_flat"] = setting
+    with (
+        patch.object(
+            sub,
+            "get_channels",
+            return_value=[{"channel_id": CHANNEL, "channel_tabs": ["videos"]}],
+        ),
+        patch.object(
+            sub, "get_playlists", return_value=[{"playlist_id": PLAYLIST}]
+        ),
+        patch.object(sub, "PendingList") as pending,
+    ):
+        pending.return_value.parse_url_list.return_value = 0
+        sub.SubscriptionScanner(task).scan()
+        assert [c.kwargs["flat"] for c in pending.call_args_list] == [
+            expected,
+            expected,
+        ]

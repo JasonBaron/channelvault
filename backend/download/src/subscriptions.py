@@ -73,7 +73,7 @@ class ChannelSubscription:
             task=self.task,
             auto_start=channel_ids is None
             and self.config["subscriptions"].get("auto_start", False),
-            flat=self.config["subscriptions"].get("extract_flat", False),
+            flat=self.config["subscriptions"].get("extract_flat", True),
         )
         pending_handler.channel_scan = True
         pending_handler.scan_progress = self.progress
@@ -141,7 +141,7 @@ class PlaylistSubscription:
             youtube_ids=all_playlist_urls,
             task=self.task,
             auto_start=self.config["subscriptions"].get("auto_start", False),
-            flat=self.config["subscriptions"].get("extract_flat", False),
+            flat=self.config["subscriptions"].get("extract_flat", True),
         )
         pending_handler.scan_progress = self.progress
         added = pending_handler.parse_url_list()
