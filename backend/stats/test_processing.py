@@ -2,6 +2,7 @@
 
 # flake8: noqa: E402
 import hashlib
+import json
 import os
 import shutil
 import subprocess
@@ -14,7 +15,7 @@ import pytest
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
 django.setup()
 from appsettings import features
-from channel.src.policies import BUILTINS, Conflict
+from channel.src.policies import BUILTINS, Conflict, InputError
 from common.src.env_settings import EnvironmentSettings as Env
 from django_celery_beat.models import PeriodicTask
 from rest_framework.test import APIRequestFactory, force_authenticate
@@ -119,20 +120,19 @@ def test_archive(folder):
         trials.source("a" * 11)
 
 
-@pytest.mark.skipif(
-    not shutil.which("ffmpeg") or not shutil.which("ffprobe"),
-    reason="FFmpeg needed",
-)
-def test_synthetic(folder):
+@pytest.fixture(scope="module")
+def synthetic_video(tmp_path_factory):
+    if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
+        pytest.skip("FFmpeg needed")
+    folder = tmp_path_factory.mktemp("source")
+
     def supports(arg, feature):
         return feature in subprocess.check_output(
             ["ffmpeg", "-hide_banner", arg], text=True
         )
 
     if not (
-        supports("-filters", "libvmaf")
-        and supports("-encoders", "libx265")
-        and supports("-encoders", "libx264")
+        supports("-encoders", "libx265") and supports("-encoders", "libx264")
     ):
         pytest.skip("Missing test codecs")
     path = folder / "generated.mp4"
@@ -161,6 +161,26 @@ def test_synthetic(folder):
         ],
         check=True,
     )
+    return path
+
+
+def test_real_sample_encode_without_vmaf(folder, synthetic_video):
+    clip = trials.cut(synthetic_video, folder, 20)
+    original = trials.probe(clip)["streams"][0]
+    output = trials.encode(clip, 25, "cpu")
+    video, audio = trials.probe(output)["streams"]
+    assert video["codec_name"] == "hevc"
+    assert audio["codec_name"] == "aac"
+    assert int(video["nb_frames"]) == int(original["nb_frames"]) > 0
+    assert 8 < float(video["duration"]) < 30
+
+
+def test_synthetic(folder, synthetic_video):
+    if "libvmaf" not in subprocess.check_output(
+        ["ffmpeg", "-hide_banner", "-filters"], text=True
+    ):
+        pytest.skip("Missing VMAF filter")
+    path = synthetic_video
     digest = hashlib.sha256(path.read_bytes()).digest()
     job = dict(video="a" * 11, fingerprint=[1], device="cpu", target=25)
     results = []
@@ -170,7 +190,7 @@ def test_synthetic(folder):
         trials.trial(job, lambda rows: results.append(rows[-1]))
     assert len(results) == 3
     assert hashlib.sha256(path.read_bytes()).digest() == digest
-    assert list(folder.iterdir()) == [path]
+    assert not list(folder.iterdir())
 
 
 @pytest.mark.django_db
@@ -288,3 +308,95 @@ def test_trial_with_embedded_cover():
     ):
         with pytest.raises(ValueError):
             trials.eligible(dict(meta, streams=tracks))
+
+
+@pytest.mark.parametrize(
+    "size,quality,passed",
+    [
+        (8500, 93, True),
+        (8501, 94, False),
+        (8000, 92.999, False),
+        (8000, float("nan"), None),
+    ],
+)
+def test_score_uses_both_thresholds_before_rounding(
+    folder, size, quality, passed
+):
+    clip, output = folder / "sample.mp4", folder / "output.mp4"
+    clip.write_bytes(bytes(10000))
+    output.write_bytes(bytes(size))
+    (folder / "score.json").write_text(
+        json.dumps({"pooled_metrics": {"vmaf": {"mean": quality}}})
+    )
+    with patch.object(trials, "run"):
+        if passed is None:
+            with pytest.raises(InputError, match="Invalid VMAF"):
+                trials.score(clip, output)
+        else:
+            row = trials.score(clip, output)
+            assert row["passed"] is passed
+            assert row["saved"] == (10000 - size) / 100
+
+
+@pytest.mark.parametrize("change", ["before", "during", "none", "poor"])
+def test_trial_protects_source_and_cleans_stages(folder, change, monkeypatch):
+    path = folder / "original.mp4"
+    path.write_bytes(b"original")
+    monkeypatch.setattr(trials, "media_path", lambda video: path)
+    monkeypatch.setattr(trials, "read_book", lambda: {"links": {}})
+    index = Mock()
+    index.get.return_value = ({"_source": {"title": "Test"}}, 200)
+    monkeypatch.setattr(trials, "ElasticWrap", lambda url: index)
+    job = dict(trials.describe("a" * 11), device="cpu", target=25)
+    if change == "before":
+        path.write_bytes(b"replaced")
+    meta = {
+        "format": {"duration": "100"},
+        "streams": [
+            dict(
+                codec_type="video",
+                codec_name="h264",
+                width=1280,
+                height=720,
+                pix_fmt="yuv420p",
+            ),
+            dict(codec_type="audio", codec_name="aac"),
+        ],
+    }
+    monkeypatch.setattr(trials, "probe", lambda clip: meta)
+    monkeypatch.setattr(
+        shutil, "disk_usage", lambda cache: Mock(free=3 * 1024**3)
+    )
+    offsets = []
+
+    def cut(source, stage, offset):
+        assert source == path and stage.parent == folder
+        offsets.append(offset)
+        clip = stage / "sample.mp4"
+        clip.write_bytes(b"sample")
+        return clip
+
+    def report(rows):
+        assert len(rows) == len(offsets)
+        if change == "during" and len(rows) == 3:
+            path.write_bytes(b"replaced")
+
+    monkeypatch.setattr(trials, "cut", cut)
+    monkeypatch.setattr(trials, "encode", lambda clip, target, device: clip)
+    monkeypatch.setattr(
+        trials,
+        "score",
+        lambda clip, output: {"passed": change != "poor" or offsets[-1] != 50},
+    )
+    if change in ("before", "during"):
+        with pytest.raises(InputError, match="Source changed"):
+            trials.trial(job, report)
+        assert path.read_bytes() == b"replaced"
+    else:
+        expected = (
+            "Keep original" if change == "poor" else "Review full-file test"
+        )
+        assert trials.trial(job, report) == expected
+        assert path.read_bytes() == b"original"
+    assert offsets == ([] if change == "before" else [20, 50, 80])
+    assert list(folder.iterdir()) == [path]

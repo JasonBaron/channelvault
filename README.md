@@ -4,7 +4,7 @@ Save a YouTube video now, catch up on a channel overnight or search your archive
 
 [Install](docs/install.md) · [Upgrade](docs/upgrade.md) · [Screenshots](SHOWCASE.MD) · [Roadmap](ROADMAP.md) · [Community](https://www.reddit.com/r/ChannelVault/)
 
-![ChannelVault download queue with sample data](assets/channelvault-downloads.png)
+[![ChannelVault Library in Cinema view with eight sample videos](assets/demo/library.png)](SHOWCASE.MD)
 
 ## Get started
 

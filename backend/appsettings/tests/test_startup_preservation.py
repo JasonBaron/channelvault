@@ -139,3 +139,44 @@ def test_refresh_only_after_successful_migration(monkeypatch, updated, status):
         es.assert_called_with("ta_video/_refresh")
     else:
         assert es.call_count == 1
+
+
+def test_failed_defaults_stop_startup_without_logging_the_body(
+    monkeypatch, capsys
+):
+    client = Mock()
+    client.return_value.get.return_value = ({}, 404)
+    monkeypatch.setattr(startup, "ElasticWrap", client)
+    monkeypatch.setattr(
+        startup.AppConfig,
+        "sync_defaults",
+        lambda self: ({"reason": "private-document"}, 503),
+    )
+    with pytest.raises(startup.CommandError, match="create default"):
+        startup.Command()._init_app_config()
+    output = capsys.readouterr().out
+    assert "Created default" not in output and "private-document" not in output
+    client.return_value.get.assert_called_once_with(print_error=False)
+
+
+def test_missing_config_section_preserves_personal_settings(monkeypatch):
+    from copy import deepcopy
+
+    from appsettings.src import config
+
+    index = Mock()
+    expected = deepcopy(config.AppConfig.CONFIG_DEFAULTS)
+    expected["downloads"]["limit_speed"] = 750
+    before = deepcopy(expected)
+    del before["subscriptions"]
+    index.get.return_value = ({"_source": before}, 200)
+    index.post.return_value = ({}, 200)
+    monkeypatch.setattr(config, "ElasticWrap", lambda path: index)
+    app = config.AppConfig()
+    assert len(app.add_new_defaults()) == 1
+    assert not app.add_new_defaults()
+    index.post.assert_called_once_with(expected, print_error=False)
+    index.get.return_value = ({"error": "unavailable"}, 503)
+    with pytest.raises(ValueError, match="no config found"):
+        config.AppConfig()
+    assert index.post.call_count == 1
