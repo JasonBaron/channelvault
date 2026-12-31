@@ -1,6 +1,9 @@
 """build queries for video extraction from channel subscriptions"""
 
+import re
+
 from appsettings.src.config import AppConfigType
+from common.src.es_connect import ElasticWrap
 from download.src.yt_dlp_base import YtWrap
 from video.src.constants import VideoTypeEnum
 
@@ -104,6 +107,31 @@ class ScanUnavailable(Exception):
     """A failed tab must not silently change newest-N selection."""
 
 
+class ChannelRemoved(ScanUnavailable):
+    """A channel page explicitly reported a permanent removal."""
+
+
+REMOVED = re.compile(
+    r"(?:^|youtube said:\s*)this (?:channel|account) "
+    r"(?:(?:was|has been) (?:permanently )?(?:removed|terminated)"
+    r"(?=[.!]?(?:$|\s+because\b|\s+for\b|\s+due to\b))"
+    r"|has been closed by (?:its owner|the user)\b)",
+    re.IGNORECASE,
+)
+
+
+def suspend_removed(channel_id):
+    """Update only the scan flag, never create or replace a catalog record."""
+    if not re.fullmatch(r"UC[A-Za-z0-9_-]{22}", channel_id):
+        raise ValueError("Invalid channel ID for scan suspension")
+    path = f"ta_channel/_update/{channel_id}?refresh=true"
+    _, status = ElasticWrap(path).post(
+        {"doc": {"channel_scan_suspended": True}}
+    )
+    if status != 200:
+        raise RuntimeError("Could not save channel scan suspension")
+
+
 def checked_results(response, tab, policy_scan):
     if not policy_scan:
         return
@@ -132,6 +160,7 @@ def get_last_channel_videos(
     policy_scan: bool = False,
     on_tab=None,
     require_response: bool = False,
+    detect_removal: bool = False,
 ) -> list[dict]:
     """get a list of last videos from channel"""
 
@@ -158,7 +187,14 @@ def get_last_channel_videos(
             obs["playlist_items"] = f":{limit_amount}:1"
 
         url = f"https://www.youtube.com/channel/{channel_id}/{vid_type}"
-        channel_query, _ = YtWrap(obs, config).extract(url)
+        channel_query, error = YtWrap(obs, config).extract(url)
+        if (
+            (require_response or policy_scan or detect_removal)
+            and not channel_query
+            and error
+            and REMOVED.search(error.strip())
+        ):
+            raise ChannelRemoved("YouTube reported a removed channel.")
         checked_results(
             channel_query, vid_type, policy_scan or require_response
         )

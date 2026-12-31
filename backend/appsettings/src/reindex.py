@@ -489,6 +489,8 @@ class Reindex(ReindexBase):
 
         # add back
         channel.json_data["channel_subscribed"] = es_meta["channel_subscribed"]
+        if es_meta.get("channel_scan_suspended"):
+            channel.json_data["channel_scan_suspended"] = True
         overwrites = es_meta.get("channel_overwrites")
         if overwrites:
             channel.json_data["channel_overwrites"] = overwrites

@@ -12,7 +12,12 @@ from zoneinfo import ZoneInfo
 from appsettings.src.config import AppConfig
 from channel.src import admission, policies
 from channel.src.index import YoutubeChannel
-from channel.src.remote_query import get_last_channel_videos
+from channel.src.remote_query import (
+    ChannelRemoved,
+    ScanUnavailable,
+    get_last_channel_videos,
+    suspend_removed,
+)
 from common.src.env_settings import EnvironmentSettings
 from common.src.es_connect import ElasticWrap, IndexPaginate
 from common.src.helper import (
@@ -149,6 +154,7 @@ class PendingList(PendingIndex):
             self._group_policies()
         known = self._known_items() if self.task else {}
         total = len(self.youtube_ids)
+        self.suspended_channels = set()
         entries = self._remaining_entries()
         for idx, entry, key in entries:
             before = self.added
@@ -166,7 +172,22 @@ class PendingList(PendingIndex):
                 current=idx,
                 total=total,
             )
-            self._process_entry(entry, idx, total)
+            try:
+                self._process_entry(entry, idx, total)
+            except ChannelRemoved:
+                if not self.channel_scan or entry["type"] != "channel":
+                    raise
+                cid = entry["url"]
+                suspend_removed(cid)
+                self.suspended_channels.add(cid)
+                record(
+                    self.task,
+                    "channel_removed",
+                    item=cid,
+                    current=idx,
+                    total=total,
+                )
+                continue
             self._queue_result(entry, status, known, idx, total)
 
             if self.task and self.task.is_stopped():
@@ -198,6 +219,11 @@ class PendingList(PendingIndex):
     def _remaining_entries(self):
         """Identify tabs after policy grouping, independent of list order."""
         for idx, entry in enumerate(self.youtube_ids, start=1):
+            if (
+                entry["type"] == "channel"
+                and entry["url"] in self.suspended_channels
+            ):
+                continue
             key = None
             if self.scan_progress:
                 key = f"{entry['type']}:{entry['url']}:{entry['vid_type']}"
@@ -347,7 +373,6 @@ class PendingList(PendingIndex):
         return bool(self.scan_progress and self.scan_progress.yielding())
 
     def _policy_channel(self, cid):
-        from channel.src.remote_query import ScanUnavailable
         from channel.src.selection import discover
 
         rules, queries = self.policy_groups[cid]
@@ -361,6 +386,8 @@ class PendingList(PendingIndex):
                 lambda: self._yield_source()
                 or bool(self.task and self.task.is_stopped()),
             )
+        except ChannelRemoved:
+            raise
         except ScanUnavailable as exc:
             record(self.task, "scan_failed", item=cid)
             print(f"{cid}: skipping incomplete channel scan. {exc}")
@@ -392,13 +419,8 @@ class PendingList(PendingIndex):
     def _parse_channel(self, entry) -> None:
         """parse channel"""
         url = entry["url"]
-        vid_type = entry["vid_type"]
-        if isinstance(vid_type, str):
-            # lookup enum
-            vid_type = getattr(VideoTypeEnum, vid_type.upper())
-
+        vid_type = VideoTypeEnum(str(entry["vid_type"]).lower())
         limit = entry.get("limit")
-        from channel.src.remote_query import ScanUnavailable
 
         try:
             video_results = get_last_channel_videos(
@@ -408,6 +430,8 @@ class PendingList(PendingIndex):
                 query_filter=vid_type,
                 require_response=self.channel_scan,
             )
+        except ChannelRemoved:
+            raise
         except ScanUnavailable:
             record(self.task, "scan_failed", item=url)
             return

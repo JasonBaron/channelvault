@@ -38,6 +38,12 @@ Under **Jobs**, Videos, Shorts and Streams can appear separately for the same ch
 
 A less frequent scan still checks the configured number of recent videos, shorts and streams. A busy channel can publish more than that between checks. Increase the scan depth before a manual rescan to catch missed uploads.
 
+### Removed channels
+
+If YouTube explicitly reports a channel removal or termination during a subscription scan, ChannelVault suspends future upload checks for that channel and records the reason in Jobs. Your subscription, saved videos, playlists, watch history and existing queue entries stay in place. Timeouts, rate limits, private videos and missing tabs do not trigger suspension.
+
+If a channel returns, an admin can choose **Channels > Resume scans**. The next subscription scan will check it again. Independently subscribed playlists keep their own schedules.
+
 ## Subscribed playlist priority
 
 **High · Subscribed playlist** on Downloads means the video belongs to at least one subscribed playlist. The worker checks indexed membership when picking each video. This includes pending videos added before you subscribed and new entries once indexed. You do not need to requeue anything.
