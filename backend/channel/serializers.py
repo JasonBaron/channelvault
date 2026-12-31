@@ -46,6 +46,7 @@ class ChannelSerializer(serializers.Serializer):
     channel_subs = serializers.IntegerField(allow_null=True, default=None)
     channel_observation = serializers.DictField(read_only=True)
     channel_subscribed = serializers.BooleanField()
+    channel_scan_suspended = serializers.BooleanField(required=False)
     channel_tags = serializers.ListField(
         child=serializers.CharField(), required=False
     )

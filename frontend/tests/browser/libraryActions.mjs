@@ -59,6 +59,39 @@ export function libraryActionTests({
     await collectCoverage(page);
   });
 
+  test('removed channel keeps its saved inventory and an admin can resume scans', async t => {
+    const row = {
+      ...channel,
+      channel_last_refresh: 1700000000000,
+      channel_subs: 40,
+      channel_scan_suspended: true,
+      channel_subscribed: true,
+      inventory: { saved: 7, queued: 0, ignored: 0, media_size: 2048 },
+    };
+    const updates = [];
+    const { page } = await libraryPage(t, (route, url) => {
+      if (url.pathname === '/api/channel/') return send(route, { data: [row] });
+      if (
+        route.request().method() === 'POST' &&
+        url.pathname === '/api/channel/' + row.channel_id + '/'
+      ) {
+        updates.push(route.request().postDataJSON());
+        row.channel_scan_suspended = false;
+        return send(route, row);
+      }
+      return staff(route, url);
+    });
+    await page.goto(origin + '/channel/');
+    await page.getByText(/Scans suspended/).waitFor();
+    await page.getByText(/7 saved/).waitFor();
+    await button(page, 'Resume scans').click();
+    await page.getByText(/Scans suspended/).waitFor({ state: 'hidden' });
+    await button(page, 'Unsubscribe').waitFor();
+    await page.getByText(/7 saved/).waitFor();
+    assert.deepEqual(updates, [{ channel_subscribed: true }]);
+    await collectCoverage(page);
+  });
+
   test('alpha channel inventory distinguishes unknown totals and scopes subscription and reindex requests', async t => {
     const recent = { ...channel, channel_subs: 40, channel_last_refresh: 1700000000000 };
     const rows = [

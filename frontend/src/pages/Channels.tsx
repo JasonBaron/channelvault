@@ -55,6 +55,7 @@ export type ChannelType = {
     ignored?: number;
   };
   channel_subscribed: boolean;
+  channel_scan_suspended?: boolean;
   channel_tags?: string[];
   channel_thumb_url: string;
   channel_tvart_url: string;

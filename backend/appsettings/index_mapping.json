@@ -78,6 +78,9 @@
                 "channel_subs": {
                     "type": "long"
                 },
+                "channel_scan_suspended": {
+                    "type": "boolean"
+                },
                 "channel_subscribed": {
                     "type": "boolean"
                 },
@@ -192,6 +195,9 @@
                         },
                         "channel_subs": {
                             "type": "long"
+                        },
+                        "channel_scan_suspended": {
+                            "type": "boolean"
                         },
                         "channel_subscribed": {
                             "type": "boolean"

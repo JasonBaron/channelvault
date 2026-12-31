@@ -516,3 +516,48 @@ def test_flat_subscription_batch_has_no_per_video_fetch_or_transfer_sleep(
         # Direct video requests retain their two existing pacing points.
         assert sleep.call_count == 2
         assert "before_sleep" in sleep.call_args.kwargs
+
+
+@pytest.mark.parametrize("policy", [False, True])
+def test_removed_channel_skips_other_tabs_without_archival_changes(
+    catalog, policy
+):
+    cid = "UC" + "a" * 22
+    other = "UC" + "b" * 22
+    rows = [
+        entry(key, type="channel", limit=10, vid_type=queue.VideoTypeEnum(tab))
+        for key, tab in [(cid, "videos"), (cid, "shorts"), (other, "videos")]
+    ]
+    scan = queue.PendingList(rows, task=catalog.task, flat=True)
+    scan.channel_scan = True
+    before = json.dumps(catalog.rows)
+    book = {"links": {cid: {"profile": "test"}} if policy else {}}
+    rules = {"schedule": {"mode": "daily"}, "videos": True, "shorts": True}
+    error = (
+        "ERROR: [youtube:tab] "
+        + cid
+        + ": YouTube said: This channel was removed because it violated our Community Guidelines."
+    )
+    with (
+        patch("channel.src.policies.read_book", return_value=book),
+        patch("channel.src.policies.scan_rules", return_value=rules),
+        patch("channel.src.remote_query.YtWrap") as wrapper,
+        patch(
+            "channel.src.remote_query.ElasticWrap.post", return_value=({}, 200)
+        ) as post,
+    ):
+        extract = wrapper.return_value.extract
+        extract.side_effect = [(None, error), ({"entries": []}, None)]
+        assert scan.parse_url_list() == 0
+        assert [c.args[0] for c in extract.call_args_list] == [
+            f"https://www.youtube.com/channel/{key}/videos"
+            for key in (cid, other)
+        ]
+        post.assert_called_once_with({"doc": {"channel_scan_suspended": True}})
+    assert json.dumps(catalog.rows) == before
+    assert not catalog.writes
+    assert [
+        c.kwargs["item"]
+        for c in catalog.log.call_args_list
+        if c.args[1] == "channel_removed"
+    ] == [cid]

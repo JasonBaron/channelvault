@@ -212,3 +212,80 @@ def test_new_install_fast_add_preserves_explicit_choice(
             expected,
             expected,
         ]
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "HTTP Error 429: Too Many Requests",
+        "This channel is unavailable.",
+        "This video has been removed",
+        "Sign in to confirm you're not a bot",
+        "This channel does not have a videos tab",
+        "This channel was temporarily removed",
+        "Private video",
+        "HTTP Error 404: Not Found",
+        "Connection timed out",
+        None,
+    ],
+)
+def test_ambiguous_lookup_never_suspends(message):
+    from channel.src import remote_query
+    from video.src.constants import VideoTypeEnum
+
+    with patch.object(remote_query, "YtWrap") as wrapper:
+        wrapper.return_value.extract.return_value = (None, message)
+        with pytest.raises(remote_query.ScanUnavailable) as exc:
+            remote_query.get_last_channel_videos(
+                CHANNEL,
+                {},
+                limit=2,
+                query_filter=VideoTypeEnum.VIDEOS,
+                require_response=True,
+            )
+        assert not isinstance(exc.value, remote_query.ChannelRemoved)
+
+
+def test_suspended_channel_omitted_before_probe_and_removed_probe_is_saved(
+    task,
+):
+    gone = "UC" + "b" * 22
+    rows = [
+        {
+            "channel_id": CHANNEL,
+            "channel_scan_suspended": True,
+            "channel_tabs": [],
+        },
+        {"channel_id": gone, "channel_tabs": []},
+    ]
+    with (
+        patch.object(sub, "get_channels", return_value=rows),
+        patch.object(sub, "YoutubeChannel") as channel,
+        patch.object(sub, "suspend_removed") as save,
+        patch.object(sub, "PendingList") as queue,
+    ):
+        channel.return_value.get_channel_tabs.side_effect = (
+            sub.ChannelRemoved()
+        )
+        scanner = sub.ChannelSubscription(task)
+        assert scanner.find_missing([CHANNEL]) == 0
+        channel.assert_not_called()
+        assert scanner.find_missing() == 0
+        channel.assert_called_once_with(gone)
+        save.assert_called_once_with(gone)
+        queue.assert_not_called()
+        sub.record.assert_called_once_with(task, "channel_removed", item=gone)
+
+
+def test_suspension_write_failure_is_visible():
+    from channel.src import remote_query
+
+    with patch.object(remote_query, "ElasticWrap") as client:
+        client.return_value.post.return_value = ({}, 409)
+        with pytest.raises(RuntimeError, match="suspension"):
+            remote_query.suspend_removed(CHANNEL)
+        client.assert_called_once_with(
+            f"ta_channel/_update/{CHANNEL}?refresh=true"
+        )
+        with pytest.raises(ValueError):
+            remote_query.suspend_removed("invalid")

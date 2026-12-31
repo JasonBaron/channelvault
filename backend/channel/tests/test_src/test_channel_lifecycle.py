@@ -60,7 +60,8 @@ def services(monkeypatch):
 def test_first_subscription_syncs_public_metadata_and_available_tabs(
     services, uncropped
 ):
-    def tab(channel_id, config, limit, query_filter, on_tab):
+    def tab(channel_id, config, limit, query_filter, on_tab, detect_removal):
+        assert detect_removal is False
         assert channel_id == CID
         assert limit == 1
         on_tab({"channel_follower_count": 123})
@@ -467,3 +468,19 @@ def test_channel_statistics_only_count_selected_channel():
         result = channel_request(views.ChannelAggsApiView)
     assert result.data["total_size"]["value"] == 4096
     assert result.data["total_items"]["value"] == 2
+
+
+def test_resubscribe_clears_suspension_and_keeps_channel_data(services):
+    channel = index.YoutubeChannel("UC" + "a" * 22)
+    channel.json_data = {
+        "channel_subscribed": True,
+        "channel_scan_suspended": True,
+        "channel_name": "Saved",
+        "channel_overwrites": {"download_format": "best"},
+    }
+    row = channel.change_subscribe(True)
+    assert row == {
+        "channel_subscribed": True,
+        "channel_name": "Saved",
+        "channel_overwrites": {"download_format": "best"},
+    }

@@ -96,6 +96,12 @@ const ChannelList = ({ channelList, refreshChannelList }: ChannelListProps) => {
                     observation={channel.channel_observation}
                   />
                   <ChannelInventory inventory={channel.inventory} />
+                  {channel.channel_scan_suspended && (
+                    <p>
+                      YouTube removed this channel. Scans suspended. Saved videos are still
+                      available.
+                    </p>
+                  )}
                   {channel.channel_subscribed &&
                     channel.inventory?.queued === 0 &&
                     channel.inventory.saved === 0 && (
@@ -108,6 +114,17 @@ const ChannelList = ({ channelList, refreshChannelList }: ChannelListProps) => {
               <div className="info-box-item">
                 <div>
                   <p>Last refreshed: {formatDate(channel.channel_last_refresh)}</p>
+                  {admin && channel.channel_scan_suspended && (
+                    <Button
+                      label="Resume scans"
+                      type="button"
+                      title={`Resume scans for ${channel.channel_name}`}
+                      onClick={async () => {
+                        await updateChannelSubscription(channel.channel_id, true);
+                        refreshChannelList(true);
+                      }}
+                    />
+                  )}
                   {channel.channel_subscribed && (
                     <Button
                       label="Unsubscribe"

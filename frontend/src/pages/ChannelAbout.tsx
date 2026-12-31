@@ -84,7 +84,13 @@ const ChannelAbout = () => {
           <div className="info-box-item">
             <div>
               <p>Last refreshed: {formatDate(channel.channel_last_refresh)}</p>
-              {channel.channel_active && (
+              {channel.channel_scan_suspended && (
+                <p>
+                  YouTube removed this channel. Scans suspended. You can resume scans from Channels
+                  if it returns.
+                </p>
+              )}
+              {!channel.channel_scan_suspended && channel.channel_active && (
                 <p>
                   Youtube:{' '}
                   <a
@@ -96,7 +102,9 @@ const ChannelAbout = () => {
                   </a>
                 </p>
               )}
-              {!channel.channel_active && <p>Youtube: Deactivated</p>}
+              {!channel.channel_scan_suspended && !channel.channel_active && (
+                <p>Youtube: Deactivated</p>
+              )}
             </div>
           </div>
 

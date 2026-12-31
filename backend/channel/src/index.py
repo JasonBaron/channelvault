@@ -137,7 +137,7 @@ class YoutubeChannel(YouTubeItem):
                 self.json_data["channel_banner_url"] = i["url"]
                 return
 
-    def get_channel_tabs(self) -> list[str]:
+    def get_channel_tabs(self, detect_removal=False) -> list[str]:
         """get channel tabs"""
 
         # Reuse tab metadata when the channel landing page omits the count.
@@ -161,6 +161,7 @@ class YoutubeChannel(YouTubeItem):
                 limit=1,
                 query_filter=query_filter,
                 on_tab=read_followers,
+                detect_removal=detect_removal,
             )
             if videos:
                 tabs.append(query_filter.value)
@@ -220,6 +221,8 @@ class YoutubeChannel(YouTubeItem):
         if not self.json_data:
             self.build_json()
 
+        # Allow the owner to try a restored channel.
+        self.json_data.pop("channel_scan_suspended", None)
         self.json_data["channel_subscribed"] = new_subscribe_state
         self.upload_to_es()
         self.sync_to_videos()
