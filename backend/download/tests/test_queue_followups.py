@@ -244,3 +244,69 @@ def test_discovery_keeps_completed_channels_when_next_lookup_fails(batch):
         call(["first"]),
         call(["second"]),
     ]
+
+
+def test_failed_metadata_never_marks_a_video_complete_or_clears_backlog(batch):
+    queue = batch.queues[batch.VIDEO_QUEUE]
+    with patch.object(handler, "YoutubeVideo") as video:
+        video.return_value.embed_metadata.side_effect = [None, OSError("full")]
+        with pytest.raises(OSError, match="full"):
+            batch.embed_metadata()
+    assert video.call_args_list == [call("one"), call("two")]
+    assert handler.record.call_args_list == [
+        call(batch.task, "embedding", item="one", current=1, total=2),
+        call(batch.task, "embed", item="one", current=1, total=2),
+        call(batch.task, "embedding", item="two", current=2, total=2),
+    ]
+    batch.task.send_progress.assert_called_once()
+    assert batch.task.send_progress.call_args.kwargs["progress"] == 0.5
+    queue.clear.assert_not_called()
+
+
+def test_noninteractive_playlist_refresh_continues_past_missing_records(batch):
+    batch.task = None
+    full = batch.queues[batch.PLAYLIST_QUEUE]
+    quick = batch.queues[batch.PLAYLIST_QUICK]
+    for queue in (full, quick):
+        queue.max_score.return_value = 2
+        queue.get_next.side_effect = [("gone", 1), ("valid", 2), (None, 0)]
+    gone, valid = MagicMock(json_data=None), MagicMock(
+        json_data={"id": "valid"}
+    )
+    with (
+        patch.object(batch, "add_playlists_to_refresh"),
+        patch.object(
+            handler,
+            "YoutubePlaylist",
+            side_effect={"gone": gone, "valid": valid}.__getitem__,
+        ),
+        patch.object(handler, "rand_sleep") as sleep,
+    ):
+        batch.refresh_playlist()
+        batch.match_videos()
+    valid.update_playlist.assert_called_once_with(skip_on_empty=True)
+    gone.match_local.assert_not_called()
+    valid.match_local.assert_called_once()
+    sleep.assert_not_called()
+
+
+def test_scheduled_cleanup_limits_channel_rules_and_preserves_unwatched(batch):
+    batch.config["downloads"]["autodelete_days"] = 0
+    batch.now = 1_000_000
+    batch.channel_overwrites = {
+        "disabled": {"autodelete_days": None},
+        "inherited": {"index_playlists": True},
+        "enabled": {"autodelete_days": 2},
+    }
+    with patch.object(handler, "IndexPaginate") as query:
+        query.return_value.get_results.return_value = []
+        batch.auto_delete_all()
+        query.assert_not_called()
+        batch.auto_delete_overwrites()
+    query.assert_called_once()
+    name, data = query.call_args.args
+    assert name == "ta_video"
+    conditions = data["query"]["bool"]["must"]
+    assert {"term": {"channel.channel_id": {"value": "enabled"}}} in conditions
+    assert {"term": {"player.watched": True}} in conditions
+    assert {"range": {"player.watched_date": {"lte": "827200"}}} in conditions
