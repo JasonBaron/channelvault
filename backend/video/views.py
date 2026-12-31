@@ -265,31 +265,39 @@ class VideoProgressView(ApiBaseView):
         position = validated_data["position"]
         key = self._get_key(request.user.id, video_id)
         redis_con = RedisArchivist()
-        current_progress = (
-            redis_con.get_message_dict(key) or self.response["player"]
-        )
+        player = self.response["player"]
+        reached_end = calc_is_watched(player["duration"], position)
+        if reached_end and not player["watched"]:
+            WatchState(video_id, True, request.user.id).change()
+            player["watched"] = True
 
-        current_progress.update({"position": position, "youtube_id": video_id})
-        watched = self._check_watched(request, video_id, current_progress)
-        if watched:
-            expire = 60
-        else:
-            expire = False
-
-        current_progress.update({"watched": watched})
+        # The catalog badge is shared. The viewer's checkpoint describes
+        # only this play, including a replay of a previously watched video.
+        finished = validated_data["ended"] or reached_end
         if position > 5:
-            redis_con.set_message(key, current_progress, expire=expire)
+            checkpoint = {
+                **player,
+                "youtube_id": video_id,
+                "position": position,
+                "watched": finished,
+            }
+            redis_con.set_message(
+                key, checkpoint, expire=60 if finished else False
+            )
+        elif finished:
+            redis_con.del_message(key)
 
         if position > 5 or validated_data["ended"]:
             record(
                 request.user,
                 video_id,
                 position,
-                validated_data["ended"]
-                or calc_is_watched(current_progress["duration"], position),
+                finished,
                 validated_data["playlist_id"],
             )
-        response_serializer = PlayerSerializer(current_progress)
+        response_serializer = PlayerSerializer(
+            {**player, "position": position}
+        )
 
         return Response(response_serializer.data)
 
@@ -314,19 +322,6 @@ class VideoProgressView(ApiBaseView):
             row.dismissed = True
             row.save(update_fields=["dismissed"])
         return Response(status=204)
-
-    def _check_watched(self, request, video_id, current_progress) -> bool:
-        """check watched state"""
-        if current_progress["watched"]:
-            return True
-
-        watched = calc_is_watched(
-            current_progress["duration"], current_progress["position"]
-        )
-        if watched:
-            WatchState(video_id, watched, request.user.id).change()
-
-        return watched
 
     @extend_schema(
         responses={

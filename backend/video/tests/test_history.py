@@ -68,7 +68,11 @@ def test_hide_only_then_resume(viewer, django_user_model):
         assert mark.bookmark["seconds"] == 31
         assert QueryBuilder(viewer.id).parse_watch("continue") is None
         assert QueryBuilder(other.id).parse_watch("continue")
-        with patch.object(VideoProgressView, "get_document"):
+
+        def load_video(view, _video_id):
+            view.response = {"player": saved.copy()}
+
+        with patch.object(VideoProgressView, "get_document", load_video):
             response = request(
                 viewer, "post", {"playlist_id": "PL1", "position": 42.25}
             )
