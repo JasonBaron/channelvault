@@ -2,16 +2,16 @@
 # Run bash deploy.sh init <new-directory> to create the password files.
 services:
   tubearchivist:
-    image: "${CHANNELVAULT_IMAGE:-ghcr.io/jasonbaron/channelvault:main}"
+    image: "${CHANNELVAULT_IMAGE:-ghcr.io/jasonbaron/channelvault:latest}"
     pull_policy: "${CHANNELVAULT_PULL_POLICY:-missing}"
     restart: unless-stopped
     stop_grace_period: 75s
     ports:
       - "${CHANNELVAULT_BIND:-127.0.0.1}:${CHANNELVAULT_PORT:-8000}:8000"
     environment:
-      TA_HOST: "${CV_HOST:-${TA_HOST:-http://localhost:8000}}"
-      TA_USERNAME: "${CV_USERNAME:-${TA_USERNAME:-admin}}"
-      TA_PASSWORD_FILE: /run/secrets/admin_password
+      CV_HOST: "${CV_HOST:-${TA_HOST:-http://localhost:8000}}"
+      CV_USERNAME: "${CV_USERNAME:-${TA_USERNAME:-admin}}"
+      CV_PASSWORD_FILE: /run/secrets/admin_password
       ELASTIC_PASSWORD_FILE: /run/secrets/elastic_password
       ES_URL: http://archivist-es:9200
       REDIS_CON: redis://archivist-redis:6379

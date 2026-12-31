@@ -39,7 +39,7 @@ docker compose config --format json | jq -e --arg image "$image" '
   (all(.services[].volumes[]; .type == "volume")) and
   (all(.volumes[]; .external != true))' >/dev/null
 if [[ $(uname) == Linux && $(id -u) != 1000 ]]; then
-  sudo -n chown 1000:0 secrets/elastic_password
+  sudo -n chown 1000:0 secrets/elastic_password secrets/admin_password
 fi
 
 app() { docker compose exec -T tubearchivist "$@"; }
@@ -50,8 +50,9 @@ verify_install() {
   test "$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$container")" = "$revision"
   curl -4fsS --max-time 10 --retry 12 --retry-connrefused --retry-delay 5 \
     http://localhost:8000/api/ready/ | jq -e 'length > 0 and all(.[]; . == true)' >/dev/null
+  test "$(app id -u)" = 1000
   app python manage.py migrate --check
-  python3 - <<'PY'
+  app python - <<'PY'
 from http.client import HTTPConnection
 from http.cookies import SimpleCookie
 from pathlib import Path
@@ -70,7 +71,7 @@ def request(method, path, status, body=None):
     return response, data
 
 request("GET", media, 403)
-password = Path("secrets/admin_password").read_text().strip()
+password = Path("/run/secrets/admin_password").read_text().strip()
 headers = {"Content-Type": "application/json"}
 login, _ = request("POST", "/api/user/login/", 204,
                    json.dumps({"username": "admin", "password": password}))

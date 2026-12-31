@@ -1,6 +1,6 @@
 # ChannelVault roadmap
 
-The next milestone is the first public alpha. The focus is getting a library running, keeping it recoverable and making playback reliable across different setups.
+The next milestone is the first public release. The focus is getting a library running, keeping it recoverable and making playback reliable across different setups.
 
 ## Knocked out
 

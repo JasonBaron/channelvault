@@ -6,9 +6,9 @@ Save a YouTube video now, catch up on a channel overnight or search your archive
 
 ![ChannelVault download queue with sample data](assets/channelvault-downloads.png)
 
-## Trying the public alpha
+## Get started
 
-I use ChannelVault daily. The goal of the alpha is to see how it holds up on other servers, storage layouts and browsers. The quick start uses a tested **develop preview** while the public release is pending.
+I use ChannelVault daily. The first public release is in testing. Until the first `:latest` image is published, enable `:nightly` in `.env` to try the verified development build.
 
 **Start with an empty library.** If you already run ChannelVault or Tube Archivist, follow the [upgrade guide](docs/upgrade.md) to keep your existing data and settings.
 
@@ -17,7 +17,7 @@ I use ChannelVault daily. The goal of the alpha is to see how it holds up on oth
 On Linux AMD64 with Docker Compose v2, create a new folder for your installation.
 
 1. Save [compose.yaml](quickstart/compose.yaml) and [the settings template](quickstart/.env.example) in that folder. Use GitHub’s **Download raw file** button. Rename the template to `.env`.
-2. Set `CV_PASSWORD` and `DATABASE_PASSWORD` to different random passwords. Create an empty, writable `videos` folder alongside the two files, or point `VIDEO_FOLDER` at one.
+2. Set `CV_PASSWORD` and `DATABASE_PASSWORD` to different random passwords. Create an empty `videos` folder writable by UID 1000 or point `VIDEO_FOLDER` at one.
 3. From the installation folder, run
 
 ```bash
@@ -26,7 +26,13 @@ docker compose up -d
 
 Give it a few minutes, then open [localhost:8000](http://localhost:8000) on the Docker host. Sign in as `admin` with `CV_PASSWORD`. Keep `.env` private. Anyone with Docker access can read these settings.
 
-For a remote server, file-based passwords or startup help, see the [install guide](docs/install.md).
+The default `:latest` follows verified releases from `main`. To follow verified `develop` builds instead, uncomment this line in `.env` before starting.
+
+```dotenv
+CHANNELVAULT_IMAGE=ghcr.io/jasonbaron/channelvault:nightly
+```
+
+For a remote server, file-based passwords or startup help, see the [install guide](docs/install.md). For a repeatable deployment, use a [specific build or digest](docs/image-sources.md).
 
 ## Try it out
 
@@ -47,7 +53,7 @@ I’ve spent more than 20 years working in SaaS and software development, mostly
 
 ## Testing and security
 
-See the [preview scan results and open findings](docs/security-review.md), [release checklist](docs/release.md) and [GitHub checks](https://github.com/JasonBaron/channelvault/actions). Please keep test deployments private.
+See the [recorded scan results and open findings](docs/security-review.md), [release checklist](docs/release.md) and [GitHub checks](https://github.com/JasonBaron/channelvault/actions). Please keep test deployments private.
 
 ## Feedback and support
 

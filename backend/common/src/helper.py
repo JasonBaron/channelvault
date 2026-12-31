@@ -259,18 +259,25 @@ def ta_host_parser(ta_host: str) -> tuple[list[str], list[str]]:
         "http://tubearchivist",
     ]
     for host in ta_host.split():
-        host_clean = host.strip()
-        if not host_clean.startswith("http"):
-            host_clean = f"http://{host_clean}"
-
-        parsed = urlparse(host_clean)
-        allowed_hosts.append(f"{parsed.hostname}")
-        cors_url = f"{parsed.scheme}://{parsed.hostname}"
-
-        if parsed.port:
-            cors_url = f"{cors_url}:{parsed.port}"
-
-        csrf_trusted_origins.append(cors_url)
+        # A bare host allows same-origin access. Only an explicit URL may
+        # grant another origin access through CORS and CSRF settings.
+        explicit = "://" in host
+        try:
+            parsed = urlparse(host if explicit else "//" + host)
+            hostname, port = parsed.hostname, parsed.port
+        except ValueError:
+            raise ValueError("Invalid CV_HOST (TA_HOST) address.") from None
+        if (
+            not hostname
+            or parsed.username is not None
+            or (explicit and parsed.scheme not in {"http", "https"})
+        ):
+            raise ValueError("Invalid CV_HOST (TA_HOST) address.")
+        address = f"[{hostname}]" if ":" in hostname else hostname
+        allowed_hosts.append(address)
+        if explicit:
+            authority = address if port is None else f"{address}:{port}"
+            csrf_trusted_origins.append(f"{parsed.scheme}://{authority}")
 
     return allowed_hosts, csrf_trusted_origins
 

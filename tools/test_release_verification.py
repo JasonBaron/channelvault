@@ -138,3 +138,30 @@ def test_incomplete_check_is_not_success():
         with pytest.raises(RuntimeError, match="did not finish"):
             driver.fixture("restore")
         driver.fixture("interrupt_migration")
+
+
+def test_prepare_app_copy_preserves_baseline_and_companion_volumes():
+    driver = drill.Drill()
+    for generation in ("baseline", "candidate"):
+        for key in ("cache", "media", "es", "redis"):
+            driver.volumes[generation, key] = f"{driver.name}-{generation}-{key}"
+    with patch.object(drill, "docker", return_value="1000:1000") as docker:
+        driver.prepare_app_copy("candidate-image")
+    copies = [c.args for c in docker.call_args_list if c.args[0] == "run"]
+    assert len(copies) == 2
+    for args, key in zip(copies, ("cache", "media")):
+        assert args[args.index("-v") + 1] == f"{driver.name}-candidate-{key}:/copy"
+        assert args[-4:] == ("chown", "-Rh", "1000:1000", "/copy")
+
+
+@pytest.mark.parametrize("owner", ["", "root", "0:0", "unexpected", "1000:1000"])
+def test_prepare_app_copy_never_changes_unknown_storage(owner):
+    driver = drill.Drill()
+    driver.volumes["candidate", "cache"] = "existing-library"
+    with patch.object(drill, "docker", return_value=owner) as docker:
+        if owner in ("unexpected", "1000:1000"):
+            with pytest.raises(RuntimeError):
+                driver.prepare_app_copy("candidate-image")
+        else:
+            driver.prepare_app_copy("candidate-image")
+    docker.assert_called_once()

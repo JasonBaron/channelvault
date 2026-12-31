@@ -40,7 +40,7 @@ UNEXPECTED_ENV_VARS = {
     "HOST_UID": "Removed, start container under dedicated user instead",
     "HOST_GID": "Removed, start container under dedicated user instead",
 }
-INST = "https://github.com/JasonBaron/channelvault#trying-the-public-alpha"
+INST = "https://github.com/JasonBaron/channelvault#run-with-docker-compose"
 
 
 class Command(BaseCommand):

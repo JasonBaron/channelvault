@@ -4,11 +4,11 @@
 
 ## Quick start
 
-Use Docker Engine with Compose v2 on Linux AMD64. Choose a new directory with a unique name so Docker creates a separate project. The preview uses [build cv-59.1-bce97266092c](security-review.md). Check [Releases](https://github.com/JasonBaron/channelvault/releases) for public builds.
+Use Docker Engine with Compose v2 on Linux AMD64. Choose a new directory with a unique name so Docker creates a separate project. The default image is `ghcr.io/jasonbaron/channelvault:latest`. Until the first [release](https://github.com/JasonBaron/channelvault/releases) is published, uncomment `CHANNELVAULT_IMAGE=ghcr.io/jasonbaron/channelvault:nightly` in `.env` for a verified development build.
 
 1. Download [compose.yaml](../quickstart/compose.yaml) and [.env.example](../quickstart/.env.example) using **Download raw file**. Save them together as `compose.yaml` and `.env`.
 2. In `.env`, set `CV_PASSWORD` for the first admin login and `DATABASE_PASSWORD` for Elasticsearch. Generate a different random value for each with at least 24 letters and digits. Keep the file private. These values are visible to Docker administrators. For passwords stored in separate files, use the [release bundle](#install-with-password-files).
-3. Create an empty, writable `videos` directory beside `compose.yaml` or set `VIDEO_FOLDER` to an existing empty directory on the Docker host. Docker will refuse to start if the directory is missing. The app cache, Redis and Elasticsearch use separate Docker volumes.
+3. Create an empty `videos` directory writable by UID 1000 beside `compose.yaml` or set `VIDEO_FOLDER` to an existing empty directory writable by UID 1000 on the Docker host. Docker will refuse to start if the directory is missing. The app cache, Redis and Elasticsearch use separate Docker volumes.
 4. In the installation directory, start the stack.
 
 ```bash
@@ -27,9 +27,9 @@ Run `docker compose ps -a` and `docker compose logs --tail 100 channelvault elas
 
 ## Existing settings and custom stacks
 
-The supplied Compose files accept `CV_HOST` and `CV_USERNAME` or their original `TA_` names in `.env`. Quick start also accepts `TA_PASSWORD`. Compose uses the nonempty `CV_` value first and passes compatible names to older images. The release bundle always reads the password from a file.
+The supplied Compose files accept `CV_HOST` and `CV_USERNAME` or their original `TA_` names in `.env`. Quick start also accepts `TA_PASSWORD`. Compose uses the nonempty `CV_` value first and translates the supplied names for the app. The release bundle always reads the password from a file.
 
-For **direct container settings** on builds with alias support, use either column. On older images including the pinned preview, keep the original container names until you upgrade. You can switch one setting at a time.
+For **direct container settings** on builds with alias support, use either column. On images before `cv-60.1`, keep the original container names until you upgrade. You can switch one setting at a time.
 
 | Preferred | Original | Purpose |
 | --- | --- | --- |
@@ -42,7 +42,7 @@ For **direct container settings** on builds with alias support, use either colum
 | `CV_LOGIN_AUTH_MODE`, `CV_LDAP`, `CV_LDAP_*` | `TA_LOGIN_AUTH_MODE`, `TA_LDAP`, `TA_LDAP_*` | Login and directory settings |
 | `CV_ENABLE_AUTH_PROXY`, `CV_AUTH_PROXY_USERNAME_HEADER`, `CV_AUTH_PROXY_LOGOUT_URL` | `TA_ENABLE_AUTH_PROXY`, `TA_AUTH_PROXY_USERNAME_HEADER`, `TA_AUTH_PROXY_LOGOUT_URL` | Proxy authentication |
 
-If you pass both names directly with different values, startup stops and identifies the conflicting settings. Choose either a password or its `_FILE` source, even when mixing prefixes. Leave service variables such as `REDIS_CON`, `ES_URL` and `ELASTIC_PASSWORD` unchanged. Keep existing service names, mounts and volumes when editing a Portainer stack.
+If you pass both names directly with different values, startup stops and identifies the conflicting settings. Choose either a password or its `_FILE` source, even when mixing prefixes. Leave service variables such as `REDIS_CON`, `ES_URL` and `ELASTIC_PASSWORD` unchanged. Keep existing service names, mounts and volumes when editing a Portainer stack. Use the full browser URL including `https://` behind a proxy. Bare hostnames allow same-origin requests only. Use a file secret for passwords containing dollar signs to avoid variable expansion.
 
 ## Install with password files
 
@@ -66,7 +66,7 @@ bash channelvault-install/deploy.sh init "$HOME/channelvault"
 
 ### Testing from a checkout
 
-If there is no release yet, testers with this revision checked out can run `bash deploy.sh init "$HOME/channelvault"` from the repository root **instead**. This copies the sample configuration. It does not build your checkout. Set `CHANNELVAULT_IMAGE` to a matching published digest before starting. The moving `:main` image may predate support for password files. Check the matching source revision before using it. See [image choices](image-sources.md).
+If there is no release yet, testers with this revision checked out can run `bash deploy.sh init "$HOME/channelvault"` from the repository root **instead**. This copies the sample configuration. It does not build your checkout. Set `CHANNELVAULT_IMAGE` to a matching published digest before starting. During development, choose a verified `:nightly` digest if `:latest` is unavailable. Check the matching source revision before using it. See [image choices](image-sources.md).
 
 ## 3. Choose where to store videos
 
@@ -88,23 +88,23 @@ For an Unraid share the path might be `/mnt/user/channelvault-media`. Only `/you
 
 ## 4. Start and sign in
 
-The initializer generates separate owner-only files in `secrets/`. On standard rootful Linux Docker, [Elasticsearch runs as UID 1000](https://www.elastic.co/docs/deploy-manage/deploy/self-managed/install-elasticsearch-docker-prod). When the installer’s UID differs, give that UID access to the Elasticsearch file only. For rootless Docker or remapped UIDs, use the mapped owner instead. Keep both files mode 0400.
+The initializer generates separate owner-only files in `secrets/`. On standard rootful Linux Docker, [Elasticsearch runs as UID 1000](https://www.elastic.co/docs/deploy-manage/deploy/self-managed/install-elasticsearch-docker-prod). ChannelVault also runs as UID 1000 by default. Save the initial administrator password privately before changing ownership. Both files must be readable by UID 1000. For rootless Docker or remapped UIDs, use the mapped owner instead. Keep both files mode 0400.
 
 ```bash
 cd "$HOME/channelvault" &&
-if [ "$(id -u)" != 1000 ]; then sudo chown 1000:0 secrets/elastic_password; fi &&
+if [ "$(id -u)" != 1000 ]; then sudo chown 1000:0 secrets/elastic_password secrets/admin_password; fi &&
 docker compose config --quiet &&
 docker compose up -d --wait --wait-timeout 300 &&
 docker compose ps
 ```
 
-Open [localhost:8000](http://localhost:8000) on the Docker host or use your configured address. Sign in with `CV_USERNAME` (default `admin`) and the contents of `secrets/admin_password`. Read it privately and save it in your password manager. Never attach either file to a bug report.
+Open [localhost:8000](http://localhost:8000) on the Docker host or use your configured address. Sign in with `CV_USERNAME` (default `admin`) and the contents of `secrets/admin_password`. Never attach either file to a bug report.
 
 [Download and play one video](getting-started.md), then restart the app with `docker compose restart tubearchivist` and confirm the library is still there. If startup fails, check `docker compose ps -a` and the [troubleshooting steps](getting-started.md#troubleshooting). Do not rerun initialization on an existing stack.
 
 ## Configuration notes
 
-- [Compose](../docker-compose.yml) uses [file-backed secrets](https://docs.docker.com/compose/how-tos/use-secrets/). The app reads `TA_PASSWORD_FILE` and shares `ELASTIC_PASSWORD_FILE` with [Elasticsearch](https://www.elastic.co/docs/deploy-manage/deploy/self-managed/install-elasticsearch-docker-configure). The host files need their own protected backup.
+- [Compose](../docker-compose.yml) uses [file-backed secrets](https://docs.docker.com/compose/how-tos/use-secrets/). The app reads `CV_PASSWORD_FILE` and shares `ELASTIC_PASSWORD_FILE` with [Elasticsearch](https://www.elastic.co/docs/deploy-manage/deploy/self-managed/install-elasticsearch-docker-configure). The host files need their own protected backup.
 - The sample uses `ES_URL=http://archivist-es:9200` and `REDIS_CON=redis://archivist-redis:6379`. Leave these internal names alone when using the sample.
 - The app creates `/cache/.channelvault-signing-key` on first start. For a cache without hard links or Unix permissions use `CHANNELVAULT_SECRET_KEY_FILE` with a private mounted key of at least 50 random characters. Keep the same key for all workers. See [integration credentials](credentials.md) for the separate encryption key.
 - Leave `CV_AUTO_UPDATE_YTDLP` (`TA_AUTO_UPDATE_YTDLP` on older images) unset to use the bundled version. Optional startup updates accept `release` or `nightly`.

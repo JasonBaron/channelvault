@@ -2,6 +2,8 @@
 
 The GHCR workflow runs manual and scheduled drills alongside the packaged installer check on `develop` and `main`. If a check fails, the versioned image remains available for diagnosis and the branch tag stays on the previous build. The baseline is the reviewed main digest in [the workflow](../.github/workflows/channelvault-ghcr.yml). Advance it after qualifying each new release.
 
+For older root-owned installations, the drill prepares only the newly copied cache and media volumes for the candidate app user. It leaves the rollback generation, Redis and Elasticsearch ownership unchanged. See [upgrade permissions](upgrade.md#check-the-application-user).
+
 ## Run it locally
 
 Use a Docker engine that can run Linux AMD64 containers, Python 3.10 or newer and enough space for both images, Elasticsearch 9.5.5, Redis 7 and two small libraries. The drill checks for at least 4 GiB free on each Elasticsearch data volume after the pulls. Leave extra room for snapshots and the catalog copy. Check `docker context show` first. Use the complete digest references from the publish summaries. For example, to repeat the PR #30 qualification from main `476377a1` to develop `a85f1226` run this from the repository root.

@@ -6,7 +6,7 @@ Keep the existing Compose project, services, mounts, networks and credentials. C
 
 ## Check for a build
 
-Open **Settings → Application → ChannelVault updates**. Automatic follows the channel baked into the image. Public alpha and local builds default to `main`. Development images follow `develop`. Pick a different channel to compare builds, or select **Off** to stop checks. The setting applies to the whole server.
+Open **Settings → Application → ChannelVault updates**. Automatic follows the channel baked into the image. Release images (`:latest`) and local builds default to `main`. Development images (`:nightly`) follow `develop`. Pick a different channel to compare builds, or select **Off** to stop checks. The setting applies to the whole server.
 
 **Check now** and the scheduled version check read public GitHub metadata for the selected branch. The check sends no library details or credentials. Results expire after 36 hours. A build is available when its ID differs from the installed build and GitHub reports successful tests, lint, security and publication on that branch tip, including both recovery drills. A different channel can offer an older build. Review the linked run and release notes before switching.
 
@@ -31,9 +31,15 @@ On startup the app checks locked staging records in the cache. It can reclaim in
 - Stop the app before copying `/cache`. Include `db.sqlite3`, hidden directories, signing key and [credential key](credentials.md). Preserve `/youtube` and take a matching Redis persistence backup from `/data`. Keep protected copies off the host. Check `PRAGMA integrity_check;` on the restored SQLite copy.
 - Restore into an isolated project with separate data paths, no active schedules and no external delivery. Verify login, search and a saved video before testing the update. Never run two instances against the same data.
 
+### Check the application user
+
+New images default to UID and GID `1000:1000`. Keep your existing non-root `user:` override if it already owns the files. Check `id` inside the current container before upgrading. Verify the app user can write the cache and media, read mounted secrets and owns the private signing and credential keys.
+
+If the old app ran as root, stop here and prepare a separate restore first. On that copy, give **only the app’s private cache and dedicated media** to the target app user. Keep key permissions private and test startup, login, stored credentials and playback. Never recursively change ownership of a shared library, Redis or Elasticsearch. The app does not change existing mount ownership at startup. Keep the original data for rollback.
+
 ## 2. Update one service
 
-From the existing installation directory, check `docker compose config --services`. The file-based installer uses `tubearchivist`. For the two-file quick start, edit the `image:` line under `channelvault` in `compose.yaml` and use `channelvault` in both commands below. For any other stack, substitute its actual service name. For the file-based installer, copy the complete `ghcr.io/jasonbaron/channelvault@sha256:…` reference from the chosen [release](https://github.com/JasonBaron/channelvault/releases) into `CHANNELVAULT_IMAGE` in `.env`. Keep `CHANNELVAULT_PULL_POLICY=missing` for a registry image. For older stacks with a literal `image:` line, edit that line instead.
+From the existing installation directory, check `docker compose config --services`. The file-based installer uses `tubearchivist`. For the two-file quick start set `CHANNELVAULT_IMAGE` in `.env` and use `channelvault` in both commands below. For any other stack, substitute its actual service name. For the file-based installer, copy the complete `ghcr.io/jasonbaron/channelvault@sha256:…` reference from the chosen [release](https://github.com/JasonBaron/channelvault/releases) into `CHANNELVAULT_IMAGE` in `.env`. Keep `CHANNELVAULT_PULL_POLICY=missing` for a registry image. For older stacks with a literal `image:` line, edit that line instead.
 
 ```bash
 docker compose config --quiet &&
