@@ -29,7 +29,7 @@ services:
     depends_on: [archivist-es, archivist-redis]
 
   archivist-redis:
-    image: redis:7-alpine
+    image: redis:8-alpine
     restart: unless-stopped
     volumes:
       - redis:/data
