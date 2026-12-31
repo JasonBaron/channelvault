@@ -526,3 +526,63 @@ def test_unusable_artwork_does_not_replace_files(library, tag):
     target.write_bytes(b"local")
     library.reader._restore_art_item({"art": [b"import"]}, "art", target)
     assert target.read_bytes() == b"local"
+
+
+@pytest.mark.parametrize("missing", ["catalog", "file", "after_preview"])
+def test_verified_removal_stops_before_catalog_cleanup(
+    library, monkeypatch, missing
+):
+    video = library.video
+    library.path.write_bytes(b"original")
+    if missing != "catalog":
+        library.records[video.es_path] = {
+            "youtube_id": VID,
+            "media_url": f"{CID}/{VID}.mp4",
+            "channel": CHANNEL,
+        }
+    if missing == "file":
+        library.path.unlink()
+    cleanup = Mock()
+    for method in (
+        "del_in_playlists",
+        "del_in_es",
+        "delete_comments",
+        "delete_subtitles",
+    ):
+        monkeypatch.setattr(video, method, getattr(cleanup, method))
+
+    def verify(data, path):
+        assert data["youtube_id"] == VID and path == library.path
+        if missing == "after_preview":
+            path.unlink()
+
+    with pytest.raises(FileNotFoundError):
+        video.delete_media_file(verify=verify)
+    assert not cleanup.mock_calls
+    if missing == "catalog":
+        assert library.path.read_bytes() == b"original"
+    else:
+        assert video.es_path in library.records
+
+
+def test_online_caption_refresh_preserves_existing_tracks_on_empty_results(
+    library, monkeypatch
+):
+    video = library.video
+    video.offline_import = False
+    video.youtube_meta = deepcopy(META)
+    existing = [{"lang": "de"}]
+    video.json_data = {"subtitles": existing}
+    service = Mock()
+    monkeypatch.setattr(index, "YoutubeSubtitle", service)
+    service.return_value.get_subtitles.side_effect = [[], ["en"]]
+    refreshed = [{"lang": "en"}]
+    service.return_value.download_subtitles.return_value = refreshed
+    video.check_subtitles()
+    assert video.json_data["subtitles"] == existing
+    service.return_value.download_subtitles.assert_not_called()
+    video.check_subtitles()
+    service.return_value.download_subtitles.assert_called_once_with(
+        relevant_subtitles=["en"]
+    )
+    assert video.json_data["subtitles"] == refreshed

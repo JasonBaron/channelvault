@@ -685,3 +685,80 @@ def test_no_cleanup_on_empty_or_completed_policy_wakeup():
         followup.assert_not_called()
         worker._post_process(1, 0)
         followup.return_value.run.assert_called_once_with(cleanup=False)
+
+
+@pytest.mark.parametrize("why", ["stop", "window", "channel"])
+def test_pause_before_transfer_keeps_next_video_pending(why):
+    worker = object.__new__(handler.VideoDownloader)
+    worker.task = queue_task("batch")
+    worker.config = {}
+    worker._get_next = MagicMock(
+        side_effect=[
+            {"youtube_id": key, "channel_id": key} for key in ("first", "next")
+        ]
+    )
+    worker._download = MagicMock(return_value=True)
+    worker._post_process = MagicMock()
+    worker._reset_auto = MagicMock()
+    worker._window_closed = MagicMock(side_effect=[False, why == "channel"])
+    window = {"open": True}
+
+    def pause(_):
+        if why == "stop":
+            worker.task.is_stopped.return_value = True
+        if why == "window":
+            window["open"] = False
+
+    with (
+        patch.object(
+            handler,
+            "download_window",
+            side_effect=[window, window, window, {"open": False}],
+        ),
+        patch.object(handler, "observe_window", return_value="observed"),
+        patch.object(handler, "rand_sleep", side_effect=pause),
+    ):
+        assert worker.run_queue(auto_only=True) == (1, 0)
+    assert worker._get_next.call_count == 2
+    worker._download.assert_called_once_with(
+        {"youtube_id": "first", "channel_id": "first"}, "observed"
+    )
+    worker._reset_auto.assert_not_called()
+    worker._post_process.assert_called_once_with(1, 0)
+
+
+def test_stop_during_explicit_lookup_never_starts_transfer():
+    worker = object.__new__(handler.VideoDownloader)
+    worker.task = queue_task("manual")
+    worker._download = MagicMock()
+
+    def lookup():
+        worker.task.is_stopped.return_value = True
+        return {"status": "pending", "youtube_id": "waiting"}, 200
+
+    with patch.object(handler, "PendingInteract") as pending:
+        pending.return_value.get_item.side_effect = lookup
+        assert worker.run_one("waiting") is False
+    worker._download.assert_not_called()
+
+
+def test_application_defaults_do_not_force_format_limits_or_metadata():
+    with (
+        patch.object(handler, "AppConfig") as settings,
+        patch.object(handler, "get_channel_overwrites", return_value={}),
+    ):
+        settings.return_value.config = {
+            "downloads": dict(
+                format=None,
+                format_sort=None,
+                limit_speed=None,
+                throttledratelimit=None,
+                add_metadata=False,
+            )
+        }
+        worker = handler.VideoDownloader()
+    assert worker.obs["postprocessors"] == []
+    assert worker.obs["continuedl"] and worker.obs["noplaylist"]
+    assert set(worker.obs).isdisjoint(
+        {"format", "format_sort", "ratelimit", "throttledratelimit"}
+    )

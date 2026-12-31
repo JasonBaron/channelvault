@@ -227,6 +227,100 @@ export function adminRecoveryTests({
     await collectCoverage(page);
   });
 
+  test('channel limits distinguish unavailable counts from free space and cancel draft changes', async t => {
+    const { page, panel, button, state, actions } = await policyPage(t);
+    const url = origin + '/channel/' + channel.channel_id + '/about/';
+    state.book.links[channel.channel_id] = {
+      profile: 'gaming',
+      follow_since: 1700000000,
+      overrides: { saved_limit: 10 },
+    };
+    await page.goto(url);
+    await panel.getByText(/Full. Further downloads will pause/).waitFor();
+    await panel.getByText(/Following uploads published after/).waitFor();
+    const limit = panel.getByLabel('Saved-video limit');
+    await limit.fill('15');
+    await panel.getByText(/3 spaces available/).waitFor();
+    const future = panel.getByLabel(/Follow only future/);
+    await future.uncheck();
+    await panel.getByText(/next scan can queue older uploads/).waitFor();
+    await button('Cancel').click();
+    assert.equal(await limit.inputValue(), '10');
+    assert.ok(await future.isChecked());
+    assert.ok(await button('Save channel settings').isDisabled());
+    await collectCoverage(page);
+    delete state.book.inventory;
+    await page.reload();
+    await panel.getByText('Saved and pending totals unavailable.').waitFor();
+    assert.equal(await panel.getByText(/spaces available|Full. Further/).count(), 0);
+    assert.deepEqual(actions, []);
+    await collectCoverage(page);
+  });
+
+  test('watched cleanup rejects invalid days and respects declined deletion before saving', async t => {
+    const { page, panel, button, state, actions } = await policyPage(t);
+    await page.goto(origin + '/channel/' + channel.channel_id + '/about/');
+    await button('Retention').click();
+    const days = panel.getByLabel('Days after watching');
+    const save = button('Save channel settings');
+    for (const value of ['0', '-1', '1.5']) {
+      await days.fill(value);
+      await panel.getByText(/Use a positive whole number/).waitFor();
+      assert.ok(await save.isDisabled());
+    }
+    await days.fill('7');
+    state.accept = false;
+    const prompt = page.waitForEvent('dialog');
+    await save.click();
+    assert.match((await prompt).message(), /at least 7 days.*permanently deleted/);
+    assert.deepEqual(actions, []);
+    assert.equal(state.overwrites, undefined);
+    await days.fill('');
+    assert.ok(await save.isDisabled());
+    await days.fill('14');
+    state.accept = true;
+    await save.click();
+    await panel.getByText(/Channel options could not be verified/).waitFor();
+    assert.deepEqual(state.overwrites, { autodelete_days: 14 });
+    assert.equal(actions.length, 1);
+    assert.equal(actions[0].channel, channel.channel_id);
+    await collectCoverage(page);
+  });
+
+  test('linked profiles require consent and preserve drafts on cancelled actions', async t => {
+    const { page, panel, button, state, actions } = await policyPage(t);
+    state.book.links[channel.channel_id] = { profile: 'gaming', overrides: { limit: 2 } };
+    state.book.originals.gaming = state.book.profiles.gaming;
+    await page.goto(origin + '/settings/application/');
+    await panel.getByText(/1 linked channels/).waitFor();
+    assert.ok(await button('Delete unused profile').isDisabled());
+    const name = panel.getByLabel('Profile name');
+    await name.fill('New rules');
+    state.accept = false;
+    for (const action of ['New', 'Save profile', 'Reset to original']) {
+      const prompt = page.waitForEvent('dialog');
+      await button(action).click();
+      assert.match((await prompt).message(), /unsaved profile edits|1 linked channels/);
+      assert.equal(await name.inputValue(), 'New rules');
+      assert.deepEqual(actions, []);
+    }
+    await button('Cancel').click();
+    assert.equal(await name.inputValue(), 'Gaming');
+    await button('New').click();
+    assert.equal(await name.inputValue(), '');
+    assert.ok(await button('Create profile').isDisabled());
+    await button('Cancel').click();
+    await name.fill('Approved');
+    state.accept = true;
+    await button('Save profile').click();
+    await panel.getByText('Saved.', { exact: true }).waitFor();
+    assert.equal(actions.length, 1);
+    assert.equal(actions[0].id, 'gaming');
+    assert.equal(actions[0].name, 'Approved');
+    assert.equal(actions[0].rules.limit, 5);
+    await collectCoverage(page);
+  });
+
   test('alpha archive protection retry keeps the selection and excludes deselected channels', async t => {
     const { page, panel, button, state, actions } = await policyPage(t);
     state.book.links[channel.channel_id] = { archive: true };

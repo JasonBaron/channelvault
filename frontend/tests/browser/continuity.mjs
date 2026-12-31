@@ -124,6 +124,40 @@ export function continuityTests({ libraryPage, origin, videos, channel, monitor,
     await collectCoverage(page);
   });
 
+  test('page hide saves one early checkpoint and later playback recovers from a failed save', async t => {
+    const writes = [];
+    const page = await player(t, {}, (route, body) => {
+      writes.push(body);
+      return writes.length === 1
+        ? send(route, { error: 'retry' }, 503)
+        : send(route, { watched: true });
+    });
+    const checkpoint = () =>
+      page.waitForResponse(r => r.url().endsWith('/progress/') && r.request().method() === 'POST');
+    const media = page.locator('video');
+    const failed = checkpoint();
+    await media.evaluate(v => {
+      v.currentTime = 4;
+      window.dispatchEvent(new PageTransitionEvent('pagehide'));
+      v.currentTime = 7;
+      window.dispatchEvent(new PageTransitionEvent('pagehide'));
+      window.dispatchEvent(new PageTransitionEvent('pagehide'));
+    });
+    assert.equal((await failed).status(), 503);
+    const retried = checkpoint();
+    await media.evaluate(v => {
+      v.currentTime = 19;
+      v.dispatchEvent(new Event('timeupdate'));
+    });
+    assert.equal((await retried).status(), 200);
+    assert.equal(writes.length, 2);
+    assert.ok(writes[0].position >= 7 && writes[0].position < 8);
+    assert.ok(writes[1].position >= 19 && writes[1].position < 21);
+    assert.ok(writes.every(body => !body.ended));
+    await assertPlaying(page, 0);
+    await collectCoverage(page);
+  });
+
   test('continuity serializes completion behind a delayed failed checkpoint', async t => {
     const writes = [];
     const checkpoint = Promise.withResolvers();

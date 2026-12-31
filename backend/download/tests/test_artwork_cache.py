@@ -158,3 +158,46 @@ def test_cleanup_preserves_archived_and_pending_art(cache, monkeypatch):
     assert task.send_progress.call_count == 3
     validator.clean_up()
     assert task.send_progress.call_count == 3
+
+
+def test_artwork_validation_skips_empty_indexes_and_repairs_pending_art(
+    cache, monkeypatch
+):
+    def count(path):
+        assert path.endswith("/_count")
+        response = Mock()
+        response.get.return_value = (
+            {"count": int(path == "ta_download/_count")},
+            200,
+        )
+        return response
+
+    def page(**options):
+        assert options["index_name"] == "ta_download"
+        assert options["data"]["query"] == {
+            "term": {"status": {"value": "pending"}}
+        }
+        assert options["total"] == 1
+        assert set(options["data"]["_source"]) == {
+            "youtube_id",
+            "vid_thumb_url",
+        }
+        row = {"_source": {"youtube_id": VIDEO, "vid_thumb_url": None}}
+        return Mock(get_results=options["callback"]([row], "ta_download").run)
+
+    counts = Mock(side_effect=count)
+    pages = Mock(side_effect=page)
+    monkeypatch.setattr(art, "ElasticWrap", counts)
+    monkeypatch.setattr(art, "IndexPaginate", pages)
+    art.ThumbValidator().validate()
+    assert {c.args[0] for c in counts.call_args_list} == {
+        "ta_video/_count",
+        "ta_download/_count",
+        "ta_playlist/_count",
+        "ta_channel/_count",
+    }
+    pages.assert_called_once()
+    thumb = Path(art.ThumbManager(VIDEO).vid_thumb_path(absolute=True))
+    with Image.open(thumb) as image:
+        image.verify()
+    art.requests.get.assert_not_called()
