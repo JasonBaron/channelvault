@@ -141,6 +141,31 @@ def test_refresh_only_after_successful_migration(monkeypatch, updated, status):
         assert es.call_count == 1
 
 
+@pytest.mark.parametrize(
+    "status,detail",
+    [
+        (400, {"error": "private data"}),
+        (503, {"error": "private data"}),
+        (200, {"failures": [{"reason": "private data"}]}),
+        (200, {"timed_out": True}),
+    ],
+)
+def test_migration_reports_structured_failures_without_printing_response(
+    monkeypatch, capsys, status, detail
+):
+    es = Mock()
+    es.return_value.post.return_value = (
+        {"updated": 1, **detail},
+        status,
+    )
+    monkeypatch.setattr(startup, "ElasticWrap", es)
+    monkeypatch.setattr(startup, "sleep", Mock())
+    with pytest.raises(startup.CommandError, match="failed to run legacy"):
+        startup.Command()._run_migration("ta_video", "legacy", {}, {})
+    assert "private data" not in capsys.readouterr().out
+    es.assert_called_once()
+
+
 def test_failed_defaults_stop_startup_without_logging_the_body(
     monkeypatch, capsys
 ):

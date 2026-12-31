@@ -352,6 +352,43 @@ def exercise_library():
         exercise_playlist_windows(drill)
 
 
+def exercise_statistics(client, base):
+    """Upgrade legacy videos twice on the real index, including sparse data."""
+    from config.management.commands.ta_startup import Command
+
+    defaults = dict.fromkeys(
+        ("like_count", "average_rating", "view_count", "dislike_count"), 0
+    )
+    cases = {
+        "absent": {},
+        "null": {"stats": None},
+        "empty": {"stats": {}},
+        "partial": {
+            "stats": {"average_rating": 4.5, "view_count": 21, "like_count": None}
+        },
+        "complete": {"stats": {**defaults, "like_count": 6}},
+    }
+    urls = {}
+    for key, data in cases.items():
+        url = f"{base}/ta_video/_doc/stats-{key}"
+        urls[key] = url
+        data["title"] = key
+        client.put(url, json=data, timeout=10).raise_for_status()
+    client.post(base + "/ta_video/_refresh", timeout=10).raise_for_status()
+
+    for _ in range(2):
+        Command()._mig_fix_missing_stats()
+        for key, data in cases.items():
+            doc = client.get(urls[key], timeout=10).json()
+            expected = dict(defaults)
+            for field, value in (data.get("stats") or {}).items():
+                if value is not None:
+                    expected[field] = value
+            assert doc["_source"] == {"title": key, "stats": expected}
+            assert doc["_version"] == (1 if key == "complete" else 2)
+    print("Incomplete stats repaired once, complete videos untouched")
+
+
 def exercise():
     import django
 
@@ -538,6 +575,7 @@ def exercise():
         base + "/ta_video/_doc/test?refresh=true", timeout=10
     ).raise_for_status()
     exercise_library()
+    exercise_statistics(client, base)
 
 
 if __name__ == "__main__":
