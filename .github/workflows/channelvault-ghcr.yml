@@ -242,10 +242,29 @@ jobs:
           [[ "$SCAN_ID" =~ ^sha256:[a-f0-9]{64}$ ]]
           docker tag "$SCAN_ID" "$IMAGE:$BUILD_ID"
           docker push --platform linux/amd64 "$IMAGE:$BUILD_ID"
-          digest=$(docker buildx imagetools inspect "$IMAGE:$BUILD_ID" --format '{{.Manifest.Digest}}')
-          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
-          docker buildx imagetools inspect "$IMAGE@$digest" --raw |
-            jq -e --arg id "$CONFIG_ID" '.config.digest == $id' >/dev/null
+          # Read the bytes directly. Formatted inspect also fetches the
+          # config blob, which can lag behind a successful manifest push.
+          manifest=$(mktemp)
+          trap 'rm -f "$manifest"' EXIT
+          verified=false
+          for delay in 0 3 6 12 24 48; do
+            sleep "$delay"
+            if docker buildx imagetools inspect "$IMAGE:$BUILD_ID" --raw > "$manifest"; then
+              jq -e --arg id "$CONFIG_ID" '.config.digest == $id' "$manifest" >/dev/null
+              digest="sha256:$(sha256sum "$manifest" | cut -d' ' -f1)"
+              [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+              if docker buildx imagetools inspect "$IMAGE@$digest" --raw > "$manifest" &&
+                 [[ "sha256:$(sha256sum "$manifest" | cut -d' ' -f1)" == "$digest" ]]; then
+                verified=true
+                break
+              fi
+            fi
+            echo "::warning::Versioned image not yet verified" >&2
+          done
+          if [[ "$verified" != true ]]; then
+            echo "::error::Versioned image verification failed"
+            exit 1
+          fi
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
 
   clean-install:
@@ -388,12 +407,31 @@ jobs:
           esac
           [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
           for tag in "${tags[@]}"; do
-            # A retry of a superseded run must never move a rolling tag back.
-            head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/${GITHUB_REF#refs/}" --jq .object.sha)
-            test "$head" = "$GITHUB_SHA"
-            docker buildx imagetools create --prefer-index=false --tag "$IMAGE:$tag" "$IMAGE@$DIGEST"
-            published=$(docker buildx imagetools inspect "$IMAGE:$tag" --format '{{.Manifest.Digest}}')
-            test "$published" = "$DIGEST"
+            pushed=false
+            published=""
+            for delay in 0 3 6 12 24 48; do
+              sleep "$delay"
+              # An older run must never retry a write after its branch moves.
+              head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/${GITHUB_REF#refs/}" --jq .object.sha)
+              test "$head" = "$GITHUB_SHA"
+              if [[ "$pushed" == false ]]; then
+                if ! docker buildx imagetools create --prefer-index=false --tag "$IMAGE:$tag" "$IMAGE@$DIGEST"; then
+                  echo "::warning::Could not publish $tag" >&2
+                  continue
+                fi
+                pushed=true
+              fi
+              # Retry reads without rewriting a successfully pushed tag.
+              if hash=$(docker buildx imagetools inspect "$IMAGE:$tag" --raw | sha256sum); then
+                published="sha256:${hash%% *}"
+                if [[ "$published" == "$DIGEST" ]]; then break; fi
+              fi
+              echo "::warning::Waiting for $tag to resolve to $DIGEST" >&2
+            done
+            if [[ "$published" != "$DIGEST" ]]; then
+              echo "::error::Could not verify $tag at $DIGEST" >&2
+              exit 1
+            fi
           done
           echo "tags=${tags[*]}" >> "$GITHUB_OUTPUT"
 
