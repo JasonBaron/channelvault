@@ -1,37 +1,22 @@
 # Releasing ChannelVault
 
-**First public release pending.** The archive has a mature foundation. The main questions for this release are whether a new operator can install it, upgrade it and recover their data. Freeze new features while testing. Keep private deployment tools and personal stack files out of the release.
+Keep one checklist in the release PR. Record the source revision, image digest and date for each result. Refresh it when the branch changes. Keep credentials, private scanner addresses and personal stack details out of public evidence.
 
-## 1. Pick one revision
+## 1. Prepare the candidate on develop
 
-Start changes from current `develop` and target PRs there. For extra testing, cut an optional RC branch from the reviewed development revision. Promote the tested `develop` or RC through an owner-merged PR to `main`. Only a verified `main` build is the public install target. After verifying the published artifacts, merge `main` back into `develop` through a PR using a merge commit. Check that the release commit is an ancestor of `develop` before starting new work.
-
-For several already-reviewed owner PRs targeting `develop`, preview the sequence with `python3 tools/merge_develop.py 101 102` using the actual PR numbers in order. Add `--apply` to update each branch, wait for checks and merge the pinned revision. Rerun after resolving conflicts or failed checks. The helper skips merged PRs and rejects forks, bots and releases to `main`.
-
-Only the owner should use `--owner-merge` with `--apply`. This explicitly permits GitHub CLI's admin bypass for blocked PRs under the owner-only update rule. It checks the review policy, up-to-date base and CI providers first. GitHub's admin bypass can override other protections too. Review each change before starting. Never run the helper from an untrusted checkout or a CI job.
-
-Run `bash tools/check-catalog.sh` with the development Python environment and Docker available. It exercises catalog restore, failed cutover, migration, alias rollback and write-block recovery on a disposable node. CI includes this exercise in Python coverage.
-
-On both `develop` and `main`, the publish workflow pushes a versioned image after scanning it. A clean runner verifies the installer checksum, starts the packaged Compose stack, checks readiness, signs in and reads a media byte range. It recreates the app and checks the keys, login and media again. Both manual and scheduled [recovery drills](recovery-drill.md) run against the same digest. The branch tag moves only after all three checks pass. Promotion also updates `:nightly` for `develop` or `:latest` for `main`. Verify both tags resolve to the scanned digest. A superseded revision must never move either tag. Keep the results with the release evidence.
-
-**Before announcing the release**, record a populated-library upgrade, restore, rollback and interruption of an active download against the same published digest. Use a disposable copy. Check the catalog, media, watch progress and pending jobs after each step. Record shutdown behavior and confirm dependency readiness separately. The current health endpoint only confirms that the web process answers.
-
-Review the changes against `main`. Check the [workflows](../.github/workflows), sample configuration and documentation for private paths and credentials. After review and merge, use the [main publish run](https://github.com/JasonBaron/channelvault/actions/workflows/channelvault-ghcr.yml) for the exact merge commit. Record its commit, build ID, Linux AMD64 image ID and full registry digest. A green image job alone does not establish that other workflows passed.
-
-Download the `installer-<build ID>` artifact from that run and extract the Actions ZIP into a clean directory. Verify `sha256sum -c SHA256SUMS`. Check that `tar -xOf channelvault-install.tar.gz channelvault-install/.env.example` shows the same digest. Test those files unchanged with the [install](install.md) and [upgrade](upgrade.md) guides. If a fix changes the candidate, repeat the checks against the replacement.
+- [ ] Start from current `develop`. Review the diff against `main`, including workflows, sample settings and [installation instructions](install.md). Freeze feature work during qualification. An optional RC can hold a fixed revision for longer testing.
+- [ ] Run `bash tools/check-installer.sh` and, with the development Python environment and Docker available, `bash tools/check-catalog.sh`. Review the [security findings](security-review.md) and test the two-file quick start on a fresh project with the candidate digest.
 
 ### Security snapshot
 
-The [previous build review](security-review.md) covers develop at `bce97266092c`. Self-hosted SonarQube passed at 90.3% overall and 92.8% on new code. Trivy reported 0 Critical and 71 High matches across 23 High advisories. Recheck both Minor Sonar findings and the Pillow alerts. Keep the [scan interpretation](#reading-the-security-report) with the release evidence.
+- [ ] Confirm both Sonar revisions and the CI image label. Record the gates, coverage, new issues and remaining security findings. Investigate High and Blocker issues before approval.
+- [ ] Review the app Trivy artifact **and scan the Redis and Elasticsearch images separately** for Linux AMD64. Record digests, Critical and High counts, distinct advisories, listed fixes and decisions. Stop for incomplete scans or unresolved Critical findings.
 
-Before announcing a public build, verify the default `:latest` tag against the main digest, update the review and test the two quick start files on an empty project. Remove the temporary nightly setup note once the main image is available. Verify first login, readiness and restart separately from the installer with file secrets.
+### Installer and recovery
 
-Before publishing each candidate, record the following in the PR and release notes.
+- [ ] Confirm the [publish run](https://github.com/JasonBaron/channelvault/actions/workflows/channelvault-ghcr.yml) passed on the candidate. Require the packaged fresh install, app recreation and both [recovery drills](recovery-drill.md) on the same image. These run on disposable data. Before announcing the release, verify upgrade, restore, rollback and interrupted downloads on a populated disposable copy. Check media, catalog, progress, pending jobs and dependency readiness after each step. Keep existing installations on their current database version until separately tested.
 
-- [ ] Match both Sonar revisions and the CI image label to the release commit. Link the runs and record the image ID, digest and review date.
-- [ ] Record both gates, open security findings by severity, new violations and coverage. Investigate High and Blocker findings before approval.
-- [ ] Record Trivy Critical and High package counts, unique CVEs, changes since the previous scan, fix availability and the disposition of each High. Stop for incomplete scans or unresolved Critical findings.
-- [ ] Refresh the README snapshot and evidence above for the published image. Keep private scanner URLs and credentials out of public reports.
+For a batch of reviewed development PRs, preview with `python3 tools/merge_develop.py 101 102` using the actual numbers. Add `--apply` to update and merge each checked revision. Only the owner should authorize `--owner-merge` for an owner-only rule. Use a separate owner-reviewed PR for `main`.
 
 ### Verify the quality report
 
@@ -59,9 +44,10 @@ For a tester report, enable [local performance monitoring](monitoring.md) before
 
 ## 4. Publish after acceptance
 
-Create a GitHub **pre-release** targeting the tested commit. Attach `channelvault-install.tar.gz` and `SHA256SUMS` from the verified artifact. Include the image digest, build ID, tested platforms, known issues, upgrade precautions and links to the guides at the tagged revision. Re-download both files as a visitor, verify the checksum and check the anonymous image pull. Confirm the [issue forms](https://github.com/JasonBaron/channelvault/issues/new/choose) and [private reporting link](../SECURITY.md).
-
-Pin the welcome post and share the release in [r/ChannelVault](https://www.reddit.com/r/ChannelVault/). Triage installation, recovery and playback failures first. Hold wider outreach until the release links and fresh install work.
+1. The owner merges the tested candidate into `main`. Wait for **all** checks on the merge commit. Verify the new publish run, installer and both recovery drills. Record the main build ID, image ID and digest. Verify `:main` and `:latest` point to that digest.
+2. Download `installer-<build ID>` from that run and unzip into a clean directory. Run `sha256sum -c SHA256SUMS`. Check the digest in `tar -xOf channelvault-install.tar.gz channelvault-install/.env.example`. Test the [quick start](install.md#quick-start) with the default tag and verify an anonymous image pull.
+3. Create the GitHub release at that exact main commit. Attach `channelvault-install.tar.gz` and `SHA256SUMS`. Include the digest, supported platforms, tested upgrade paths, known limits and security review. Download the public files again and verify their checksum.
+4. Verify [issue forms](https://github.com/JasonBaron/channelvault/issues/new/choose) and [private reporting](../SECURITY.md). Retire the first-release tag reminder once verified. Sync `main` back to `develop` via a merge-commit PR. Confirm the release commit is an ancestor of `develop` before resuming development.
 
 ## Reading the security report
 

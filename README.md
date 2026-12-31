@@ -6,33 +6,23 @@ Save a YouTube video now, catch up on a channel overnight or search your archive
 
 [![ChannelVault Library in Cinema view with eight sample videos](assets/demo/library.png)](SHOWCASE.MD)
 
-## Get started
+## Get started with Docker Compose
 
-I use ChannelVault daily. The first public release is in testing. Until the first `:latest` image is published, enable `:nightly` in `.env` to try the verified development build.
+Use Linux AMD64 with Docker Compose v2 and an **empty library**. Already running ChannelVault or Tube Archivist? Follow the [upgrade guide](docs/upgrade.md) to keep your library and settings.
 
-**Start with an empty library.** If you already run ChannelVault or Tube Archivist, follow the [upgrade guide](docs/upgrade.md) to keep your existing data and settings.
+1. In a new folder, save [compose.yaml](quickstart/compose.yaml) and [.env.example](quickstart/.env.example) using **Download raw file**. Rename the second file to `.env`.
+2. Set `CV_PASSWORD` and `DATABASE_PASSWORD` to different random values. Use at least 24 letters and digits each. Keep `.env` private.
+3. Create an empty `videos` folder writable by UID 1000. From the folder containing `compose.yaml`, run the commands below.
 
-### Run with Docker Compose
-
-On Linux AMD64 with Docker Compose v2, create a new folder for your installation.
-
-1. Save [compose.yaml](quickstart/compose.yaml) and [the settings template](quickstart/.env.example) in that folder. Use GitHub’s **Download raw file** button. Rename the template to `.env`.
-2. Set `CV_PASSWORD` and `DATABASE_PASSWORD` to different random passwords. Create an empty `videos` folder writable by UID 1000 or point `VIDEO_FOLDER` at one.
-3. From the installation folder, run
+> **Before the first release** the default `:latest` tag is unavailable. To test the verified development build, uncomment the `CHANNELVAULT_IMAGE` line for `:nightly` in `.env` before starting.
 
 ```bash
-docker compose up -d
+docker compose config --quiet && docker compose up -d
 ```
 
-Give it a few minutes, then open [localhost:8000](http://localhost:8000) on the Docker host. Sign in as `admin` with `CV_PASSWORD`. Keep `.env` private. Anyone with Docker access can read these settings.
+When [readiness checks](http://localhost:8000/api/ready/) pass, open [ChannelVault](http://localhost:8000) on the Docker host. Sign in as `admin` with `CV_PASSWORD`.
 
-The default `:latest` follows verified releases from `main`. To follow verified `develop` builds instead, uncomment this line in `.env` before starting.
-
-```dotenv
-CHANNELVAULT_IMAGE=ghcr.io/jasonbaron/channelvault:nightly
-```
-
-For a remote server, file-based passwords or startup help, see the [install guide](docs/install.md). For a repeatable deployment, use a [specific build or digest](docs/image-sources.md).
+[Remote server](docs/install.md#using-another-computer) · [File-based passwords](docs/install.md#install-with-password-files) · [Image versions](docs/image-sources.md) · [Startup help](docs/install.md#if-startup-stalls)
 
 ## Try it out
 

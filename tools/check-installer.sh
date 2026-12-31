@@ -34,6 +34,8 @@ cp quickstart/.env.example "$work/quick/.env"
     ' >/dev/null
   }
   check_quick
+  docker compose config --format json |
+    jq -er '.services | .redis.image, .elasticsearch.image' > "$work/quick-images"
   export CHANNELVAULT_IMAGE=ghcr.io/jasonbaron/channelvault:nightly
   check_quick
   export CHANNELVAULT_IMAGE=ghcr.io/jasonbaron/channelvault@sha256:$(printf '%064d' 1)
@@ -76,6 +78,10 @@ docker compose config --format json | jq -e --arg digest "$digest" '
   (all($s[]; .environment.TA_PASSWORD == null and .environment.CV_PASSWORD == null and .environment.ELASTIC_PASSWORD == null)) and
   (all($s.tubearchivist.volumes[]; .type == "volume"))
 ' >/dev/null
+# Both install paths must ship the same reviewed companion images.
+docker compose config --format json |
+  jq -er '.services | .["archivist-redis"].image, .["archivist-es"].image' > "$work/kit-images"
+diff -u "$work/quick-images" "$work/kit-images"
 mkdir media
 export CHANNELVAULT_MEDIA="$PWD/media"
 export COMPOSE_FILE=docker-compose.yml:compose.storage.yaml

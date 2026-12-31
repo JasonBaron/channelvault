@@ -1,6 +1,44 @@
 # Security review
 
-## Development baseline before release
+## Release candidate review
+
+Follow [PR #54](https://github.com/JasonBaron/channelvault/pull/54) for the current commit and its [release checks](release.md#security-snapshot). The app and its two companion images have separate scan results. Recheck all three on the published build.
+
+### Linux AMD64 baseline, December 31, 2026
+
+| Image | Critical | High | Distinct High advisories |
+| --- | ---: | ---: | ---: |
+| [ChannelVault cv-64.1-d8b3a794cd20](https://github.com/JasonBaron/channelvault/actions/runs/52906416477) | 0 | 71 | 23 |
+| Elasticsearch 9.5.5, previous default | 1 | 80 | 55 |
+| Elasticsearch 9.5.9, new installs | 0 | 10 | 10 |
+| Redis 7 Alpine | 0 | 13 | 5 |
+
+The table counts package matches from Trivy, not confirmed application defects. The app scan, installer and both recovery drills passed on the baseline. The new database default needs its own checks. Self-hosted SonarQube passed at `d8b3a794cd20` with 90.8% overall coverage, 93.8% on new code and no reported bugs, vulnerabilities or code smells.
+
+- **App.** Trivy listed no fixed version for 70 Debian High matches. The remaining [setuptools match](https://github.com/advisories/GHSA-5rjg-fvgr-3xxf) is retained. Both runtime checks confirmed the affected module was absent. Rebuild and repeat the checks after base image updates.
+- **Elasticsearch.** The [certificate package finding](https://access.redhat.com/security/cve/CVE-2026-114406) cleared in 9.5.9. Five High matches list package fixes in Guava, the OWASP HTML sanitizer, shadow-utils and SQLite. Recheck the next vendor image. Keep database upgrades separate from [app updates](upgrade.md).
+- **Redis.** Trivy listed fixes for all 13 High matches in BusyBox and OpenSSL packages. Recheck the upstream tag and retest queue persistence on a refreshed image. Neither installer publishes Redis or Elasticsearch ports.
+
+### Reproduce the comparison
+
+Use one current Trivy database. Replace the app reference with the exact release digest when reviewing a different build. Record the resolved companion digests because tags can change.
+
+```bash
+for image in \
+  ghcr.io/jasonbaron/channelvault@sha256:d492bcf30a01db3e80f39847dc10469cefeb71cbcefe1cf1b417930f1f997d92 \
+  docker.elastic.co/elasticsearch/elasticsearch:9.5.9 \
+  redis:7-alpine
+do
+  trivy image --image-src remote --platform linux/amd64 --scanners vuln "$image" || exit 1
+done
+```
+
+## Historical reviews
+
+<details>
+<summary>Earlier development builds and package reviews</summary>
+
+## Previous preview cv-61.1-62097245a067
 
 [Build cv-61.1-62097245a067](https://github.com/JasonBaron/channelvault/actions/runs/52888568603) tested and scanned the Linux AMD64 app image `ghcr.io/jasonbaron/channelvault@sha256:ce8ddbbf4b403b25d1fd296729ce1477c575096e5691ac397ba9f11ebd761723`.
 
@@ -63,3 +101,5 @@ The [manual](https://github.com/JasonBaron/channelvault/actions/runs/52668692120
 ## Release decision
 
 Keep the [release checks](release.md#security-snapshot) open until both Sonar analyses are attributed to the intended source, failed conditions are addressed and the release owner records a decision on each residual risk. Retain the raw scan and compare again at promotion. This application image scan excludes companion services and host packages.
+
+</details>
