@@ -123,9 +123,6 @@ VOLUME ["/cache", "/youtube"]
 
 # start
 WORKDIR /app
-# Docker forwards published ports to the container interface. The host
-# address is controlled separately by CHANNELVAULT_BIND in Compose.
-ENV TA_BIND_HOST=0.0.0.0
 EXPOSE 8000
 
 ENTRYPOINT ["/bin/tini", "--"]

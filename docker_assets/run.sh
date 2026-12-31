@@ -1,17 +1,23 @@
 #!/bin/bash
-# startup script inside the container for tubearchivist
+# ChannelVault container startup
 
 set -e
+
+# Bind the container interface by default. Compose controls host exposure.
+if [[ ! -v CV_BIND_HOST && ! -v TA_BIND_HOST ]]; then
+  export CV_BIND_HOST=0.0.0.0
+fi
 
 # stop on pending manual migration
 python manage.py ta_stop_on_error
 
 # update yt-dlp if needed
 YTDLP_UPDATE_DIR=/tmp/ta-yt-dlp
-if [[ "${TA_AUTO_UPDATE_YTDLP,,}" =~ ^(release|nightly)$ ]]; then
+update_channel="${CV_AUTO_UPDATE_YTDLP-${TA_AUTO_UPDATE_YTDLP-}}"
+if [[ "${update_channel,,}" =~ ^(release|nightly)$ ]]; then
   echo "Updating yt-dlp..."
   preflag=""
-  if [[ "${TA_AUTO_UPDATE_YTDLP,,}" == "nightly" ]]; then
+  if [[ "${update_channel,,}" == "nightly" ]]; then
     preflag="--pre"
   fi
 

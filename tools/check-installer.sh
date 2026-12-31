@@ -3,9 +3,45 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 unset COMPOSE_FILE COMPOSE_PROJECT_NAME CHANNELVAULT_IMAGE CHANNELVAULT_MEDIA
-unset CHANNELVAULT_PULL_POLICY CHANNELVAULT_BIND CHANNELVAULT_PORT TA_HOST
+unset CHANNELVAULT_PULL_POLICY CHANNELVAULT_BIND CHANNELVAULT_PORT TA_HOST TA_USERNAME CV_HOST CV_USERNAME
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
+# Exercise the two-file download separately from the file-secret kit.
+mkdir "$work/quick"
+cp quickstart/compose.yaml "$work/quick/"
+cp quickstart/.env.example "$work/quick/.env"
+(
+  cd "$work/quick"
+  unset COMPOSE_ENV_FILES TA_PASSWORD CV_PASSWORD DATABASE_PASSWORD VIDEO_FOLDER BIND_IP HOST_PORT
+  if docker compose config --quiet 2>/dev/null; then
+    echo "Quick start accepted unset passwords." >&2
+    exit 1
+  fi
+  export DATABASE_PASSWORD CV_PASSWORD
+  DATABASE_PASSWORD=$(openssl rand -hex 24)
+  CV_PASSWORD=$(openssl rand -hex 24)
+  check_quick() {
+    docker compose config --format json | jq -e '
+      .services as $s |
+      ($s.channelvault.image | test("@sha256:[a-f0-9]{64}$")) and
+      ($s.channelvault.ports[0].host_ip == "127.0.0.1") and
+      (($s.redis.ports // []) == []) and (($s.elasticsearch.ports // []) == []) and
+      ($s.channelvault.environment.TA_PASSWORD == (env.CV_PASSWORD // env.TA_PASSWORD)) and
+      ($s.channelvault.environment.TA_USERNAME == (env.CV_USERNAME // env.TA_USERNAME // "admin")) and
+      ($s.channelvault.environment.TA_HOST == (env.CV_HOST // env.TA_HOST // "http://localhost:8000")) and
+      ($s.channelvault.environment.ELASTIC_PASSWORD == $s.elasticsearch.environment.ELASTIC_PASSWORD) and
+      (any($s.channelvault.volumes[]; .target == "/youtube" and .type == "bind" and .bind.create_host_path != true))
+    ' >/dev/null
+  }
+  check_quick
+  export CV_USERNAME=tester CV_HOST=http://localhost:8100
+  check_quick
+  export TA_PASSWORD="$CV_PASSWORD" TA_USERNAME=legacy TA_HOST=http://localhost:8200
+  unset CV_PASSWORD CV_USERNAME CV_HOST
+  sed '/^CV_/d' .env > legacy.env
+  mv legacy.env .env
+  check_quick
+)
 digest="sha256:$(printf '%064d' 1)"
 bash tools/package-release.sh "$digest" "$work/bundle"
 cd "$work"

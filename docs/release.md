@@ -22,7 +22,9 @@ Download the `installer-<build ID>` artifact from that run and extract the Actio
 
 ### Security snapshot
 
-The [December 30 candidate review](security-review.md) covers develop at `72145be3`. CodeQL, Compose and the PR cloud gate passed. The self-hosted gate failed on new-code coverage at 58.7% against 80% required. Recheck coverage, the two remaining Minor security findings, all 22 High advisories and the separate Pillow alerts before sign-off. Keep the [scan interpretation](#reading-the-security-report) with the release evidence.
+The [quick start preview review](security-review.md) covers develop at `bce97266092c`. Self-hosted SonarQube passed at 90.3% overall and 92.8% on new code. Trivy reported 0 Critical and 71 High matches across 23 High advisories. Recheck both Minor Sonar findings and the Pillow alerts. Keep the [scan interpretation](#reading-the-security-report) with the release evidence.
+
+Before announcing a public build, pin the quick start to the verified main digest, update its build ID and review, then test the exact two files on an empty project. Verify first login, readiness and restart separately from the installer with file secrets.
 
 Before publishing each candidate, record the following in the PR and release notes.
 
@@ -35,7 +37,7 @@ Before publishing each candidate, record the following in the PR and release not
 
 Compare the analyzed revision with the candidate SHA. The Python and lint workflows upload `backend-coverage` (Cobertura XML) and `frontend-coverage` (LCOV). Import both from successful runs for the same commit. Verify that file paths resolve and review the actual gate conditions. The lint workflow also runs headless Chrome against the production frontend with synthetic media. To repeat locally, install Chrome and FFmpeg, then run `cd frontend && npm ci && npm run build && node --test tests/browser/playback.mjs`. This checks native and enhanced controls on reload, selection, close and two tabs. Test real media through the reverse proxy separately.
 
-Review security and high reliability findings before publication. Direct Uvicorn startup defaults to loopback. The image sets `TA_BIND_HOST=0.0.0.0` inside the container so Docker port forwarding works. The default host binding is loopback. Verify the published address with `docker compose port tubearchivist 8000` and review any shared Docker networks and reverse proxy access separately. Avoid host networking for this configuration.
+Review security and high reliability findings before publication. Direct Uvicorn startup defaults to loopback. The startup script defaults to `CV_BIND_HOST=0.0.0.0` inside the container so Docker port forwarding works. The default host binding is loopback. Verify the published address with `docker compose port tubearchivist 8000` and review any shared Docker networks and reverse proxy access separately. Avoid host networking for this configuration.
 
 ## 2. Test the release build
 

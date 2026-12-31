@@ -113,6 +113,8 @@ class Command(BaseCommand):
             if var in FILE_FALLBACK and f"{var}_FILE" in env:
                 continue
 
+            if var.startswith("TA_"):
+                var = f"CV_{var[3:]} (or {var})"
             message = f"    🗙 expected env var {var} not set\n    {INST}"
             self.stdout.write(self.style.ERROR(message))
             sleep(60)

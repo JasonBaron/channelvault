@@ -1,0 +1,56 @@
+# New libraries only. For the release bundle with file secrets see docs/install.md.
+services:
+  channelvault:
+    # Verified preview build cv-59.1-bce97266092c
+    image: ghcr.io/jasonbaron/channelvault@sha256:c00737d697acd7b08b8fec62f28bc3698bdb99984ceea6bf910c20697a0afe01
+    restart: unless-stopped
+    stop_grace_period: 75s
+    ports:
+      - "${BIND_IP:-127.0.0.1}:${HOST_PORT:-8000}:8000"
+    environment:
+      # Pass compatible names to the pinned pre-alias image.
+      TA_HOST: "${CV_HOST:-${TA_HOST:?Set CV_HOST in .env}}"
+      TA_USERNAME: "${CV_USERNAME:-${TA_USERNAME:-admin}}"
+      TA_PASSWORD: "${CV_PASSWORD:-${TA_PASSWORD:?Set CV_PASSWORD in .env}}"
+      ELASTIC_PASSWORD: "${DATABASE_PASSWORD:?Set DATABASE_PASSWORD in .env}"
+      ES_URL: http://elasticsearch:9200
+      REDIS_CON: redis://redis:6379
+      TZ: "${TZ:-UTC}"
+    volumes:
+      - cache:/cache
+      - type: bind
+        source: "${VIDEO_FOLDER:?Set VIDEO_FOLDER in .env}"
+        target: /youtube
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/api/health/"]
+      interval: 20s
+      timeout: 10s
+      retries: 6
+      start_period: 90s
+    depends_on: [elasticsearch, redis]
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    volumes:
+      - redis:/data
+
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:9.5.5
+    restart: unless-stopped
+    environment:
+      ELASTIC_PASSWORD: "${DATABASE_PASSWORD:?Set DATABASE_PASSWORD in .env}"
+      ES_JAVA_OPTS: "-Xms1g -Xmx1g"
+      discovery.type: single-node
+      xpack.security.enabled: "true"
+      xpack.security.http.ssl.enabled: "false"
+      path.repo: /usr/share/elasticsearch/data/snapshot
+    volumes:
+      - es:/usr/share/elasticsearch/data
+
+volumes:
+  cache:
+  redis:
+  es:

@@ -1,5 +1,51 @@
 # Install ChannelVault
 
+**Already have a library?** Use the [upgrade guide](upgrade.md). Both options here create a new installation. Keep your existing cache, Redis, Elasticsearch and media directories separate.
+
+## Quick start
+
+Use Docker Engine with Compose v2 on Linux AMD64. Choose a new directory with a unique name so Docker creates a separate project. The preview uses [build cv-59.1-bce97266092c](security-review.md). Check [Releases](https://github.com/JasonBaron/channelvault/releases) for public builds.
+
+1. Download [compose.yaml](../quickstart/compose.yaml) and [.env.example](../quickstart/.env.example) using **Download raw file**. Save them together as `compose.yaml` and `.env`.
+2. In `.env`, set `CV_PASSWORD` for the first admin login and `DATABASE_PASSWORD` for Elasticsearch. Generate a different random value for each with at least 24 letters and digits. Keep the file private. These values are visible to Docker administrators. For passwords stored in separate files, use the [release bundle](#install-with-password-files).
+3. Create an empty, writable `videos` directory beside `compose.yaml` or set `VIDEO_FOLDER` to an existing empty directory on the Docker host. Docker will refuse to start if the directory is missing. The app cache, Redis and Elasticsearch use separate Docker volumes.
+4. In the installation directory, start the stack.
+
+```bash
+docker compose up -d
+```
+
+After a few minutes, open [localhost:8000](http://localhost:8000) on the Docker host. Sign in as `admin` with `CV_PASSWORD` and [save one video](getting-started.md). Changing the initial credentials in `.env` later does not reset an existing account.
+
+### Using another computer
+
+By default only the host can reach the web port. For private LAN access, set `BIND_IP` to the host’s LAN address and `CV_HOST` to the full URL you open, for example `http://192.168.1.50:8000`. If you change `HOST_PORT`, update the URL too. Set `TZ` before scheduling downloads. Keep Redis and Elasticsearch private and use HTTPS for remote access.
+
+### If startup stalls
+
+Run `docker compose ps -a` and `docker compose logs --tail 100 channelvault elasticsearch`. Check the video folder, available memory and the [Elasticsearch host setting](#1-prepare-the-host). A ready server returns HTTP 200 at [/api/ready/](http://localhost:8000/api/ready/). Redact private details before sharing logs. Never share `.env` or the output of `docker compose config`.
+
+## Existing settings and custom stacks
+
+The supplied Compose files accept `CV_HOST` and `CV_USERNAME` or their original `TA_` names in `.env`. Quick start also accepts `TA_PASSWORD`. Compose uses the nonempty `CV_` value first and passes compatible names to older images. The release bundle always reads the password from a file.
+
+For **direct container settings** on builds with alias support, use either column. On older images including the pinned preview, keep the original container names until you upgrade. You can switch one setting at a time.
+
+| Preferred | Original | Purpose |
+| --- | --- | --- |
+| `CV_HOST` | `TA_HOST` | Browser URL including scheme and port |
+| `CV_USERNAME`, `CV_PASSWORD` | `TA_USERNAME`, `TA_PASSWORD` | Initial administrator |
+| `CV_PASSWORD_FILE` | `TA_PASSWORD_FILE` | Mounted admin password file |
+| `CV_BIND_HOST`, `CV_PORT` | `TA_BIND_HOST`, `TA_PORT` | Listener inside the container |
+| `CV_AUTO_UPDATE_YTDLP` | `TA_AUTO_UPDATE_YTDLP` | Optional startup update channel |
+| `CV_MEDIA_DIR`, `CV_CACHE_DIR`, `CV_APP_DIR` | `TA_MEDIA_DIR`, `TA_CACHE_DIR`, `TA_APP_DIR` | Internal directories |
+| `CV_LOGIN_AUTH_MODE`, `CV_LDAP`, `CV_LDAP_*` | `TA_LOGIN_AUTH_MODE`, `TA_LDAP`, `TA_LDAP_*` | Login and directory settings |
+| `CV_ENABLE_AUTH_PROXY`, `CV_AUTH_PROXY_USERNAME_HEADER`, `CV_AUTH_PROXY_LOGOUT_URL` | `TA_ENABLE_AUTH_PROXY`, `TA_AUTH_PROXY_USERNAME_HEADER`, `TA_AUTH_PROXY_LOGOUT_URL` | Proxy authentication |
+
+If you pass both names directly with different values, startup stops and identifies the conflicting settings. Choose either a password or its `_FILE` source, even when mixing prefixes. Leave service variables such as `REDIS_CON`, `ES_URL` and `ELASTIC_PASSWORD` unchanged. Keep existing service names, mounts and volumes when editing a Portainer stack.
+
+## Install with password files
+
 For a **new library** on Linux AMD64 with Docker Engine, the Docker Compose v2 plugin, Bash, OpenSSL and GNU core utilities. Use a separate host or a unique Compose project with empty storage. Already have a library? Follow the [upgrade guide](upgrade.md).
 
 ## 1. Prepare the host
@@ -29,7 +75,7 @@ cd "$HOME/channelvault" &&
 vi .env
 ```
 
-For a local test, keep the defaults. Set `TZ` to your time zone before scheduling. To connect from another machine on a trusted LAN, set both `CHANNELVAULT_BIND` to the server’s LAN address and `TA_HOST` to the browser URL, for example `192.168.1.50` and `http://192.168.1.50:8000`. For a different port, change `CHANNELVAULT_PORT` and the URL together. The default listener is local only. Keep the internal Redis and Elasticsearch services private.
+For a local test, keep the defaults. Set `TZ` to your time zone before scheduling. To connect from another machine on a trusted LAN, set both `CHANNELVAULT_BIND` to the server’s LAN address and `CV_HOST` to the browser URL, for example `192.168.1.50` and `http://192.168.1.50:8000`. For a different port, change `CHANNELVAULT_PORT` and the URL together. The default listener is local only. Keep the internal Redis and Elasticsearch services private.
 
 Docker stores everything in named volumes by default. To save videos on a separate disk or array, first confirm the disk is mounted and choose an existing, empty, writable directory. Uncomment these two lines in `.env` before the first start.
 
@@ -52,7 +98,7 @@ docker compose up -d --wait --wait-timeout 300 &&
 docker compose ps
 ```
 
-Open [localhost:8000](http://localhost:8000) on the Docker host or use your configured address. Sign in with `TA_USERNAME` (default `admin`) and the contents of `secrets/admin_password`. Read it privately and save it in your password manager. Never attach either file to a bug report.
+Open [localhost:8000](http://localhost:8000) on the Docker host or use your configured address. Sign in with `CV_USERNAME` (default `admin`) and the contents of `secrets/admin_password`. Read it privately and save it in your password manager. Never attach either file to a bug report.
 
 [Download and play one video](getting-started.md), then restart the app with `docker compose restart tubearchivist` and confirm the library is still there. If startup fails, check `docker compose ps -a` and the [troubleshooting steps](getting-started.md#troubleshooting). Do not rerun initialization on an existing stack.
 
@@ -61,4 +107,4 @@ Open [localhost:8000](http://localhost:8000) on the Docker host or use your conf
 - [Compose](../docker-compose.yml) uses [file-backed secrets](https://docs.docker.com/compose/how-tos/use-secrets/). The app reads `TA_PASSWORD_FILE` and shares `ELASTIC_PASSWORD_FILE` with [Elasticsearch](https://www.elastic.co/docs/deploy-manage/deploy/self-managed/install-elasticsearch-docker-configure). The host files need their own protected backup.
 - The sample uses `ES_URL=http://archivist-es:9200` and `REDIS_CON=redis://archivist-redis:6379`. Leave these internal names alone when using the sample.
 - The app creates `/cache/.channelvault-signing-key` on first start. For a cache without hard links or Unix permissions use `CHANNELVAULT_SECRET_KEY_FILE` with a private mounted key of at least 50 random characters. Keep the same key for all workers. See [integration credentials](credentials.md) for the separate encryption key.
-- Leave `TA_AUTO_UPDATE_YTDLP` unset to use the bundled version. Optional startup updates accept `release` or `nightly`.
+- Leave `CV_AUTO_UPDATE_YTDLP` (`TA_AUTO_UPDATE_YTDLP` on older images) unset to use the bundled version. Optional startup updates accept `release` or `nightly`.

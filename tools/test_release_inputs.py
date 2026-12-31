@@ -193,3 +193,12 @@ def test_review_table_requires_verified_pip_match():
     assert "Affected module absent" in render([row], True)[-1]
     critical = (row[0], "CRITICAL", row[2])
     assert "Update to 78.1.1" in render([critical], True)[-1]
+
+
+def test_channelvault_listener_settings():
+    with patch.dict(
+        "os.environ", {"CV_BIND_HOST": "127.0.0.2", "CV_PORT": "8001"}, clear=True
+    ), patch("uvicorn.run") as run:
+        runpy.run_path(str(ROOT / "docker_assets/backend_start.py"), run_name="__main__")
+    assert run.call_args.kwargs["host"] == "127.0.0.2"
+    assert run.call_args.kwargs["port"] == 8001
