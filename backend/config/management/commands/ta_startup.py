@@ -378,20 +378,30 @@ class Command(BaseCommand):
             "view_count",
             "dislike_count",
         ]
-        for field in fields:
-            self._run_migration(
-                index_name="ta_video",
-                desc=f"fix missing stats field {field}",
-                query={
-                    "bool": {
-                        "must_not": [{"exists": {"field": f"stats.{field}"}}]
+        missing = [
+            {"bool": {"must_not": [{"exists": {"field": f"stats.{field}"}}]}}
+            for field in fields
+        ]
+        # Repair all missing values in a single write per legacy video.
+        self._run_migration(
+            index_name="ta_video",
+            desc="fix missing video statistics",
+            query={"bool": {"should": missing, "minimum_should_match": 1}},
+            script={
+                "lang": "painless",
+                "params": {"fields": fields},
+                "source": """
+                    if (ctx._source.stats == null) {
+                        ctx._source.stats = [:];
                     }
-                },
-                script={
-                    "source": f"ctx._source.stats.{field} = 0",
-                    "lang": "painless",
-                },
-            )
+                    for (def field : params.fields) {
+                        if (ctx._source.stats[field] == null) {
+                            ctx._source.stats[field] = 0;
+                        }
+                    }
+                """,
+            },
+        )
 
     def _mig_fix_channel_art_types(self) -> None:
         """migrate from 0.5.8 to 0.5.9, fix channel artwork types"""
@@ -482,7 +492,11 @@ class Command(BaseCommand):
         path = f"{index_name}/_update_by_query?wait_for_completion=true"
         data = {"query": query, "script": script}
         response, status_code = ElasticWrap(path).post(data)
-        if status_code in [200, 201]:
+        if (
+            status_code in [200, 201]
+            and not response.get("failures")
+            and not response.get("timed_out")
+        ):
             updated = response.get("updated")
             if updated:
                 suc_msg = f"    ✓ updated {updated} docs in {index_name}"
@@ -497,6 +511,5 @@ class Command(BaseCommand):
 
         message = f"    🗙 failed to run {desc} on index {index_name}"
         self.stdout.write(self.style.ERROR(message))
-        self.stdout.write(response)
         sleep(60)
         raise CommandError(message)
