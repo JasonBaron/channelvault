@@ -21,7 +21,7 @@ RUN VITE_CHANNELVAULT_BUILD="$CHANNELVAULT_BUILD" npm run build
 WORKDIR /
 
 # Update pip's bundled trust store for all Python stages
-FROM python:3.14.11-slim-trixie AS python-base
+FROM python:3.15.3-slim-trixie AS python-base
 
 RUN pip install --no-cache-dir --upgrade 'pip>=26.2.2'
 
