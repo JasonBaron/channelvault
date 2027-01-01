@@ -1,3 +1,4 @@
+import { HelpLink } from '../components/HelpLink';
 import { useEffect, useState } from 'react';
 import Routes from '../configuration/routes/RouteList';
 import { useNavigate } from 'react-router-dom';
@@ -184,6 +185,7 @@ const Login = () => {
         )}
 
         <p className="login-links">
+          <HelpLink topic="login">Sign-in help</HelpLink>
           <span>
             <a href="https://github.com/JasonBaron/channelvault" target="_blank" rel="noreferrer">
               ChannelVault on GitHub

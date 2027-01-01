@@ -1,3 +1,4 @@
+import { HelpLink } from './HelpLink';
 import { useContext, useState } from 'react';
 import { Link } from 'react-router-dom';
 import Routes from '../configuration/routes/RouteList';
@@ -95,6 +96,7 @@ export function ActivityDialog() {
     >
       <div className="cv-heading">
         <h2>Activity</h2>
+        <HelpLink topic="jobs">Activity help</HelpLink>
         <div className="cv-actions">
           {admin && <Link to={Routes.Jobs}>All jobs</Link>}
           <button type="button" aria-label="Close activity" onClick={close}>

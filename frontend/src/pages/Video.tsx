@@ -1,3 +1,4 @@
+import { HelpLink } from '../components/HelpLink';
 import { loadFailed } from '../stores/RequestNotice';
 import PlaybackActions from '../components/PlaybackActions';
 import { queueForVideo, stepPlayback, type Playback } from '../functions/playlistPlayback';
@@ -351,6 +352,7 @@ const Video = ({
             </span>
           </div>
           <div className="cv-watch-row">
+            <HelpLink topic="player">Playback help</HelpLink>
             <ChannelOverview
               channelId={video.channel.channel_id}
               channelname={video.channel.channel_name}

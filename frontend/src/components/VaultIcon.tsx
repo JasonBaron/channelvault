@@ -5,6 +5,7 @@ const paths = {
   audio: 'M3 10v4m4-8v12m5-15v18m5-15v12m4-8v4',
   thumb: 'M7 10v11H3V10zM7 10l5-7q3-1 3 2l-1 5h5q3 0 2 3l-2 6q-.5 2-3 2H7',
   external: 'M14 3h7v7m0-7L10 14M9 5H4v15h15v-5',
+  help: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M9 9a3 3 0 1 1 4.5 2.6Q12 12.5 12 14m0 3h.01',
   activity: 'M2 12h5l3-8 4 16 3-8h5',
   library: 'M4 4v16M9 4v16M14 5l5 15',
   channels:

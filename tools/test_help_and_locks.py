@@ -50,12 +50,35 @@ def test_help_links(doc):
         path = (doc.parent / unquote(link.path)).resolve() if link.path else doc
         assert path.is_relative_to(ROOT) and path.is_file(), target
         if link.fragment:
-            headings = re.findall(r"^#+ (.+)$", path.read_text(), re.MULTILINE)
-            anchors = {
-                re.sub(r"[^\w -]", "", h.lower()).replace(" ", "-")
-                for h in headings
-            }
-            assert link.fragment in anchors, (doc, target)
+            assert link.fragment in anchors_for(path), (doc, target)
+
+
+def anchors_for(path, pattern=r"^#+ (.+)$"):
+    headings = re.findall(pattern, path.read_text(), re.MULTILINE)
+    return {re.sub(r"[^\w -]", "", h.lower()).replace(" ", "-") for h in headings}
+
+
+def test_contextual_help_destinations():
+    """Changing a guide heading should flag broken links in the UI."""
+    src = ROOT / "frontend/src"
+    sections = set()
+    for component in src.rglob("*.tsx"):
+        for attrs in re.findall(r"<HelpLink\b([^>]*)>", component.read_text()):
+            topic = re.search(r'topic="([a-zA-Z]+)"', attrs)
+            if not topic:
+                # PageHelp uses the route mapping, covered by the browser tests.
+                assert 'topic={topic} sidebar' in attrs, component
+                continue
+            guide = HELP / (topic[1] + ".md")
+            assert guide.is_file(), (component, guide)
+            section = re.search(r'section="([^"]+)"', attrs)
+            if section:
+                assert section[1] in anchors_for(guide), (component, section[1])
+                sections.add((topic[1], section[1]))
+    for topic in ("application", "user", "actions", "scheduling"):
+        assert anchors_for(HELP / (topic + ".md"), r"^## (.+)$") == {
+            anchor for page, anchor in sections if page == topic
+        }
 
 
 def requirements(path):

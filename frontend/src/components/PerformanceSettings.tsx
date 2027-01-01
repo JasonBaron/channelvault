@@ -1,3 +1,4 @@
+import { HelpLink } from './HelpLink';
 import { useCallback, useState } from 'react';
 import APIClient from '../functions/APIClient';
 import useIsAdmin from '../functions/useIsAdmin';
@@ -97,6 +98,9 @@ export default function PerformanceSettings() {
         <strong>Performance monitoring</strong>
         <span>Local diagnostics and export</span>
       </summary>
+      <HelpLink topic="application" section="updates-and-monitoring">
+        Monitoring help
+      </HelpLink>
       <p>
         Choose what to record for all users. Switching off stops new samples. Other tabs pick up
         changes within a minute.

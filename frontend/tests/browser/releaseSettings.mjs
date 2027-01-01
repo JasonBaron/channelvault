@@ -4,7 +4,7 @@ import { collectCoverage } from './coverage.mjs';
 
 import { button, send, staff } from './release.mjs';
 
-export function settingsTests({ libraryPage, origin }) {
+export function settingsTests({ libraryPage, origin, channelPath }) {
   async function settings(t, intercept) {
     const downloads = {
       format: null,
@@ -37,6 +37,53 @@ export function settingsTests({ libraryPage, origin }) {
     await page.goto(origin + '/settings/application/');
     return { page, writes };
   }
+
+  test('page help follows navigation without exposing IDs, searches or playback state', async t => {
+    const { page } = await libraryPage(t, staff);
+    const link = page.locator('aside').getByRole('link', { name: /^Page help/ });
+    await page.goto(origin + '/library/?q=private-query#personal');
+    await link.waitFor();
+    const guide = new URL(await link.getAttribute('href'));
+    assert.equal(guide.origin, 'https://github.com');
+    assert.match(
+      guide.pathname,
+      /^\/JasonBaron\/channelvault\/blob\/(?:develop|[a-f0-9]{12})\/docs\/help\/library\.md$/,
+    );
+    assert.equal(guide.search + guide.hash, '');
+    assert.equal(await link.getAttribute('target'), '_blank');
+    assert.match(await link.getAttribute('rel'), /noreferrer/);
+    const directory = new URL('.', guide);
+    await page.locator('aside a[href="/search/"]').click();
+    await page.waitForURL('**/search/');
+    assert.equal(await link.getAttribute('href'), new URL('search.md', directory).href);
+    await page.goto(origin + channelPath + '?filter=private');
+    await link.waitFor();
+    assert.equal(await link.getAttribute('href'), new URL('channels.md', directory).href);
+    await page.setViewportSize({ width: 375, height: 740 });
+    await button(page, 'Open navigation').click();
+    const mobile = page
+      .getByRole('dialog', { name: 'Navigation' })
+      .getByRole('link', { name: /^Page help/ });
+    await mobile.waitFor();
+    assert.equal(await mobile.getAttribute('href'), new URL('channels.md', directory).href);
+    await collectCoverage(page);
+  });
+
+  test('settings help opens the matching section without submitting changes', async t => {
+    const { page, writes } = await settings(t, () => undefined);
+    const panel = page.locator('#subscriptions');
+    await panel.locator('summary').click();
+    const guide = panel.getByRole('link', { name: /^Subscription Scan help/ });
+    await guide.waitFor();
+    assert.match(await guide.getAttribute('href'), /\/application\.md#subscription-scan$/);
+    assert.equal(await guide.getAttribute('target'), '_blank');
+    assert.match(await guide.getAttribute('rel'), /noreferrer/);
+    await page.locator('#downloads summary').click();
+    const downloadHelp = page.getByRole('link', { name: /^Downloads help/ });
+    assert.match(await downloadHelp.getAttribute('href'), /\/application\.md#downloads$/);
+    assert.deepEqual(writes, []);
+    await collectCoverage(page);
+  });
 
   test('playlist refresh windows persist separately and reset without changing page size', async t => {
     const { page, writes } = await settings(t, () => undefined);
@@ -175,7 +222,7 @@ export function settingsTests({ libraryPage, origin }) {
       }
       return send(route, flags);
     });
-    await page.getByText('Experimental features').click();
+    await page.getByText('Experimental features', { exact: true }).click();
     const toggle = page.getByRole('switch', { name: 'Compare exports' });
     await toggle.click();
     await page.getByText(/Could not confirm the change/).waitFor();

@@ -1922,7 +1922,7 @@ continuityTests({ libraryPage, origin, videos, channel, monitor, assertPlaying }
 
 playlistTests({ libraryPage, origin, channel, videos, monitor, audioClip });
 videoTests({ audioClip, libraryPage, origin, videos, monitor });
-settingsTests({ libraryPage, origin });
+settingsTests({ libraryPage, origin, channelPath });
 libraryTests({ libraryPage, origin, channel, videos });
 libraryActionTests({ libraryPage, origin, channel, videos, monitor, assertPlaying });
 adminRecoveryTests({ inventoryPage, policyPage, libraryPage, origin, channel, videos });

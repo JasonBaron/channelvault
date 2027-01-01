@@ -1,0 +1,22 @@
+a.cv-help-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+  min-height: 28px;
+  font-size: 0.9rem;
+  font-weight: 500;
+  line-height: 1.4;
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+
+.cv-help-link svg {
+  width: 0.95em;
+  height: 0.95em;
+  flex: none;
+}
+
+.cv-help-link:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}

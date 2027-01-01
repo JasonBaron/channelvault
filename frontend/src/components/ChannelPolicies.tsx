@@ -1,3 +1,4 @@
+import { HelpLink } from './HelpLink';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import APIClient from '../functions/APIClient';
@@ -1360,12 +1361,18 @@ export default function ChannelPolicies(props: Mode) {
     return (
       <div className="cvp-container cvp-channel" id="channel-settings">
         <h2>Channel settings</h2>
+        <HelpLink topic="channels" section="inside-a-channel">
+          Channel settings help
+        </HelpLink>
         <Editor key={props.channelId} {...props} />
       </div>
     );
   return (
     <div className="info-box-item cvp-container" id="channel-profiles">
       <h2>Channel profiles</h2>
+      <HelpLink topic="application" section="channel-downloads-and-profiles">
+        Profile help
+      </HelpLink>
       <Editor {...props} />
     </div>
   );

@@ -1,3 +1,4 @@
+import { HelpLink } from './HelpLink';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import updateAppsettingsConfig from '../api/actions/updateAppsettingsConfig';
@@ -116,6 +117,9 @@ export default function UpdateSettings({ initial }: { initial: Choice }) {
           {status?.state === 'ready' ? status.version + ' available' : 'Check published builds'}
         </span>
       </summary>
+      <HelpLink topic="application" section="updates-and-monitoring">
+        Update channel help
+      </HelpLink>
       <p>Installed build · {status?.installed || 'Unknown'}</p>
       <div className="dash-controls">
         <label htmlFor="update-channel">Update channel</label>
