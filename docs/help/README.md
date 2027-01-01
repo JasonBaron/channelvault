@@ -2,6 +2,8 @@
 
 **First time here?** [Install on an empty library](../install.md), then [save one video](overview.md). If the server is already running, start with [signing in](login.md).
 
+Choose **Page help** in the sidebar or phone menu to open the guide for your current screen. Settings sections link directly to the relevant instructions. **All help** in the footer opens this index. Guides open on GitHub in a new tab so you can keep your place. The links omit search terms, channel IDs and video IDs.
+
 ## Find a page
 
 | Page | What you can do |

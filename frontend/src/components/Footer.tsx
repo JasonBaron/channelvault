@@ -1,3 +1,4 @@
+import { HelpLink } from './HelpLink';
 import { UpdateNotice } from './UpdateSettings';
 import useIsAdmin from '../functions/useIsAdmin';
 import { Link } from 'react-router-dom';
@@ -20,7 +21,7 @@ const Footer = () => {
         <span>· Based on Tube Archivist {version} </span>
         {isAdmin && <UpdateNotice />}
         <span className="cv-footer-links">
-          <Link to={Routes.About}>About</Link> ·{' '}
+          <HelpLink topic="README">All help</HelpLink> · <Link to={Routes.About}>About</Link> ·{' '}
           <a href="https://github.com/JasonBaron/channelvault" target="_blank" rel="noreferrer">
             GitHub
           </a>{' '}

@@ -1,3 +1,4 @@
+import { HelpLink } from '../components/HelpLink';
 import { Link } from 'react-router-dom';
 import Colours from '../configuration/colours/Colours';
 import Routes from '../configuration/routes/RouteList';
@@ -14,6 +15,7 @@ const NotFound = ({ failType = 'page' }) => {
           <span>: That {failType} does not exist.</span>
         </p>
         <Link to={Routes.Home}>Go Home</Link>
+        <HelpLink topic="README">Find a guide</HelpLink>
       </div>
     </>
   );

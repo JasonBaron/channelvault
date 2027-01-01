@@ -1,3 +1,4 @@
+import { PageHelp } from './HelpLink';
 import { useEffect, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import Routes from '../configuration/routes/RouteList';
@@ -48,6 +49,7 @@ const Navigation = ({
       <h2>Manage</h2>
       {order.Manage.filter(id => isAdmin || id === 'SettingsUser').map(link)}
       <div className="cv-spacer" />
+      <PageHelp />
       {desktop && <ActivityButton />}
       <Link to={Routes.About} title="About ChannelVault" className="cv-version">
         <span>Build {channelVaultBuild}</span>

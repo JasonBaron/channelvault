@@ -1,3 +1,4 @@
+import { HelpLink } from '../components/HelpLink';
 import { loadFailed } from '../stores/RequestNotice';
 import SubscriptionSchedule from '../components/SubscriptionSchedule';
 import '../components/DownloadSchedule.css';
@@ -114,6 +115,9 @@ const SettingsScheduling = () => {
         {scheduleResponse?.data && (
           <section className="cv-schedules">
             <h2>Background tasks</h2>
+            <HelpLink topic="scheduling" section="background-tasks">
+              Task schedule help
+            </HelpLink>
             <p>Open a task to change when it runs. Times use the server’s time zone.</p>
             <SubscriptionSchedule
               key={'uploads' + JSON.stringify(updateSubscribedSchedule)}
@@ -143,6 +147,9 @@ const SettingsScheduling = () => {
         )}
         <div className="settings-group">
           <h2>Add Notification URL</h2>
+          <HelpLink topic="scheduling" section="notifications">
+            Notification help
+          </HelpLink>
           <div className="settings-item">
             {!appriseNotificationData && <p>No notifications stored</p>}
             {appriseNotificationData && (

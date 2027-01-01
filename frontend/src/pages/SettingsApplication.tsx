@@ -1,3 +1,4 @@
+import { HelpLink } from '../components/HelpLink';
 import UpdateSettings from '../components/UpdateSettings';
 import { loadFailed, saveFailed } from '../stores/RequestNotice';
 import PerformanceSettings from '../components/PerformanceSettings';
@@ -230,6 +231,9 @@ const SettingsApplication = () => {
                 <strong>Subscription Scan</strong>
                 <span>Which videos to look for</span>
               </summary>
+              <HelpLink topic="application" section="subscription-scan">
+                Subscription Scan help
+              </HelpLink>
               {userConfig.show_help_text && (
                 <div className="help-text">
                   <p>Configure how a subscription Scan tracks videos.</p>
@@ -365,6 +369,9 @@ const SettingsApplication = () => {
                 <strong>Downloads</strong>
                 <span>Quality and speed</span>
               </summary>
+              <HelpLink topic="application" section="downloads">
+                Downloads help
+              </HelpLink>
               <DownloadControls
                 saved={appSettingsConfig.downloads}
                 onSaved={values => {
@@ -424,6 +431,9 @@ const SettingsApplication = () => {
                 <strong>Metadata</strong>
                 <span>Video information</span>
               </summary>
+              <HelpLink topic="application" section="metadata-subtitles-and-comments">
+                Metadata help
+              </HelpLink>
               {userConfig.show_help_text && (
                 <div className="help-text">
                   <p>
@@ -462,6 +472,9 @@ const SettingsApplication = () => {
                 <strong>Subtitles</strong>
                 <span>Languages and embedding</span>
               </summary>
+              <HelpLink topic="application" section="metadata-subtitles-and-comments">
+                Subtitles help
+              </HelpLink>
               {userConfig.show_help_text && (
                 <div className="help-text">
                   <p>Additional subtitle options show once you choose a language.</p>
@@ -530,6 +543,9 @@ const SettingsApplication = () => {
                 <strong>Comments</strong>
                 <span>How many to save</span>
               </summary>
+              <HelpLink topic="application" section="metadata-subtitles-and-comments">
+                Comments help
+              </HelpLink>
               {userConfig.show_help_text && (
                 <div className="help-text">
                   <p>Additional options show once you set a comment index option.</p>
@@ -599,6 +615,9 @@ const SettingsApplication = () => {
                 <strong>YouTube access</strong>
                 <span>Cookies and optional PO tokens</span>
               </summary>
+              <HelpLink topic="application" section="youtube-access">
+                YouTube access help
+              </HelpLink>
               {userConfig.show_help_text && (
                 <div className="help-text">
                   <p>
@@ -739,6 +758,9 @@ const SettingsApplication = () => {
                 <strong>Integrations</strong>
                 <span>External services</span>
               </summary>
+              <HelpLink topic="application" section="integrations">
+                Integrations help
+              </HelpLink>
               {userConfig.show_help_text && (
                 <div className="help-text">
                   <ul>
@@ -855,6 +877,9 @@ const SettingsApplication = () => {
                 <strong>Snapshots</strong>
                 <span>Index snapshots</span>
               </summary>
+              <HelpLink topic="application" section="snapshots-and-experimental-features">
+                Snapshots help
+              </HelpLink>
               {userConfig.show_help_text && (
                 <div className="help-text">
                   <p>

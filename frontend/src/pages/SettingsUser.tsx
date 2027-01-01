@@ -1,3 +1,4 @@
+import { HelpLink } from '../components/HelpLink';
 import ThemePicker from '../components/ThemePicker';
 import { saveFailed } from '../stores/RequestNotice';
 import updateUserConfig, {
@@ -71,6 +72,9 @@ const SettingsUser = () => {
         <div className="info-box">
           <div className="info-box-item">
             <h2>Appearance</h2>
+            <HelpLink topic="user" section="appearance">
+              Appearance help
+            </HelpLink>
             <div className="settings-box-wrapper">
               <label htmlFor="start-page">Start page on this browser</label>
               <select
@@ -126,6 +130,9 @@ const SettingsUser = () => {
             <div className="settings-box-wrapper">
               <div>
                 <label htmlFor="youtube-client">YouTube ratings (optional)</label>
+                <HelpLink topic="user" section="youtube-ratings">
+                  Ratings help
+                </HelpLink>
               </div>
               <div>
                 <input
@@ -209,6 +216,9 @@ const SettingsUser = () => {
             <div className="settings-box-wrapper">
               <div>
                 <label htmlFor="missing-behavior">Missing playlist videos on this browser</label>
+                <HelpLink topic="user" section="missing-playlist-videos">
+                  Missing video options
+                </HelpLink>
               </div>
               <div>
                 <select
@@ -294,6 +304,9 @@ const SettingsUser = () => {
         {isAdmin && (
           <div className="settings-group">
             <h2>User Management</h2>
+            <HelpLink topic="user" section="user-management">
+              Account help
+            </HelpLink>
             <p>Manage accounts and passwords in Django admin.</p>
             <a href="/admin/">Open Django admin</a>
           </div>

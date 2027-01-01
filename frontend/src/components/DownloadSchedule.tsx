@@ -1,3 +1,4 @@
+import { HelpLink } from './HelpLink';
 import { useState } from 'react';
 import createTaskSchedule from '../api/actions/createTaskSchedule';
 import deleteTaskSchedule from '../api/actions/deleteTaskSchedule';
@@ -53,6 +54,9 @@ export default function DownloadSchedule({ current, refresh }: Props) {
   return (
     <div className="settings-group cv-schedule">
       <h2>Download schedule</h2>
+      <HelpLink topic="scheduling" section="set-up-overnight-downloads">
+        Set up overnight downloads
+      </HelpLink>
       <p>
         <strong>Saved schedule</strong>{' '}
         {window

@@ -1,3 +1,4 @@
+import { HelpLink } from './HelpLink';
 import { useEffect, useState } from 'react';
 import APIClient from '../functions/APIClient';
 import useIsAdmin from '../functions/useIsAdmin';
@@ -58,6 +59,9 @@ export function ExperimentalSettings() {
   return (
     <details className="settings-group">
       <summary>Experimental features</summary>
+      <HelpLink topic="application" section="snapshots-and-experimental-features">
+        Experimental features help
+      </HelpLink>
       {failed && <p role="alert">Could not load experimental features.</p>}
       {flags &&
         Object.entries(flags).map(([key, flag]) => (
@@ -93,6 +97,9 @@ export function ExperimentalActions() {
   return (
     <details className="settings-group">
       <summary>Compare YouTube history and playlists</summary>
+      <HelpLink topic="actions" section="takeout-preview">
+        Takeout help
+      </HelpLink>
       <TakeoutPreview
         load={async () => {
           const res = await APIClient<{ states: Record<string, string> }>('/api/stats/takeout/', {

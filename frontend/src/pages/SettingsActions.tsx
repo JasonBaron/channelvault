@@ -1,3 +1,4 @@
+import { HelpLink } from '../components/HelpLink';
 import { loadFailed } from '../stores/RequestNotice';
 import { ExperimentalActions } from '../components/Experiments';
 import { useEffect, useState } from 'react';
@@ -76,6 +77,9 @@ const SettingsActions = () => {
         <ExperimentalActions />
         <div className="settings-group">
           <h2>Import media files</h2>
+          <HelpLink topic="actions" section="import-media-files">
+            Prepare files for import
+          </HelpLink>
           <p>
             Put a copy of each MP4, MKV or WebM file in the <code>import</code> folder under your
             cache directory. End the filename with the YouTube ID, for example{' '}
@@ -117,6 +121,9 @@ const SettingsActions = () => {
         </div>
         <div className="settings-group">
           <h2>Embed metadata into media file</h2>
+          <HelpLink topic="actions" section="embed-metadata-into-media-files">
+            What embedding changes
+          </HelpLink>
           <p>Embed metadata into media files as mp4 tags.</p>
           <div id="re-meta">
             {reSyncMeta && <p>Processing video metadata</p>}
@@ -133,6 +140,9 @@ const SettingsActions = () => {
         </div>
         <div className="settings-group">
           <h2>ZIP file index backup</h2>
+          <HelpLink topic="actions" section="zip-file-index-backup-and-restore">
+            What the backup includes
+          </HelpLink>
           <p>
             Export your database to a zip file stored at{' '}
             <span className="settings-current">cache/backup</span>.
@@ -159,6 +169,9 @@ const SettingsActions = () => {
         </div>
         <div className="settings-group">
           <h2>Restore from backup</h2>
+          <HelpLink topic="actions" section="zip-file-index-backup-and-restore">
+            Before you restore
+          </HelpLink>
           <p>
             <span className="danger-zone">Danger Zone</span>: Each index present in the backup will
             replace its current contents.
@@ -212,6 +225,9 @@ const SettingsActions = () => {
         </div>
         <div className="settings-group">
           <h2>Rescan filesystem</h2>
+          <HelpLink topic="actions" section="rescan-filesystem">
+            Preview a rescan
+          </HelpLink>
           <p>
             Preview new and missing videos before importing. Missing files stay in the catalog.
             Check your storage mounts if the counts look unexpected.
