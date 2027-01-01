@@ -51,6 +51,8 @@ jobs:
       channel: ${{ steps.version.outputs.channel }}
       build: ${{ steps.version.outputs.build }}
       digest: ${{ steps.publish.outputs.digest }}
+      redis_digest: ${{ steps.publish.outputs.redis_digest }}
+      redis_config: ${{ steps.redis.outputs.config }}
     permissions:
       contents: read
       packages: write
@@ -225,6 +227,41 @@ jobs:
           overwrite: true
           retention-days: 30
 
+      - name: Build and scan patched Redis before publishing
+        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop'
+        id: redis
+        env:
+          TRIVY: aquasec/trivy@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/redis"
+          mkdir "$root"
+          docker build --platform linux/amd64 --pull --no-cache --load --provenance=false \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            -t channelvault-redis-scan:local docker_assets/redis
+          id=$(docker image inspect channelvault-redis-scan:local --format '{{.Id}}')
+          docker save --platform linux/amd64 -o "$root/image.tar" "$id"
+          docker run --rm --platform linux/amd64 \
+            --mount "type=bind,src=$root/image.tar,dst=/image.tar,readonly" \
+            "$TRIVY" image --input /image.tar --scanners vuln --no-progress \
+            --timeout 8m --format json > "$root/report.json"
+          config=$(RUNNER_TEMP="$root" python3 .github/verify_scan.py)
+          jq -e 'any(.Results[]; .Class == "os-pkgs" and .Type == "alpine") and
+            all(.Results[].Vulnerabilities[]?; .Severity != "HIGH" and .Severity != "CRITICAL")' \
+            "$root/report.json" >/dev/null
+          echo "config=$config" >> "$GITHUB_OUTPUT"
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+
+      - name: Save the pre-push Redis report
+        if: ${{ !cancelled() && steps.redis.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: redis-scan-${{ github.run_id }}
+          path: ${{ runner.temp }}/redis/report.json
+          overwrite: true
+          retention-days: 30
+
       - name: Sign in to GitHub Container Registry
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -236,41 +273,53 @@ jobs:
         id: publish
         env:
           SCAN_ID: ${{ steps.scan.outputs.id }}
+          REDIS_ID: ${{ steps.redis.outputs.id }}
+          REDIS_CONFIG: ${{ steps.redis.outputs.config }}
           CONFIG_ID: ${{ steps.scan.outputs.config }}
           BUILD_ID: ${{ steps.version.outputs.build }}
         shell: bash
         run: |
           set -euo pipefail
-          [[ "$SCAN_ID" =~ ^sha256:[a-f0-9]{64}$ ]]
-          docker tag "$SCAN_ID" "$IMAGE:$BUILD_ID"
-          docker push --platform linux/amd64 "$IMAGE:$BUILD_ID"
-          # Read the bytes directly. Formatted inspect also fetches the
-          # config blob, which can lag behind a successful manifest push.
-          manifest=$(mktemp)
-          trap 'rm -f "$manifest"' EXIT
-          verified=false
-          for delay in 0 3 6 12 24 48; do
-            sleep "$delay"
-            if docker buildx imagetools inspect "$IMAGE:$BUILD_ID" --raw > "$manifest"; then
-              jq -e --arg id "$CONFIG_ID" '.config.digest == $id' "$manifest" >/dev/null
-              digest="sha256:$(sha256sum "$manifest" | cut -d' ' -f1)"
-              [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
-              if docker buildx imagetools inspect "$IMAGE@$digest" --raw > "$manifest" &&
-                 [[ "sha256:$(sha256sum "$manifest" | cut -d' ' -f1)" == "$digest" ]]; then
-                verified=true
-                break
+          publish_image() {
+            local SCAN_ID=$1 CONFIG_ID=$2 BUILD_ID=$3
+            local manifest verified delay digest
+            [[ "$SCAN_ID" =~ ^sha256:[a-f0-9]{64}$ ]]
+            docker tag "$SCAN_ID" "$IMAGE:$BUILD_ID"
+            docker push --platform linux/amd64 "$IMAGE:$BUILD_ID"
+            # Read the bytes directly. Formatted inspect also fetches the
+            # config blob, which can lag behind a successful manifest push.
+            manifest=$(mktemp)
+            verified=false
+            for delay in 0 3 6 12 24 48; do
+              sleep "$delay"
+              if docker buildx imagetools inspect "$IMAGE:$BUILD_ID" --raw > "$manifest"; then
+                jq -e --arg id "$CONFIG_ID" '.config.digest == $id' "$manifest" >/dev/null
+                digest="sha256:$(sha256sum "$manifest" | cut -d' ' -f1)"
+                [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+                if docker buildx imagetools inspect "$IMAGE@$digest" --raw > "$manifest" &&
+                   [[ "sha256:$(sha256sum "$manifest" | cut -d' ' -f1)" == "$digest" ]]; then
+                  verified=true
+                  break
+                fi
               fi
+              echo "::warning::Versioned image not yet verified" >&2
+            done
+            if [[ "$verified" != true ]]; then
+              echo "::error::Versioned image verification failed"
+              exit 1
             fi
-            echo "::warning::Versioned image not yet verified" >&2
-          done
-          if [[ "$verified" != true ]]; then
-            echo "::error::Versioned image verification failed"
-            exit 1
+            rm -f "$manifest"
+            echo "$4=$digest" >> "$GITHUB_OUTPUT"
+          }
+          publish_image "$SCAN_ID" "$CONFIG_ID" "$BUILD_ID" digest
+          if [[ "$GITHUB_REF" == refs/heads/main || "$GITHUB_REF" == refs/heads/develop ]]; then
+            publish_image "$REDIS_ID" "$REDIS_CONFIG" "redis-$BUILD_ID" redis_digest
           fi
-          echo "digest=$digest" >> "$GITHUB_OUTPUT"
 
   clean-install:
     name: Verify a fresh install and restart
+    env:
+      REDIS_DIGEST: ${{ needs.publish.outputs.redis_digest }}
     needs: publish
     if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop'
     runs-on: ubuntu-latest
@@ -284,9 +333,9 @@ jobs:
       - name: Prepare the digest-pinned installer
         env:
           DIGEST: ${{ needs.publish.outputs.digest }}
-        run: bash tools/package-release.sh "$DIGEST" "$RUNNER_TEMP/channelvault-kit"
+        run: bash tools/package-release.sh "$DIGEST" "$RUNNER_TEMP/channelvault-kit" "$REDIS_DIGEST"
 
-      - name: Verify the packaged installer and recreate the application
+      - name: Verify the packaged installer and recreate all services
         env:
           CV_SCAN_DIR: ${{ runner.temp }}/companions
           DIGEST: ${{ needs.publish.outputs.digest }}
@@ -299,11 +348,13 @@ jobs:
       - name: Start and recreate the two-file quick start on the same digest
         env:
           CV_TEST_QUICKSTART: "1"
+          CV_SCAN_DIR: ${{ runner.temp }}/companions
           DIGEST: ${{ needs.publish.outputs.digest }}
-        run: bash tools/check-clean-install.sh quickstart "$DIGEST" "$GITHUB_SHA"
+        run: bash tools/check-clean-install.sh "$RUNNER_TEMP/channelvault-kit" "$DIGEST" "$GITHUB_SHA"
 
       - name: Scan the installed Redis and Elasticsearch images
         env:
+          REDIS_CONFIG: ${{ needs.publish.outputs.redis_config }}
           TRIVY: aquasec/trivy@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
         shell: bash
         run: |
@@ -319,6 +370,7 @@ jobs:
               --timeout 8m --format json > "$root/$service.json"
           done
           cd "$root"
+          jq -e --arg id "$REDIS_CONFIG" '.Metadata.ImageID == $id' archivist-redis.json >/dev/null
           python3 "$GITHUB_WORKSPACE/.github/scan_companions.py" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Preserve companion scan evidence
@@ -363,6 +415,7 @@ jobs:
           # Verified main 476377a1. Advance after qualifying the next release.
           BASELINE: ghcr.io/jasonbaron/channelvault@sha256:a947c98b8f22411143eb8b7ac01277cd5b3ea76c602b625057ad892f6fc1c1ff
           DIGEST: ${{ needs.publish.outputs.digest }}
+          REDIS_DIGEST: ${{ needs.publish.outputs.redis_digest }}
           QUEUE_MODE: ${{ matrix.queue }}
         run: |
           args=()
@@ -370,7 +423,7 @@ jobs:
             args+=(--scheduled)
           fi
           python3 -u tools/release_drill.py "$BASELINE" "$IMAGE@$DIGEST" \
-            --candidate-revision "$GITHUB_SHA" "${args[@]}"
+            --candidate-revision "$GITHUB_SHA" --redis-digest "$REDIS_DIGEST" "${args[@]}"
 
   promote:
     needs: [publish, clean-install, recovery]
@@ -397,13 +450,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           CHANNEL: ${{ needs.publish.outputs.channel }}
+          REDIS_DIGEST: ${{ needs.publish.outputs.redis_digest }}
           DIGEST: ${{ needs.publish.outputs.digest }}
         run: |
           set -euo pipefail
           tags=("$CHANNEL")
           case "$GITHUB_REF:$CHANNEL" in
-            refs/heads/main:main) tags+=(latest) ;;
-            refs/heads/develop:develop) tags+=(nightly) ;;
+            refs/heads/main:main) tags+=(redis-latest latest) ;;
+            refs/heads/develop:develop) tags+=(redis-nightly nightly) ;;
             refs/heads/codex/sidebar-layouts:sidebar) ;;
             refs/heads/codex/phase1-playback:phase1) ;;
             refs/heads/codex/phase2-previews:phase2) ;;
@@ -414,7 +468,12 @@ jobs:
             *) echo "::error::Unexpected image channel"; exit 1 ;;
           esac
           [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          if [[ $CHANNEL == main || $CHANNEL == develop ]]; then
+            [[ "$REDIS_DIGEST" =~ ^sha256:[0-9a-f]{64}$ && "$REDIS_DIGEST" != "$DIGEST" ]]
+          fi
           for tag in "${tags[@]}"; do
+            target=$DIGEST
+            if [[ $tag == redis-* ]]; then target=$REDIS_DIGEST; fi
             pushed=false
             published=""
             for delay in 0 3 6 12 24 48; do
@@ -423,7 +482,7 @@ jobs:
               head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/${GITHUB_REF#refs/}" --jq .object.sha)
               test "$head" = "$GITHUB_SHA"
               if [[ "$pushed" == false ]]; then
-                if ! docker buildx imagetools create --prefer-index=false --tag "$IMAGE:$tag" "$IMAGE@$DIGEST"; then
+                if ! docker buildx imagetools create --prefer-index=false --tag "$IMAGE:$tag" "$IMAGE@$target"; then
                   echo "::warning::Could not publish $tag" >&2
                   continue
                 fi
@@ -432,12 +491,12 @@ jobs:
               # Retry reads without rewriting a successfully pushed tag.
               if hash=$(docker buildx imagetools inspect "$IMAGE:$tag" --raw | sha256sum); then
                 published="sha256:${hash%% *}"
-                if [[ "$published" == "$DIGEST" ]]; then break; fi
+                if [[ "$published" == "$target" ]]; then break; fi
               fi
-              echo "::warning::Waiting for $tag to resolve to $DIGEST" >&2
+              echo "::warning::Waiting for $tag to resolve to $target" >&2
             done
-            if [[ "$published" != "$DIGEST" ]]; then
-              echo "::error::Could not verify $tag at $DIGEST" >&2
+            if [[ "$published" != "$target" ]]; then
+              echo "::error::Could not verify $tag at $target" >&2
               exit 1
             fi
           done
@@ -447,6 +506,7 @@ jobs:
         env:
           BUILD_ID: ${{ needs.publish.outputs.build }}
           TAGS: ${{ steps.promote.outputs.tags }}
+          REDIS_DIGEST: ${{ needs.publish.outputs.redis_digest }}
           DIGEST: ${{ needs.publish.outputs.digest }}
         run: |
           {
@@ -457,4 +517,8 @@ jobs:
             for tag in $TAGS; do echo "    $IMAGE:$tag"; done
             echo "    $IMAGE:$BUILD_ID"
             echo "    $IMAGE@$DIGEST"
+            if [[ -n "$REDIS_DIGEST" ]]; then
+              echo "    $IMAGE:redis-$BUILD_ID"
+              echo "    $IMAGE@$REDIS_DIGEST"
+            fi
           } >> "$GITHUB_STEP_SUMMARY"

@@ -48,7 +48,8 @@ def test_high_matches_are_visible_and_preserve_the_report(tmp_path, scan, capsys
     high = {"Severity": "HIGH", "VulnerabilityID": "CVE-1"}
     path = image(tmp_path, "archivist-redis", [high, {**high, "FixedVersion": "2"}])
     before = path.read_bytes()
-    scan()
+    with pytest.raises(SystemExit, match="Redis Highs"):
+        scan()
     summary = capsys.readouterr().out
     assert "| archivist-redis | 0 | 2 | 1 | 1 |" in summary
     assert "| archivist-es | 0 | 0 | 0 | 0 |" in summary
@@ -94,3 +95,9 @@ def test_linked_scan_inputs_are_rejected(tmp_path, scan, suffix):
     path.symlink_to(original)
     with pytest.raises(ValueError, match="local companion"):
         scan()
+
+
+def test_elasticsearch_high_is_reported_for_review(tmp_path, scan, capsys):
+    image(tmp_path, "archivist-es", [{"Severity": "HIGH", "VulnerabilityID": "CVE-1"}])
+    scan()
+    assert "| archivist-es | 0 | 1 | 1 | 0 |" in capsys.readouterr().out

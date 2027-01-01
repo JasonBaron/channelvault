@@ -19,14 +19,14 @@ def summarize(service, report, digest):
     advisories = len({v["VulnerabilityID"] for v in high})
     fixes = sum(bool(v.get("FixedVersion")) for v in high)
     print(f"| {service} | {critical} | {len(high)} | {advisories} | {fixes} | `{digest}` |")
-    return critical
+    return critical > 0 or (service == "archivist-redis" and bool(high))
 
 
 def main():
     print("### Companion images tested by the installer\n")
     print("| Service | Critical | High | Distinct High | High with a fix | Config ID |")
     print("| --- | ---: | ---: | ---: | ---: | --- |")
-    critical = 0
+    blocked = False
     for service in ("archivist-redis", "archivist-es"):
         archive = Path(f"{service}.tar")
         evidence = Path(f"{service}.json")
@@ -34,10 +34,10 @@ def main():
             raise ValueError("Expected local companion scan artifacts")
         report = json.loads(evidence.read_text(encoding="utf-8"))
         digest, _ = scanned_config(archive, report)
-        critical += summarize(service, report, digest)
+        blocked |= summarize(service, report, digest)
     print("\nReview the companion-scans artifact before release.")
-    if critical:
-        raise SystemExit("Critical companion findings block image promotion")
+    if blocked:
+        raise SystemExit("Critical findings or Redis Highs block image promotion")
 
 
 if __name__ == "__main__":

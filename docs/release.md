@@ -10,7 +10,7 @@ Keep one checklist in the release PR. Record the source revision, image digest a
 ### Security snapshot
 
 - [ ] Confirm both Sonar revisions and the CI image label. Record the gates, coverage, new issues and remaining security findings. Investigate High and Blocker issues before approval.
-- [ ] Review the Linux AMD64 app report in `trivy-*` and the Redis and Elasticsearch reports in `companion-scans-*` from the same workflow run. Record digests, Critical and High counts, distinct advisories, listed fixes and decisions. Stop for incomplete scans or unresolved Critical findings.
+- [ ] Review the Linux AMD64 app report in `trivy-*` and the Redis and Elasticsearch reports in `companion-scans-*` from the same workflow run. Record digests, Critical and High counts, distinct advisories, listed fixes and decisions. Stop for incomplete scans, unresolved Critical findings or High findings in patched Redis. Compare the Redis config ID in `redis-scan-*` with the installed Redis report.
 
 ### Installer and recovery
 
@@ -44,8 +44,8 @@ For a tester report, enable [local performance monitoring](monitoring.md) before
 
 ## 4. Publish after acceptance
 
-1. The owner merges the tested candidate into `main`. Wait for **all** checks on the merge commit. Verify the new publish run, installer and both recovery drills. Record the main build ID, image ID and digest. Verify `:main` and `:latest` point to that digest.
-2. Download `installer-<build ID>` from that run and unzip into a clean directory. Run `sha256sum -c SHA256SUMS`. Check the digest in `tar -xOf channelvault-install.tar.gz channelvault-install/.env.example`. Test the [quick start](install.md#quick-start) with the default tag and verify an anonymous image pull.
+1. The owner merges the tested candidate into `main`. Wait for **all** checks on the merge commit. Verify the new publish run, installer and both recovery drills. Record the main build ID, image ID and digest. Verify `:main` and `:latest` point to that digest. Check that `:redis-latest` and `:redis-<build ID>` match the separate Redis digest. On develop the corresponding tags are `:develop`, `:nightly` and `:redis-nightly`.
+2. Download `installer-<build ID>` from that run and unzip into a clean directory. Run `sha256sum -c SHA256SUMS`. Check the app and Redis digests in `tar -xOf channelvault-install.tar.gz channelvault-install/.env.example`. Test the [quick start](install.md#quick-start) with the default tag and verify an anonymous image pull.
 3. Create the GitHub release at that exact main commit. Attach `channelvault-install.tar.gz` and `SHA256SUMS`. Include the digest, supported platforms, tested upgrade paths, known limits and security review. Download the public files again and verify their checksum.
 4. Verify [issue forms](https://github.com/JasonBaron/channelvault/issues/new/choose) and [private reporting](../SECURITY.md). Retire the first-release tag reminder once verified. Sync `main` back to `develop` via a merge-commit PR. Confirm the release commit is an ancestor of `develop` before resuming development.
 

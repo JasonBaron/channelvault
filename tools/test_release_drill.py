@@ -52,7 +52,7 @@ def test_cleanup_after_kill_failure(monkeypatch):
 
 @pytest.mark.parametrize("scheduled", [False, True])
 def test_generation_isolation(scheduled):
-    driver = drill.Drill(scheduled=scheduled)
+    driver = drill.Drill(scheduled=scheduled, redis_digest="sha256:" + "b" * 64)
     commands = []
 
     def capture(*args, **kwargs):
@@ -106,6 +106,13 @@ def test_generation_isolation(scheduled):
             )
             == 2
         )
+    for role, original, hardened in (
+        ("redis", drill.REDIS, drill.APP + "b" * 64),
+        ("es", drill.ES, drill.WOLFI),
+    ):
+        stores = [cmd[-1] for cmd in launches if "--network-alias" in cmd
+                  and cmd[cmd.index("--network-alias") + 1] == role]
+        assert stores == [original, hardened, hardened, original]
     for command in launches:
         assert "-p" not in command and "--privileged" not in command
         assert command[command.index("--network") + 1] in ("none", driver.name)
@@ -227,3 +234,9 @@ def test_insufficient_store_space(report, reason):
     run.assert_called_once_with(
         "exec", "test-catalog", "df", "-Pk", "/usr/share/elasticsearch/data"
     )
+
+
+@pytest.mark.parametrize("digest", ["", "redis:latest", "sha256:abc", "sha256:" + "x" * 64])
+def test_mutable_or_missing_candidate_is_rejected(digest):
+    with pytest.raises(ValueError, match="Redis manifest digest"):
+        drill.Drill(redis_digest=digest)

@@ -9,10 +9,13 @@ import subprocess
 import time
 from pathlib import Path
 
-REDIS = "redis:7-alpine"
+# Linux AMD64 child of the Redis 7.4.12 base used before package upgrades.
+REDIS = "redis@sha256:e4ee3e03ce8f75471f40937a7c6b2b0e500390b6812fcdf5cb32c01295ded446"
 ES = "docker.elastic.co/elasticsearch/elasticsearch:9.5.9"
+WOLFI = Path(__file__).with_name("elasticsearch.image").read_text().strip()
 FIXTURE = Path(__file__).with_name("drill_fixture.py")
-APP = "ghcr.io/jasonbaron/channelvault@sha256:"
+REGISTRY = "ghcr.io/jasonbaron/channelvault@"
+APP = REGISTRY + "sha256:"
 
 
 def docker(*args, data=None, env=None, timeout=180, check=True):
@@ -49,7 +52,12 @@ def verify(image, expected_revision=None):
 class Drill:
     """Create private volumes and an internal-only network. No host mounts."""
 
-    def __init__(self, scheduled=False):
+    def __init__(self, scheduled=False, redis_digest=None):
+        self.redis = REDIS
+        if redis_digest is not None:
+            if not re.fullmatch(r"sha256:[a-f0-9]{64}", redis_digest):
+                raise ValueError("Expected the published Redis manifest digest")
+            self.redis = REGISTRY + redis_digest
         self.scheduled = scheduled
         self.name = "cv-drill-" + secrets.token_hex(10)
         self.env = dict(
@@ -93,8 +101,10 @@ class Drill:
         return self.volumes[generation, key]
 
     def stores(self, generation):
+        candidate = generation == "candidate"
         self.run(
-            "redis", "-v", self.volume(generation, "redis") + ":/data", REDIS
+            "redis", "-v", self.volume(generation, "redis") + ":/data",
+            self.redis if candidate else REDIS,
         )
         self.run(
             "es",
@@ -119,7 +129,7 @@ class Drill:
             "ES_JAVA_OPTS=-Xms512m -Xmx512m",
             "-e",
             "ELASTIC_PASSWORD",
-            ES,
+            WOLFI if candidate else ES,
         )
         self.check_store_space()
 
@@ -403,6 +413,7 @@ class Drill:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--redis-digest", help="Test patched Redis on candidate volumes")
     parser.add_argument("baseline")
     parser.add_argument("candidate")
     parser.add_argument("--candidate-revision")
@@ -414,7 +425,8 @@ def main():
     args = parser.parse_args()
     verify(args.baseline)
     verify(args.candidate, args.candidate_revision)
-    Drill(scheduled=args.scheduled).run_all(args.baseline, args.candidate)
+    driver = Drill(scheduled=args.scheduled, redis_digest=args.redis_digest)
+    driver.run_all(args.baseline, args.candidate)
     print("Release drill passed")
 
 

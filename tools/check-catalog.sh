@@ -36,7 +36,7 @@ id=$(docker run -d --rm -p 127.0.0.1::9200 \
   -e xpack.security.http.ssl.key=tls/key.pem \
   -e xpack.security.http.ssl.certificate=tls/cert.pem \
   -e path.repo=/usr/share/elasticsearch/cv-snapshots -e 'ES_JAVA_OPTS=-Xms512m -Xmx512m' \
-  docker.elastic.co/elasticsearch/elasticsearch:9.5.9)
+  "$(cat tools/elasticsearch.image)")
 addr=$(docker port "$id" 9200)
 [[ "$addr" =~ ^127\.0\.0\.1:[0-9]+$ ]]
 url="https://$addr"
@@ -45,8 +45,9 @@ url="https://$addr"
 mkdir -p "$tmp/media" "$tmp/playlists" "$tmp/static/img"
 cp frontend/public/img/default-playlist-thumb.jpg "$tmp/static/img/"
 redis_password=$(openssl rand -hex 24)
+docker build --pull --no-cache --load --iidfile "$tmp/redis-image" docker_assets/redis
 redis_id=$(docker run -d --rm -p 127.0.0.1::6379 --tmpfs /data:uid=999,gid=999,mode=0700 --user redis \
-  -e "DRILL_PASS=$redis_password" redis:7-alpine \
+  -e "DRILL_PASS=$redis_password" "$(cat "$tmp/redis-image")" \
   sh -ec 'exec redis-server --requirepass "$DRILL_PASS" --save ""')
 redis_addr=$(docker port "$redis_id" 6379)
 [[ "$redis_addr" =~ ^127\.0\.0\.1:[0-9]+$ ]]
