@@ -2,7 +2,7 @@
 
 ## Database images for the next release
 
-The [Redis build](../docker_assets/redis/Dockerfile) keeps Redis 7.4.12 and updates BusyBox and OpenSSL packages from Alpine. Each build can pick up new package revisions. Use its manifest digest to reproduce an installation. The installer also pins the official Elasticsearch Wolfi 9.5.9 image from Elastic. Existing stacks and published archives retain their image settings.
+The [Redis build](../docker_assets/redis/Dockerfile) keeps Redis 7.4.12 and updates BusyBox, OpenSSL and zlib packages from Alpine. Each build can pick up new package revisions. Use its manifest digest to reproduce an installation. The installer also pins the official Elasticsearch Wolfi 9.5.9 image from Elastic. Existing stacks and published archives retain their image settings.
 
 Before promoting a build, CI compares both installer paths, recreates the databases and checks the Redis queue. Recovery runs start on stock images, use the new images on copied volumes and roll back to the untouched originals. Review the two remaining High matches from the initial Wolfi trial (Guava CVE-2026-102554 and OWASP HTML Sanitizer CVE-2025-66021) against each new report. Retest a vendor image update before changing the pin.
 
