@@ -29,13 +29,13 @@ services:
     depends_on: [archivist-es, archivist-redis]
 
   archivist-redis:
-    image: redis:7-alpine
+    image: "${CHANNELVAULT_REDIS_IMAGE:-redis:7-alpine}"
     restart: unless-stopped
     volumes:
       - redis:/data
 
   archivist-es:
-    image: docker.elastic.co/elasticsearch/elasticsearch:9.5.9
+    image: docker.elastic.co/elasticsearch/elasticsearch-wolfi:9.5.9@sha256:e619bba7e93296a406128990996c4fb19d50fd00398f0df415093483204c618f
     restart: unless-stopped
     environment:
       ELASTIC_PASSWORD_FILE: /run/secrets/elastic_password

@@ -2,7 +2,7 @@
 # Exercise the actual release archive offline, without starting containers.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-unset COMPOSE_FILE COMPOSE_PROJECT_NAME CHANNELVAULT_IMAGE CHANNELVAULT_MEDIA
+unset COMPOSE_FILE COMPOSE_PROJECT_NAME CHANNELVAULT_REDIS_IMAGE CHANNELVAULT_IMAGE CHANNELVAULT_MEDIA
 unset CHANNELVAULT_PULL_POLICY CHANNELVAULT_BIND CHANNELVAULT_PORT TA_HOST TA_USERNAME CV_HOST CV_USERNAME
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
@@ -50,7 +50,8 @@ cp quickstart/.env.example "$work/quick/.env"
   check_quick
 )
 digest="sha256:$(printf '%064d' 1)"
-bash tools/package-release.sh "$digest" "$work/bundle"
+redis_digest="sha256:$(printf '%064d' 2)"
+bash tools/package-release.sh "$digest" "$work/bundle" "$redis_digest"
 cd "$work"
 if command -v sha256sum >/dev/null; then
   (cd bundle && sha256sum -c SHA256SUMS)
@@ -81,7 +82,19 @@ docker compose config --format json | jq -e --arg digest "$digest" '
 # Both install paths must ship the same reviewed companion images.
 docker compose config --format json |
   jq -er '.services | .["archivist-redis"].image, .["archivist-es"].image' > "$work/kit-images"
-diff -u "$work/quick-images" "$work/kit-images"
+test "$(head -1 "$work/kit-images")" = "ghcr.io/jasonbaron/channelvault@$redis_digest"
+test "$(tail -1 "$work/kit-images")" = "docker.elastic.co/elasticsearch/elasticsearch-wolfi:9.5.9@sha256:e619bba7e93296a406128990996c4fb19d50fd00398f0df415093483204c618f"
+test "$(tail -1 "$work/quick-images")" = "$(tail -1 "$work/kit-images")"
+(
+  cd ../channelvault-install/quickstart
+  export DATABASE_PASSWORD CV_PASSWORD
+  DATABASE_PASSWORD=$(openssl rand -hex 24)
+  CV_PASSWORD=$(openssl rand -hex 24)
+  docker compose --env-file .env.example config --format json |
+    jq -er --arg app "ghcr.io/jasonbaron/channelvault@$digest" \
+      '.services | select(.channelvault.image == $app) | .redis.image, .elasticsearch.image'
+) > "$work/pinned-images"
+diff -u "$work/pinned-images" "$work/kit-images"
 mkdir media
 export CHANNELVAULT_MEDIA="$PWD/media"
 export COMPOSE_FILE=docker-compose.yml:compose.storage.yaml

@@ -16,7 +16,7 @@ For the exact build from a [GitHub release](https://github.com/JasonBaron/channe
 2. Set `CV_PASSWORD` and `DATABASE_PASSWORD` to different random values. Use at least 24 letters and digits each. Keep `.env` private.
 3. Create an empty `videos` folder writable by UID 1000. From the folder containing `compose.yaml`, run the commands below.
 
-The quick start uses `:latest`. For development builds, uncomment the `:nightly` image setting in `.env`.
+The source quick start uses `:latest`. See [image selection](docs/install.md#quick-start) to test nightly builds with patched Redis.
 
 ```bash
 docker compose config --quiet && docker compose up -d

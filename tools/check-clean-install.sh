@@ -8,15 +8,22 @@ if [[ $# != 3 || ! $2 =~ ^sha256:[0-9a-f]{64}$ || ! $3 =~ ^[0-9a-f]{40}$ ]]; the
 fi
 kit=$(cd "$1" && pwd)
 service=tubearchivist
+cache=archivist-redis
+catalog=archivist-es
 if [[ ${CV_TEST_QUICKSTART:-0} == 1 ]]; then
   service=channelvault
+  cache=redis
+  catalog=elasticsearch
 fi
 image="ghcr.io/jasonbaron/channelvault@$2"
 revision=$3
+[[ "${REDIS_DIGEST:-}" =~ ^sha256:[a-f0-9]{64}$ ]]
+expected_redis="ghcr.io/jasonbaron/channelvault@$REDIS_DIGEST"
+expected_es=$(cat "$(dirname "$0")/elasticsearch.image")
 work=$(mktemp -d)
 unset CV_PASSWORD TA_PASSWORD DATABASE_PASSWORD HOST_PORT VIDEO_FOLDER BIND_IP
 unset COMPOSE_FILE COMPOSE_ENV_FILES COMPOSE_PROFILES CHANNELVAULT_IMAGE CHANNELVAULT_MEDIA
-unset CHANNELVAULT_PULL_POLICY CHANNELVAULT_BIND CHANNELVAULT_PORT TA_HOST TA_USERNAME CV_HOST CV_USERNAME
+unset CHANNELVAULT_REDIS_IMAGE CHANNELVAULT_PULL_POLICY CHANNELVAULT_BIND CHANNELVAULT_PORT TA_HOST TA_USERNAME CV_HOST CV_USERNAME
 export COMPOSE_PROJECT_NAME
 COMPOSE_PROJECT_NAME="cvclean$(openssl rand -hex 8)"
 started=false
@@ -31,12 +38,19 @@ cleanup() {
 }
 trap cleanup EXIT
 cd "$work"
+cp "$kit"/{channelvault-install.tar.gz,SHA256SUMS} .
+if command -v sha256sum >/dev/null; then
+  sha256sum -c SHA256SUMS
+else
+  shasum -a 256 -c SHA256SUMS
+fi
+tar -xzf channelvault-install.tar.gz
 if [[ $service == channelvault ]]; then
+  kit="$work/channelvault-install/quickstart"
   cp "$kit/compose.yaml" .
   sed -e "s/^CV_PASSWORD=.*/CV_PASSWORD=$(openssl rand -hex 24)/" \
       -e "s/^DATABASE_PASSWORD=.*/DATABASE_PASSWORD=$(openssl rand -hex 24)/" \
       "$kit/.env.example" > .env
-  echo "CHANNELVAULT_IMAGE=$image" >> .env
   mkdir videos
   if [[ $(uname) == Linux && $(id -u) != 1000 ]]; then
     sudo -n chown 1000:0 videos
@@ -48,13 +62,6 @@ if [[ $service == channelvault ]]; then
     any(.services.channelvault.volumes[]; .type == "bind" and .source == $dir and .target == "/youtube") and
     all(.volumes[]; .external != true)' >/dev/null
 else
-  cp "$kit"/{channelvault-install.tar.gz,SHA256SUMS} .
-  if command -v sha256sum >/dev/null; then
-    sha256sum -c SHA256SUMS
-  else
-    shasum -a 256 -c SHA256SUMS
-  fi
-  tar -xzf channelvault-install.tar.gz
   bash channelvault-install/deploy.sh init trial
   cd trial
   docker compose config --format json | jq -e --arg image "$image" '
@@ -117,6 +124,9 @@ if data != b"2345" or response.getheader("Content-Range") != "bytes 2-5/10":
 PY
 }
 
+docker compose config --format json |
+  jq -e --arg cache "$cache" --arg catalog "$catalog" --arg redis "$expected_redis" --arg es "$expected_es" \
+    '.services[$cache].image == $redis and .services[$catalog].image == $es' >/dev/null
 started=true
 docker compose up -d --wait --wait-timeout 300
 app python - <<'PY'
@@ -128,15 +138,29 @@ PY
 verify_install
 app python manage.py protect_credentials --init-key
 app sha256sum /cache/.channelvault-signing-key /cache/.channelvault-credentials/key > "$work/key-checks"
-docker compose up -d --no-deps --force-recreate --wait --wait-timeout 300 "$service"
+# Require Redis to persist a queue across a real container replacement.
+redis_cli() { docker compose exec -T "$cache" redis-cli --raw "$@"; }
+docker compose stop "$service"
+[[ $(redis_cli RPUSH cv:installer:queue consumed first second) == 3 ]]
+[[ $(redis_cli LPOP cv:installer:queue) == consumed ]]
+[[ $(redis_cli SAVE) == OK ]]
+docker compose up -d --force-recreate --wait --wait-timeout 300
+[[ $(redis_cli LRANGE cv:installer:queue 0 -1) == $'first\nsecond' ]]
 app sha256sum --check --status < "$work/key-checks"
 verify_install
 app python manage.py protect_credentials
 # Capture only the immutable image IDs used by this disposable installation.
-if [[ $service == tubearchivist && -n ${CV_SCAN_DIR:-} ]]; then
-  mkdir -m 700 "$CV_SCAN_DIR"
-  for service in archivist-redis archivist-es; do
-    docker inspect --format '{{.Image}}' "$(docker compose ps -q "$service")" > "$CV_SCAN_DIR/$service.id"
+if [[ -n ${CV_SCAN_DIR:-} ]]; then
+  if [[ $service == tubearchivist ]]; then mkdir -m 700 "$CV_SCAN_DIR"; fi
+  for db in "$cache" "$catalog"; do
+    file="$CV_SCAN_DIR/archivist-es.id"
+    if [[ $db == "$cache" ]]; then file="$CV_SCAN_DIR/archivist-redis.id"; fi
+    id=$(docker inspect --format '{{.Image}}' "$(docker compose ps -q "$db")")
+    if [[ $service == tubearchivist ]]; then
+      echo "$id" > "$file"
+    else
+      test "$id" = "$(cat "$file")"
+    fi
   done
 fi
 echo "Clean install and recreation passed for $image at $revision"

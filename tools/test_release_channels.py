@@ -14,7 +14,12 @@ MANIFEST = '{"config":{"digest":"sha256:fixture"}}'
 DIGEST = "sha256:" + hashlib.sha256(MANIFEST.encode()).hexdigest()
 
 
-def promote(tmp_path, branch, channel, head=REVISION, published=MANIFEST, mode="ok"):
+REDIS_MANIFEST = '{"config":{"digest":"sha256:redis"}}'
+REDIS_DIGEST = "sha256:" + hashlib.sha256(REDIS_MANIFEST.encode()).hexdigest()
+
+
+def promote(tmp_path, branch, channel, head=REVISION, published=MANIFEST, mode="ok",
+            redis_digest=REDIS_DIGEST):
     block = WORKFLOW.read_text().split("id: promote\n", 1)[1]
     script = dedent(block.split("run: |\n", 1)[1].split("\n      - name:", 1)[0])
     output = tmp_path / "summary"
@@ -31,13 +36,19 @@ docker() {
         create)
             test "$4" = --prefer-index=false
             test "$5" = --tag
-            test "$7" = "$IMAGE@$DIGEST"
+            expected=$DIGEST
+            if [[ "$6" == "$IMAGE:redis-"* ]]; then expected=$REDIS_DIGEST; fi
+            test "$7" = "$IMAGE@$expected" || return 1
             echo "$6"
             case "$MODE:$attempt" in
                 fail:*|retry:1|moved:1) return 1 ;;
             esac ;;
         inspect)
             test "$5" = --raw || return 1
+            if [[ "$4" == "$IMAGE:redis-"* && $MODE != wrong_redis ]]; then
+                printf '%s' "$REDIS_MANIFEST"
+                return
+            fi
             case "$MODE:$attempt" in
                 unavailable:*|retry:2|moved_read:1)
                     printf '%s' "$PUBLISHED"
@@ -63,7 +74,7 @@ docker() {
             IMAGE="registry/app",
             HEAD_SHA=head,
             PUBLISHED=published,
-            DIGEST=DIGEST,
+            DIGEST=DIGEST, REDIS_DIGEST=redis_digest, REDIS_MANIFEST=REDIS_MANIFEST,
         ),
         capture_output=True, text=True, timeout=5,
     )
@@ -71,8 +82,8 @@ docker() {
 
 
 @pytest.mark.parametrize("branch,channel,tags", [
-    ("main", "main", ["main", "latest"]),
-    ("develop", "develop", ["develop", "nightly"]),
+    ("main", "main", ["main", "redis-latest", "latest"]),
+    ("develop", "develop", ["develop", "redis-nightly", "nightly"]),
     ("codex/sidebar-layouts", "sidebar", ["sidebar"]),
 ])
 def test_only_matching_branch_gets_rolling_tag(tmp_path, branch, channel, tags):
@@ -116,9 +127,10 @@ def test_transient_push_failed_read_and_stale_manifest(tmp_path):
     result, output = promote(tmp_path, "develop", "develop", mode="retry")
     assert result.returncode == 0, result.stderr
     assert result.stdout.splitlines() == [
-        "registry/app:develop", "registry/app:develop", "registry/app:nightly"
+        "registry/app:develop", "registry/app:develop",
+        "registry/app:redis-nightly", "registry/app:nightly"
     ]
-    assert output.read_text().strip() == "tags=develop nightly"
+    assert output.read_text().strip() == "tags=develop redis-nightly nightly"
 
 
 @pytest.mark.parametrize("mode,success", [
@@ -137,7 +149,9 @@ docker() {
     esac
     test "$3" = inspect && test "$5" = --raw || return 1
     if [[ "$MODE" == missing || "$MODE:$attempt" == transient:1 ]]; then return 1; fi
-    if [[ "$4" == "$IMAGE:$BUILD_ID" ]]; then
+    if [[ "$4" == "$IMAGE:redis-candidate" || "$4" == "$IMAGE@$REDIS_ID" ]]; then
+        printf '%s' "$REDIS_MANIFEST"
+    elif [[ "$4" == "$IMAGE:candidate" ]]; then
         printf '%s' "$MANIFEST"
     elif [[ "$4" == "$IMAGE@$SCAN_ID" ]]; then
         if [[ "$MODE" == mismatch || "$MODE:$attempt" == transient:2 ]]; then
@@ -154,7 +168,9 @@ docker() {
         ["bash", "-c", registry + script],
         env=dict(
             PATH=os.environ["PATH"], MODE=mode, MANIFEST=MANIFEST,
+            GITHUB_REF="refs/heads/develop",
             IMAGE="registry/app", BUILD_ID="candidate", SCAN_ID=DIGEST,
+            REDIS_ID=REDIS_DIGEST, REDIS_CONFIG="sha256:redis", REDIS_MANIFEST=REDIS_MANIFEST,
             CONFIG_ID="wrong" if mode == "wrong_config" else "sha256:fixture",
             GITHUB_OUTPUT=str(output),
         ),
@@ -162,7 +178,22 @@ docker() {
     )
     if success:
         assert result.returncode == 0, result.stderr
-        assert output.read_text().strip() == "digest=" + DIGEST
+        assert output.read_text().splitlines() == ["digest=" + DIGEST, "redis_digest=" + REDIS_DIGEST]
     else:
         assert result.returncode != 0
         assert not output.exists()
+
+
+@pytest.mark.parametrize("wrong", ["", "nightly", DIGEST])
+def test_missing_mutable_or_swapped_redis_blocks_tags(tmp_path, wrong):
+    result, output = promote(tmp_path, "develop", "develop", redis_digest=wrong)
+    assert result.returncode != 0
+    assert "registry/app:" not in result.stdout
+    assert not output.exists()
+
+
+def test_wrong_redis_alias_stops_before_nightly(tmp_path):
+    result, output = promote(tmp_path, "develop", "develop", mode="wrong_redis")
+    assert result.returncode != 0
+    assert result.stdout.splitlines() == ["registry/app:develop", "registry/app:redis-nightly"]
+    assert not output.exists()

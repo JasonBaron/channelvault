@@ -15,9 +15,16 @@ The alpha targets **new, private libraries on Linux AMD64**. After sign-in, [sav
 
 ## Quick start
 
-Use Docker Engine with Compose v2 on Linux AMD64. Choose a new directory with a unique name so Docker creates a separate project. The default image is `ghcr.io/jasonbaron/channelvault:latest`. To test the development channel, uncomment `CHANNELVAULT_IMAGE=ghcr.io/jasonbaron/channelvault:nightly` in `.env`.
+Use Docker Engine with Compose v2 on Linux AMD64. Choose a new directory with a unique name so Docker creates a separate project. When the installer archive contains a `quickstart/` folder, use the two files inside it for the exact app, patched Redis and Elasticsearch Wolfi images tested together. Keep the image settings as supplied.
 
-1. Download [compose.yaml](../quickstart/compose.yaml) and [.env.example](../quickstart/.env.example) using **Download raw file**. Save them together as `compose.yaml` and `.env`.
+The raw files on this branch use the stable app, upstream Redis 7 Alpine and pinned Elasticsearch Wolfi 9.5.9. For a new nightly test project, change both lines in `.env` before starting it.
+
+```dotenv
+CHANNELVAULT_IMAGE=ghcr.io/jasonbaron/channelvault:nightly
+CHANNELVAULT_REDIS_IMAGE=ghcr.io/jasonbaron/channelvault:redis-nightly
+```
+
+1. Use the two files from the bundle or download [compose.yaml](../quickstart/compose.yaml) and [.env.example](../quickstart/.env.example) using **Download raw file**. Save them together as `compose.yaml` and `.env`.
 2. In `.env`, set `CV_PASSWORD` for the first admin login and `DATABASE_PASSWORD` for Elasticsearch. Generate a different random value for each with at least 24 letters and digits. Keep the file private. These values are visible to Docker administrators. For passwords stored in separate files, use the [release bundle](#install-with-password-files).
 3. Create an empty `videos` directory writable by UID 1000 beside `compose.yaml` or set `VIDEO_FOLDER` to an existing empty directory writable by UID 1000 on the Docker host. Docker will refuse to start if the directory is missing. The app cache, Redis and Elasticsearch use separate Docker volumes.
 4. In the installation directory, start the stack.
