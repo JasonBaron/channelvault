@@ -134,7 +134,8 @@ def test_transient_push_failed_read_and_stale_manifest(tmp_path):
 
 
 @pytest.mark.parametrize("mode,success", [
-    ("transient", True), ("missing", False), ("mismatch", False), ("wrong_config", False)
+    ("transient", True), ("missing", False), ("mismatch", False), ("wrong_config", False),
+    ("wrong_redis_config", False),
 ])
 def test_versioned_manifest_must_match_scan_and_digest(tmp_path, mode, success):
     block = WORKFLOW.read_text().split("id: publish\n", 1)[1]
@@ -170,7 +171,8 @@ docker() {
             PATH=os.environ["PATH"], MODE=mode, MANIFEST=MANIFEST,
             GITHUB_REF="refs/heads/develop",
             IMAGE="registry/app", BUILD_ID="candidate", SCAN_ID=DIGEST,
-            REDIS_ID=REDIS_DIGEST, REDIS_CONFIG="sha256:redis", REDIS_MANIFEST=REDIS_MANIFEST,
+            REDIS_ID=REDIS_DIGEST, REDIS_MANIFEST=REDIS_MANIFEST,
+            REDIS_CONFIG="wrong" if mode == "wrong_redis_config" else "sha256:redis",
             CONFIG_ID="wrong" if mode == "wrong_config" else "sha256:fixture",
             GITHUB_OUTPUT=str(output),
         ),
@@ -179,6 +181,10 @@ docker() {
     if success:
         assert result.returncode == 0, result.stderr
         assert output.read_text().splitlines() == ["digest=" + DIGEST, "redis_digest=" + REDIS_DIGEST]
+    elif mode == "wrong_redis_config":
+        # An already verified app cannot stand in for the patched Redis image.
+        assert result.returncode != 0
+        assert output.read_text().splitlines() == ["digest=" + DIGEST]
     else:
         assert result.returncode != 0
         assert not output.exists()
