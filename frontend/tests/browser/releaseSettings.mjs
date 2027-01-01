@@ -54,7 +54,8 @@ export function settingsTests({ libraryPage, origin, channelPath }) {
     assert.match(await link.getAttribute('rel'), /noreferrer/);
     const directory = new URL('.', guide);
     await page.locator('aside a[href="/search/"]').click();
-    await page.waitForURL('**/search/');
+    // The URL changes before React commits the new screen and its sidebar.
+    await page.getByRole('heading', { name: 'Search', exact: true }).waitFor();
     assert.equal(await link.getAttribute('href'), new URL('search.md', directory).href);
     await page.goto(origin + channelPath + '?filter=private');
     await link.waitFor();
